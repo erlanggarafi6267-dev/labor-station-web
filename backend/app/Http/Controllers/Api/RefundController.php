@@ -142,9 +142,21 @@ class RefundController extends Controller
             return $refund;
         });
 
+        $refund->load('processor:id,name');
+
         return response()->json([
             'message' => 'Refund tunai berhasil dicatat.',
-            'data' => $refund->load('processor:id,name'),
+            'data' => [
+                'id' => $refund->id,
+                'amount' => $refund->amount,
+                'method' => $refund->method,
+                'reason' => $refund->reason,
+                'refunded_at' => $refund->refunded_at,
+                'processor' => $refund->processor ? [
+                    'id' => $refund->processor->id,
+                    'name' => $refund->processor->name,
+                ] : null,
+            ],
         ], 201);
     }
 }
