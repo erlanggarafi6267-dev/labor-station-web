@@ -40,6 +40,9 @@ jobs:
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
+      - name: Audit production PHP dependencies
+        run: composer audit --locked --no-dev
+
       - name: Prepare empty test environment file
         run: touch .env
 
@@ -71,6 +74,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Audit production frontend dependencies
+        run: npm audit --omit=dev
 
       - name: Run ESLint
         run: npm run lint
