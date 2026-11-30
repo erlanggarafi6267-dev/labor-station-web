@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionIngredientUsage;
 use App\Models\User;
+use App\Support\StockQuantity;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,8 +19,6 @@ use Illuminate\Validation\ValidationException;
 
 class TransactionInventoryController extends Controller
 {
-    private const MAX_STOCK_MILLI = 99999999999999;
-
     /**
      * Owner menyelesaikan pesanan lunas sambil mencatat pemakaian aktual.
      *
@@ -140,7 +139,7 @@ class TransactionInventoryController extends Controller
                 $totalsByIngredient[$ingredientId] =
                     ($totalsByIngredient[$ingredientId] ?? 0) + $quantityMilli;
 
-                if ($totalsByIngredient[$ingredientId] > self::MAX_STOCK_MILLI) {
+                if ($totalsByIngredient[$ingredientId] > StockQuantity::MAX_MILLI) {
                     throw ValidationException::withMessages([
                         'usages' => [
                             'Total pemakaian bahan baku melebihi kapasitas database.',
@@ -328,7 +327,9 @@ class TransactionInventoryController extends Controller
 
     private function toMilliUnits(string $value): int
     {
-        if (!preg_match('/\A(\d{1,11})(?:\.(\d{1,3}))?\z/', $value, $matches)) {
+        $parsed = StockQuantity::parse($value);
+
+        if ($parsed === null) {
             throw ValidationException::withMessages([
                 'usages' => [
                     'Format jumlah pemakaian bahan baku tidak valid.',
@@ -336,22 +337,11 @@ class TransactionInventoryController extends Controller
             ]);
         }
 
-        $whole = (int) $matches[1];
-        $fraction = str_pad($matches[2] ?? '', 3, '0');
-
-        return ($whole * 1000) + (int) $fraction;
+        return $parsed;
     }
 
     private function formatMilliUnits(int $value): string
     {
-        $whole = intdiv($value, 1000);
-        $fraction = $value % 1000;
-
-        return $whole . '.' . str_pad(
-            (string) $fraction,
-            3,
-            '0',
-            STR_PAD_LEFT
-        );
+        return StockQuantity::format($value);
     }
 }
