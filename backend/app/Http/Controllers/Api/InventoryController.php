@@ -79,6 +79,12 @@ class InventoryController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $ingredients->setCollection(
+            $ingredients->getCollection()->map(
+                fn (Ingredient $ingredient) => $this->ingredientPayload($ingredient)
+            )
+        );
+
         $summary = [
             'total' => Ingredient::where('is_active', true)->count(),
 
@@ -196,7 +202,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Bahan baku berhasil ditambahkan.',
-            'data' => $ingredient->refresh(),
+            'data' => $this->ingredientPayload($ingredient->refresh()),
         ], 201);
     }
 
@@ -291,7 +297,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
-            'data' => $ingredient,
+            'data' => $this->ingredientPayload($ingredient),
         ]);
     }
 
@@ -472,10 +478,10 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
-            'data' => $movement->load([
+            'data' => $this->movementPayload($movement->load([
                 'ingredient:id,name,unit',
                 'user:id,name',
-            ]),
+            ])),
         ], 201);
     }
 
@@ -570,6 +576,12 @@ class InventoryController extends Controller
             ->latest('movement_at')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
+
+        $movements->setCollection(
+            $movements->getCollection()->map(
+                fn (StockMovement $movement) => $this->movementPayload($movement)
+            )
+        );
 
         return response()->json([
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
@@ -692,4 +704,46 @@ class InventoryController extends Controller
             );
         }
     }
+
+    /**
+     * Stable API contract for ingredient records.
+     */
+    private function ingredientPayload(Ingredient $ingredient): array
+    {
+        return [
+            'id' => $ingredient->id,
+            'name' => $ingredient->name,
+            'unit' => $ingredient->unit,
+            'current_stock' => $ingredient->current_stock,
+            'minimum_stock' => $ingredient->minimum_stock,
+            'is_active' => (bool) $ingredient->is_active,
+        ];
+    }
+
+    /**
+     * Stable API contract for stock movement history.
+     */
+    private function movementPayload(StockMovement $movement): array
+    {
+        return [
+            'id' => $movement->id,
+            'type' => $movement->type,
+            'quantity' => $movement->quantity,
+            'stock_before' => $movement->stock_before,
+            'stock_after' => $movement->stock_after,
+            'reason' => $movement->reason,
+            'movement_at' => $movement->movement_at,
+            'ingredient' => $movement->relationLoaded('ingredient') && $movement->ingredient ? [
+                'id' => $movement->ingredient->id,
+                'name' => $movement->ingredient->name,
+                'unit' => $movement->ingredient->unit,
+            ] : null,
+            'user' => $movement->relationLoaded('user') && $movement->user ? [
+                'id' => $movement->user->id,
+                'name' => $movement->user->name,
+            ] : null,
+        ];
+    }
+
+
 }
