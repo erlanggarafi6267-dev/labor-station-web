@@ -79,6 +79,7 @@ Yang telah diperiksa pada branch security hardening:
 - Session cookie default menjadi Secure ketika `APP_ENV=production`.
 - Sanctum token expiration memiliki default 60 menit.
 - Endpoint login menerapkan batas 5 percobaan per akun dan 30 per IP per menit; kegagalan kredensial dan akun tanpa role memakai respons generik.
+- Logout session menginvalidasi session, merotasi CSRF token, dan membersihkan cached auth guards.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
 - CI memeriksa test suite backend, syntax PHP, audit dependency production, lint, TypeScript, dan build frontend.
 
