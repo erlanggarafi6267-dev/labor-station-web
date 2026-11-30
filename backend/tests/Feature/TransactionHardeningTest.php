@@ -257,4 +257,48 @@ class TransactionHardeningTest extends TestCase
     }
 
 
+
+    public function test_transaction_history_returns_only_list_fields_and_cashier_name(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'history-payload@example.com',
+            ['transaction.view']
+        );
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-HISTORY-' . uniqid(),
+            'user_id' => $user->id,
+            'customer_name' => 'Pelanggan Riwayat',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 15000,
+            'discount' => 0,
+            'total' => 15000,
+            'notes' => 'Catatan internal yang tidak diperlukan di daftar.',
+        ]);
+
+        $transaction->payment()->create([
+            'verified_by' => $user->id,
+            'method' => 'QRIS',
+            'amount' => 15000,
+            'reference_number' => 'PRIVATE-REFERENCE-001',
+            'paid_at' => now(),
+        ]);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/transactions');
+
+        $response->assertOk()
+            ->assertJsonPath('data.data.0.invoice_number', $transaction->invoice_number)
+            ->assertJsonPath('data.data.0.user.name', 'Test User')
+            ->assertJsonMissingPath('data.data.0.notes')
+            ->assertJsonMissingPath('data.data.0.payment')
+            ->assertJsonMissingPath('data.data.0.items')
+            ->assertJsonMissingPath('data.data.0.refund')
+            ->assertJsonMissingPath('data.data.0.user.email');
+    }
+
+
 }
