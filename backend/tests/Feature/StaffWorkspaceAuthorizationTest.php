@@ -50,10 +50,12 @@ class StaffWorkspaceAuthorizationTest extends TestCase
                 $roleSlug
             );
 
-            $response = $this->postJson('/api/login', [
-                'email' => $user->email,
-                'password' => 'WorkspaceTest-2026!',
-            ]);
+            $response = $this
+                ->withHeader('Origin', 'http://localhost:3000')
+                ->postJson('/api/login', [
+                    'email' => $user->email,
+                    'password' => 'WorkspaceTest-2026!',
+                ]);
 
             $response
                 ->assertOk()
