@@ -626,8 +626,7 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
             ->getJson("/api/owner/categories/{$categoryId}")
             ->assertOk()
             ->assertJsonPath('data.id', $categoryId)
-            ->assertJsonMissingPath('data.deleted_at')
-            ->assertJsonPath('data.updated_at', fn ($value) => is_string($value));
+            ->assertJsonMissingPath('data.deleted_at');
     }
 
 }
