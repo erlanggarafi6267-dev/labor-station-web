@@ -34,11 +34,17 @@ class PostgresRowLockingTest extends TestCase
         );
         $first = DB::connection()->getPdo();
 
-        $roleId = (int) $first->query(
-            "INSERT INTO roles (name, slug, created_at, updated_at)
-             VALUES ('Lock Test Role', 'lock-test-role', NOW(), NOW())
-             RETURNING id"
-        )->fetchColumn();
+        $roleSuffix = bin2hex(random_bytes(6));
+        $roleInsert = $first->prepare(
+            'INSERT INTO roles (name, slug, created_at, updated_at)
+             VALUES (:name, :slug, NOW(), NOW())
+             RETURNING id'
+        );
+        $roleInsert->execute([
+            'name' => 'Lock Test ' . $roleSuffix,
+            'slug' => 'lock-test-' . $roleSuffix,
+        ]);
+        $roleId = (int) $roleInsert->fetchColumn();
 
         $userInsert = $first->prepare(
             'INSERT INTO users (name, email, password, role_id, created_at, updated_at)
@@ -144,7 +150,7 @@ class PostgresRowLockingTest extends TestCase
         $first = DB::connection()->getPdo();
         $ingredientId = (int) $first->query(
             "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at)
-             VALUES ('Concurrent Lock Test', 'gram', 5.000, 0.000, TRUE, NOW(), NOW())
+             VALUES ('Concurrent Lock ' || md5(random()::text), 'gram', 5.000, 0.000, TRUE, NOW(), NOW())
              RETURNING id"
         )->fetchColumn();
 
