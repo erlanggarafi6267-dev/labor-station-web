@@ -213,6 +213,8 @@ class TransactionController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->assertPermission($request, 'transaction.create');
+
         /*
          * Kompatibilitas dengan request lama.
          * Item dengan product_id dianggap CATALOG.
