@@ -164,7 +164,7 @@ class InventoryController extends Controller
 
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
-                'unit' => $requestedUnit,
+                'unit' => trim($validated['unit']),
                 'current_stock' => $this->formatMilliUnits($initialStock),
                 'minimum_stock' => $this->formatMilliUnits($minimumStock),
                 'is_active' => true,
@@ -268,7 +268,7 @@ class InventoryController extends Controller
 
             $ingredient->update([
                 'name' => trim($validated['name']),
-                'unit' => trim($validated['unit']),
+                'unit' => $requestedUnit,
                 'minimum_stock' => $this->formatMilliUnits(
                     $this->toMilliUnits($validated['minimum_stock'])
                 ),
