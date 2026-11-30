@@ -9,6 +9,9 @@ class StockMovement extends Model
 {
     protected $fillable = [
         'ingredient_id',
+        'transaction_id',
+        'refund_id',
+        'reverses_movement_id',
         'user_id',
         'type',
         'quantity',
@@ -36,5 +39,20 @@ class StockMovement extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function transaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class);
+    }
+
+    public function refund(): BelongsTo
+    {
+        return $this->belongsTo(Refund::class);
+    }
+
+    public function reversedMovement(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reverses_movement_id');
     }
 }
