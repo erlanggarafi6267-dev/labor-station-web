@@ -169,6 +169,8 @@ class TransactionInventorySecurityTest extends TestCase
     {
         $owner = $this->createUser('owner', 'owner-zero-usage@example.com');
         $transaction = $this->createPaidReadyTransaction($owner);
+        $this->createCatalogItem($transaction);
+        $ingredient = $this->createIngredient('No Recipe', '7.250');
 
         $response = $this->actingAs($owner, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/complete", [
@@ -182,6 +184,10 @@ class TransactionInventorySecurityTest extends TestCase
         $this->assertDatabaseCount('transaction_inventory_consumptions', 1);
         $this->assertDatabaseCount('transaction_ingredient_usages', 0);
         $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.250',
+        ]);
 
         $this->actingAs($owner, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/complete", [
