@@ -61,6 +61,31 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
+    public function test_refunded_order_cannot_continue_through_order_status_flow(): void
+    {
+        $user = $this->createCashier('status-refunded@example.com');
+
+        $transaction = $this->createTransaction(
+            $user,
+            orderStatus: 'NEW',
+            paymentStatus: 'REFUNDED'
+        );
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+            'payment_status' => 'REFUNDED',
+        ]);
+    }
+
     public function test_new_order_can_move_to_preparing(): void
     {
         $user = $this->createCashier('status-preparing@example.com');
