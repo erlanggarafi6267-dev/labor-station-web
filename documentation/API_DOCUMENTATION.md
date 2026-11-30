@@ -106,13 +106,18 @@ Item transaksi menyimpan snapshot nama produk, harga, kuantitas, subtotal, serta
 
 ## 7. Expense API
 
-| Method | Endpoint | Middleware | Keterangan |
+| Method | Endpoint | Middleware / Authorization | Keterangan |
 |---|---|---|---|
+| GET | `/expense-categories` | `auth:sanctum`; controller requires `expense.view`, `expense.create`, or `expense.update` | Mengambil kategori aktif untuk form pengeluaran |
 | GET | `/expenses` | `auth:sanctum`, `expense.view` | Melihat daftar pengeluaran |
 | POST | `/expenses` | `auth:sanctum`, `expense.create` | Menambahkan pengeluaran |
 | GET | `/expenses/{id}` | `auth:sanctum`, `expense.view` | Melihat detail pengeluaran |
 | PUT | `/expenses/{id}` | `auth:sanctum`, `expense.update` | Memperbarui pengeluaran |
 | DELETE | `/expenses/{id}` | `auth:sanctum`, `expense.delete` | Menghapus pengeluaran |
+
+The category endpoint returns only `id`, `name`, and `slug` for active categories. It rechecks the authenticated user's persisted permissions while holding the user row lock. Owner access follows the backend Owner permission rule. Seed the initial category list with `php artisan db:seed --class=ExpenseCategorySeeder`.
+
+The expense list supports optional `category_id`, `date_from`, `date_to`, and `search` query parameters. Search is parameterized and case-insensitive across description and notes. Create and update payloads accept `expense_category_id`, `description`, integer `amount` (Rupiah), `expense_date`, and optional `notes`. The actor's user ID is always taken from the authenticated server-side session, not from the request body.
 
 ## 8. Owner API
 
