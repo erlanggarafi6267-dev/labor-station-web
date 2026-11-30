@@ -596,4 +596,4 @@ class TransactionController extends Controller
             ] : null,
         ];
     }
-}\n
+}}
