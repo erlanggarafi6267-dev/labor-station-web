@@ -404,7 +404,11 @@ class TransactionCreationSecurityTest extends TestCase
                 ],
             ]);
 
-        $response->assertCreated();
+        $response->assertCreated()
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status');
 
         $this->assertDatabaseHas('transactions', [
             'id' => $response->json('data.id'),
