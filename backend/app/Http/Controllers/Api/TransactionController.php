@@ -86,17 +86,12 @@ class TransactionController extends Controller
                     $search = $validated['search'];
 
                     $query->where(function ($subQuery) use ($search) {
+                        $pattern = '%' . $search . '%';
+
+                        // LOWER + bound parameters works consistently on SQLite and PostgreSQL.
                         $subQuery
-                            ->where(
-                                'invoice_number',
-                                'ILIKE',
-                                "%{$search}%"
-                            )
-                            ->orWhere(
-                                'customer_name',
-                                'ILIKE',
-                                "%{$search}%"
-                            );
+                            ->whereRaw('LOWER(invoice_number) LIKE LOWER(?)', [$pattern])
+                            ->orWhereRaw('LOWER(customer_name) LIKE LOWER(?)', [$pattern]);
                     });
                 }
             )
