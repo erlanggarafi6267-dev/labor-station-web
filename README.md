@@ -80,6 +80,7 @@ labor-station/
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
 | Expense Management | Record, filter, update, and audit operational expenses |
+| Financial Reports | Review sales, payment confirmations, refunds, payouts, and expenses by event date |
 
 *Features and implementation details may evolve during development.*
 
