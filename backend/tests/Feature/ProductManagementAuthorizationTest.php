@@ -501,4 +501,40 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
             ->assertForbidden();
     }
 
+
+    public function test_product_management_search_is_case_insensitive(): void
+    {
+        $user = $this->createUser('staff', 'product-search@example.com');
+        $this->grantPermission($user, 'product.view');
+        $product = $this->createProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products?search=es%20teh')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $product->id,
+                'name' => 'Es Teh',
+            ]);
+    }
+
+    public function test_category_search_is_case_insensitive(): void
+    {
+        $user = $this->createUser('staff', 'category-search@example.com');
+        $this->grantPermission($user, 'category.manage');
+        $category = Category::create([
+            'name' => 'MINUMAN DINGIN',
+            'slug' => 'minuman-dingin',
+            'description' => 'Kategori test',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/categories?search=minuman%20dingin')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $category->id,
+                'name' => 'MINUMAN DINGIN',
+            ]);
+    }
+
 }
