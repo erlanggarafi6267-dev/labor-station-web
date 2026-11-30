@@ -63,4 +63,9 @@ class Transaction extends Model
     {
         return $this->hasOne(Refund::class);
     }
+
+    public function stockUsage(): HasOne
+    {
+        return $this->hasOne(TransactionStockUsage::class);
+    }
 }
