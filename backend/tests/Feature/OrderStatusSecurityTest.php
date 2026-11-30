@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -76,6 +77,15 @@ class OrderStatusSecurityTest extends TestCase
             'id' => $transaction->id,
             'order_status' => 'PREPARING',
         ]);
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'TRANSACTION_STATUS_CHANGED')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->user_id);
+        $this->assertSame('NEW', $auditLog->metadata['from_status']);
+        $this->assertSame('PREPARING', $auditLog->metadata['to_status']);
     }
 
     public function test_preparing_order_can_move_to_ready(): void
