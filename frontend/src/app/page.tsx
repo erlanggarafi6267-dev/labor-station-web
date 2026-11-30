@@ -91,8 +91,8 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
 
     const role = String(data.user.role || "").toLowerCase();
 
-    if (!role) {
-      throw new Error("Role akun tidak ditemukan. Hubungi administrator.");
+    if (!["owner", "admin", "staff"].includes(role)) {
+      throw new Error("Role akun tidak dikenali. Hubungi administrator.");
     }
 
     router.push(role === "owner" ? "/dashboard" : "/staff");
