@@ -126,11 +126,25 @@ Endpoint berikut menggunakan autentikasi dan pembatasan role `owner`.
 | Method | Endpoint | Middleware | Keterangan |
 |---|---|---|---|
 | GET | `/owner/dashboard` | `auth:sanctum`, `role:owner` | Mendapatkan data dashboard pemilik |
+| GET | `/owner/reports?date_from=YYYY-MM-DD&date_to=YYYY-MM-DD` | `auth:sanctum`, `role:owner` | Laporan transaksi, pembayaran, refund, payout GrabFood, pengeluaran, status pesanan, dan produk teratas |
 | GET | `/owner/audit-logs` | `auth:sanctum`, `role:owner` | Melihat daftar audit log |
 | GET | `/owner/audit-logs/{id}` | `auth:sanctum`, `role:owner` | Melihat detail audit log |
 | GET | `/owner/users` | `auth:sanctum`, `role:owner` | Melihat daftar pengguna |
 | GET | `/owner/users/{userId}/permissions` | `auth:sanctum`, `role:owner` | Melihat izin pengguna |
 | PUT | `/owner/users/{userId}/permissions` | `auth:sanctum`, `role:owner` | Memperbarui izin pengguna |
+
+### Report date attribution
+
+The report period is required and limited to 367 calendar days. Each metric uses its source event date rather than forcing every metric onto transaction creation date:
+
+- Sales and order statuses: `transactions.created_at`; CANCELLED orders are excluded from sales totals but retained in status counts.
+- Payment confirmations: `payments.paid_at`. GrabFood platform confirmation is not the same as payout received.
+- Refunds: `refunds.refunded_at`.
+- GrabFood payouts: `transactions.payout_date`, only records with `payout_status = PAID_OUT`.
+- Expenses: `expenses.expense_date`.
+- Top products: transaction item snapshots for non-cancelled transactions created in the period.
+
+The report does not calculate net profit because verified COGS data is not currently available. The API does not expose customer names or other unnecessary personal data in report aggregates.
 
 ## 9. Authorization
 
