@@ -341,6 +341,42 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
+    public function test_status_update_response_exposes_only_minimum_operational_fields(): void
+    {
+        $user = $this->createCashier('status-response-private@example.com');
+        $transaction = $this->createTransaction(
+            $user,
+            orderStatus: 'READY',
+            paymentStatus: 'PAID'
+        );
+
+        $transaction->payment()->create([
+            'verified_by' => $user->id,
+            'method' => 'QRIS',
+            'amount' => 15000,
+            'reference_number' => 'PRIVATE-STATUS-REF',
+            'paid_at' => now(),
+        ]);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'COMPLETED',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.order_status', 'COMPLETED')
+            ->assertJsonPath('data.user.name', 'Test Cashier')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id')
+            ->assertJsonMissingPath('data.notes')
+            ->assertJsonMissingPath('data.payment.transaction_id')
+            ->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.payment.reference_number')
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout');
+    }
+
     public function test_guest_cannot_update_order_status(): void
     {
         $user = $this->createCashier('status-guest@example.com');
