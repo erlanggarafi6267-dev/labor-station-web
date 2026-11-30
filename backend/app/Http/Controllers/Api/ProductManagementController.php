@@ -526,8 +526,7 @@ class ProductManagementController extends Controller
                 $offlineStatus,
                 $grabfoodStatus,
                 $submittedPrices,
-                $product,
-                $willActivate
+                $product
             );
 
             if (!empty($priceErrors)) {
