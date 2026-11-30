@@ -117,10 +117,20 @@ class OwnerDashboardController extends Controller
          * 4. REFUND DAN PENGELUARAN
          * Refund berdasarkan tanggal diproses; pengeluaran berdasarkan expense_date.
          */
+        // Refund cash flow for the selected period, regardless of when the sale occurred.
         $totalRefunds = DB::table('refunds')
             ->join('transactions', 'refunds.transaction_id', '=', 'transactions.id')
             ->where('transactions.sales_channel', 'OFFLINE')
             ->whereBetween('refunds.refunded_at', [$start, $end])
+            ->sum('refunds.amount');
+
+        // Net sales is a sale-cohort metric: only subtract refunds belonging to
+        // transactions created in this same period. Keep it separate from refund cash flow.
+        $refundsForSalesPeriod = DB::table('refunds')
+            ->join('transactions', 'refunds.transaction_id', '=', 'transactions.id')
+            ->where('transactions.sales_channel', 'OFFLINE')
+            ->whereBetween('transactions.created_at', [$start, $end])
+            ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('refunds.amount');
 
         $totalExpenses = Expense::query()
@@ -197,7 +207,7 @@ class OwnerDashboardController extends Controller
                     + (int) $grabFoodSales,
                 'net_total' => (int) $offlineSales
                     + (int) $grabFoodSales
-                    - (int) $totalRefunds,
+                    - (int) $refundsForSalesPeriod,
             ],
 
             'customer_payment_confirmations' => [
