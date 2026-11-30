@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,10 +30,30 @@ class GrabFoodPayoutController extends Controller
             ],
         ]);
 
+        $actorId = (int) $request->user()->id;
+
         $transaction = DB::transaction(function () use (
             $id,
-            $validated
+            $validated,
+            $actorId
         ) {
+            /*
+             * Kunci actor dan validasi ulang role dari database.
+             * Middleware role:owner tetap menjadi lapisan pertama.
+             */
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                abort(403, 'Hanya Owner yang dapat mencatat pencairan GrabFood.');
+            }
+
+            /*
+             * Kunci transaksi agar dua request payout tidak dapat
+             * memproses transaksi yang sama secara bersamaan.
+             */
             $transaction = Transaction::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -52,6 +74,24 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
+            /*
+             * Status PAID saja tidak cukup. Pastikan catatan pembayaran
+             * benar-benar ada dan nominalnya sama dengan total transaksi.
+             */
+            $payment = $transaction->payment()->first();
+
+            if (
+                !$payment ||
+                (int) $payment->amount <= 0 ||
+                (int) $payment->amount !== (int) $transaction->total
+            ) {
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'Catatan pembayaran tidak ditemukan atau nominalnya tidak sesuai dengan total transaksi.',
+                    ],
+                ]);
+            }
+
             if ($transaction->payout_status !== 'PENDING') {
                 throw ValidationException::withMessages([
                     'payout' => [
@@ -62,7 +102,7 @@ class GrabFoodPayoutController extends Controller
 
             if (
                 $validated['platform_deduction'] >
-                $transaction->total
+                (int) $transaction->total
             ) {
                 throw ValidationException::withMessages([
                     'platform_deduction' => [
@@ -71,19 +111,32 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
-            $netPayout = $transaction->total
-                - $validated['platform_deduction'];
+            $netPayout = (int) $transaction->total
+                - (int) $validated['platform_deduction'];
+
+            $payoutDate = $validated['payout_date'] ?? now();
 
             $transaction->update([
-                'platform_deduction' =>
-                    $validated['platform_deduction'],
-
+                'platform_deduction' => $validated['platform_deduction'],
                 'net_payout' => $netPayout,
-
                 'payout_status' => 'PAID_OUT',
+                'payout_date' => $payoutDate,
+            ]);
 
-                'payout_date' =>
-                    $validated['payout_date'] ?? now(),
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'GRABFOOD_PAYOUT_RECORDED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'payment_id' => $payment->id,
+                    'gross_amount' => (int) $transaction->total,
+                    'platform_deduction' => (int) $validated['platform_deduction'],
+                    'net_payout' => $netPayout,
+                    'payout_date' => $payoutDate,
+                ],
+                'created_at' => now(),
             ]);
 
             return $transaction;
