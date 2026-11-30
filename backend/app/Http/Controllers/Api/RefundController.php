@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
 
 class RefundController extends Controller
 {
+    private const MAX_STOCK_MILLI = 99999999999999;
+
     public function store(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
@@ -41,36 +43,20 @@ class RefundController extends Controller
             $id,
             $reason
         ) {
-            /*
-             * Lock actor terlebih dahulu.
-             * Pengaturan permission juga mengunci row user target.
-             */
+            // Lock order is actor -> transaction -> usage rows -> ingredients.
             $actor = User::query()
                 ->with('role')
                 ->lockForUpdate()
                 ->findOrFail($actorId);
 
-            /*
-             * Recheck permission di dalam transaksi.
-             * Jangan hanya mengandalkan pemeriksaan middleware.
-             */
             if (!$actor->hasPermission('transaction.refund')) {
                 abort(403, 'Kamu tidak memiliki izin untuk memproses refund.');
             }
 
-            /*
-             * Lock transaksi setelah actor.
-             * PaymentController menggunakan urutan yang sama.
-             */
             $transaction = Transaction::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
 
-            /*
-             * Payment tidak boleh berubah selama transaksi refund
-             * karena row transaksi sudah dikunci dan semua jalur
-             * pembayaran harus mengunci row transaksi yang sama.
-             */
             $payment = $transaction->payment()->first();
 
             if ($transaction->sales_channel !== 'OFFLINE') {
@@ -123,12 +109,12 @@ class RefundController extends Controller
                 'refunded_at' => now(),
             ]);
 
+            // Keep the completed order lifecycle unchanged; only payment state changes.
             $transaction->update([
                 'payment_status' => 'REFUNDED',
             ]);
 
-            // Restore only immutable usage snapshots from this transaction.
-            // Never recalculate from current product or recipe configuration.
+            // Restore only immutable usage snapshots; never read current recipes.
             $consumption = $transaction->inventoryConsumption()->first();
             $usages = $consumption
                 ? TransactionIngredientUsage::query()
@@ -180,7 +166,9 @@ class RefundController extends Controller
 
             $runningStock = [];
             foreach ($ingredients as $ingredient) {
-                $currentMilli = $this->toMilliUnits((string) $ingredient->current_stock);
+                $currentMilli = $this->toMilliUnits(
+                    (string) $ingredient->current_stock
+                );
 
                 if (
                     ($totalsByIngredient[$ingredient->id] ?? 0)
@@ -197,8 +185,8 @@ class RefundController extends Controller
             }
 
             $restoredAt = now();
-            // A restoration header is recorded even for transactions with no
-            // consumption snapshot or an explicitly confirmed zero usage.
+
+            // A header is always recorded, including zero-usage/no-consumption cases.
             $restoration = TransactionInventoryRestoration::create([
                 'transaction_id' => $transaction->id,
                 'refund_id' => $refund->id,
@@ -262,11 +250,11 @@ class RefundController extends Controller
                     'restored_usage_count' => $usages->count(),
                     'restored_stock_movement_ids' => $restoredMovementIds,
                 ],
-                'created_at' => now(),
+                'created_at' => $restoredAt,
             ]);
 
             return $refund;
-        });
+        }, 3);
 
         $refund->load('processor:id,name');
 
@@ -284,11 +272,11 @@ class RefundController extends Controller
                 ] : null,
             ],
         ], 201);
-        private const MAX_STOCK_MILLI = 99999999999999;
+    }
 
     private function toMilliUnits(string $value): int
     {
-        if (!preg_match('/\\A(\\d{1,11})(?:\\.(\\d{1,3}))?\\z/', $value, $matches)) {
+        if (!preg_match('/\A(\d{1,11})(?:\.(\d{1,3}))?\z/', $value, $matches)) {
             throw ValidationException::withMessages([
                 'inventory' => [
                     'Format jumlah stok pada snapshot tidak valid.',
@@ -314,6 +302,4 @@ class RefundController extends Controller
             STR_PAD_LEFT
         );
     }
-
-}
 }
