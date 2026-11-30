@@ -78,8 +78,20 @@ class PaymentSecurityTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('data.user.name', 'Test Cashier')
+            ->assertJsonPath('data.payment.method', 'CASH')
+            ->assertJsonPath('data.payment.amount', 15000)
+            ->assertJsonPath('data.payment.cash_received', 20000)
+            ->assertJsonPath('data.payment.change_amount', 5000)
             ->assertJsonMissingPath('data.user.email')
-            ->assertJsonMissingPath('data.user.role_id');
+            ->assertJsonMissingPath('data.user.role_id')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.notes')
+            ->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.payment.transaction_id')
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status')
+            ->assertJsonMissingPath('data.payout_date');
 
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
