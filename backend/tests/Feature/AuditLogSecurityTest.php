@@ -61,7 +61,7 @@ class AuditLogSecurityTest extends TestCase
         ]);
 
         $this->actingAs($owner, 'sanctum')
-            ->getJson('/api/owner/audit-logs')
+            ->getJson('/api/owner/audit-logs?search=TEST_ACTION')
             ->assertOk()
             ->assertJsonPath('data.data.0.action', 'TEST_ACTION')
             ->assertJsonPath('data.data.0.user.name', 'Audit Test User')
