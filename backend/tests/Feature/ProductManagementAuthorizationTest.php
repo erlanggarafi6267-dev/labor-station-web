@@ -537,4 +537,45 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
             ]);
     }
 
+
+    public function test_reactivating_channel_reuses_its_saved_price(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-reactivate-channel@example.com'
+        );
+        $this->grantPermission($user, 'product.status.update');
+        $product = $this->createProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'offline_status' => 'UNAVAILABLE',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 5000,
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'offline_status' => 'AVAILABLE',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'offline_status' => 'AVAILABLE',
+        ]);
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 5000,
+            'is_active' => true,
+        ]);
+    }
+
 }
