@@ -571,7 +571,12 @@ class TransactionCreationSecurityTest extends TestCase
             ->assertJsonFragment([
                 'id' => $product->id,
                 'name' => 'Es Teh',
-            ]);
+            ])
+            ->assertJsonPath('data.products.0.category.id', $product->category_id)
+            ->assertJsonPath('data.products.0.prices.0.sales_channel', 'OFFLINE')
+            ->assertJsonMissingPath('data.products.0.deleted_at')
+            ->assertJsonMissingPath('data.products.0.created_at')
+            ->assertJsonMissingPath('data.products.0.updated_at');
     }
 
 }
