@@ -9,7 +9,9 @@ use App\Models\ProductPrice;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TransactionCreationSecurityTest extends TestCase
@@ -450,4 +452,64 @@ class TransactionCreationSecurityTest extends TestCase
 
         $response->assertForbidden();
     }
+    public function test_store_rechecks_permission_after_preflight_before_writing_transaction(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-permission-race@example.com',
+            ['transaction.create']
+        );
+
+        $permissionId = $user->permissions()
+            ->where('slug', 'transaction.create')
+            ->value('permissions.id');
+
+        $actorReads = 0;
+
+        DB::listen(function (QueryExecuted $query) use (
+            &$actorReads,
+            $user,
+            $permissionId
+        ): void {
+            $sql = strtolower(ltrim($query->sql));
+
+            if (
+                str_starts_with($sql, 'select')
+                && str_contains($sql, 'from "users"')
+                && str_contains($sql, 'where "users"."id" = ?')
+            ) {
+                $actorReads++;
+
+                // Revoke after the preflight check but before the write-time
+                // authorization query evaluates the permission relation.
+                if ($actorReads === 2) {
+                    DB::table('user_permissions')
+                        ->where('user_id', $user->id)
+                        ->where('permission_id', $permissionId)
+                        ->delete();
+                }
+            }
+        });
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Cireng',
+                    'unit_price' => 5000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertGreaterThanOrEqual(2, $actorReads);
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $user->id,
+            'permission_id' => $permissionId,
+        ]);
+    }
+
 }
