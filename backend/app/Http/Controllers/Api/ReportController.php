@@ -79,6 +79,7 @@ class ReportController extends Controller
         $paymentConfirmations = DB::table('payments')
             ->join('transactions', 'payments.transaction_id', '=', 'transactions.id')
             ->whereBetween('payments.paid_at', [$start, $end])
+            ->where('transactions.order_status', '!=', 'CANCELLED')
             ->select(
                 'transactions.sales_channel',
                 'payments.method',
