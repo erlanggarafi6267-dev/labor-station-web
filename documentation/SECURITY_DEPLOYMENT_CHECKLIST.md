@@ -1,0 +1,89 @@
+# LABOR_STATION — Security Deployment Checklist
+
+Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada lingkungan production. Checklist ini tidak menyatakan bahwa infrastruktur production telah tersedia atau telah diaudit.
+
+## 1. Application and secrets
+
+- [ ] Set `APP_ENV=production`.
+- [ ] Set `APP_DEBUG=false`; pastikan konfigurasi cache Laravel dibangun ulang setelah perubahan environment.
+- [ ] Set `APP_URL` ke origin HTTPS backend yang sebenarnya.
+- [ ] Simpan `APP_KEY`, database password, mail credentials, dan token di secret manager milik platform deployment. Jangan menyimpan secret di Git, image container, log, atau dokumentasi.
+- [ ] Batasi akses operator ke secret berdasarkan least privilege dan rotasi credential ketika personel atau sistem terkait berubah.
+- [ ] Pastikan direktori `storage` dan `bootstrap/cache` writable hanya oleh user proses aplikasi; source code dan file konfigurasi lain tidak writable oleh web process.
+
+## 2. Browser, CORS, cookies, and transport
+
+- [ ] Sajikan frontend dan API hanya melalui HTTPS; redirect HTTP ke HTTPS di reverse proxy/load balancer.
+- [ ] Set `CORS_ALLOWED_ORIGINS` hanya ke origin frontend yang benar-benar digunakan. Jangan memakai wildcard bersama credential cookies.
+- [ ] Set `SANCTUM_STATEFUL_DOMAINS` ke hostname SPA yang benar, tanpa skema URL.
+- [ ] Pertahankan `SESSION_SECURE_COOKIE=true` pada production.
+- [ ] Gunakan `SESSION_HTTP_ONLY=true`; pilih `SESSION_SAME_SITE` sesuai topologi deployment. Untuk SPA same-site, mulai dari `lax`; konfigurasi cross-site `none` hanya jika benar-benar diperlukan dan selalu bersama HTTPS.
+- [ ] Aktifkan HSTS di edge/reverse proxy setelah semua subdomain terkait benar-benar HTTPS. Tambahkan `includeSubDomains` atau `preload` hanya setelah audit domain.
+- [ ] Verifikasi response headers pada frontend dan API: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (atau kebijakan framing yang memang diperlukan), dan `Referrer-Policy`.
+- [ ] Rancang Content Security Policy berdasarkan inventaris script, style, image, font, API, dan kebutuhan Next.js. Terapkan nonce/hash yang kompatibel; jangan menyalin CSP ketat secara membabi buta karena dapat mematahkan runtime atau fitur POS.
+- [ ] Jangan mempercayai header `X-Forwarded-*` dari klien. Konfigurasikan trusted proxy Laravel hanya untuk alamat proxy/load balancer yang dikelola.
+
+## 3. Database and network
+
+- [ ] Tempatkan database pada private network; jangan expose port database ke internet publik.
+- [ ] Buat database account khusus aplikasi dengan hak minimum yang dibutuhkan runtime. Pisahkan account migrasi/administrasi dari account runtime bila platform memungkinkan.
+- [ ] Untuk PostgreSQL production, set `DB_SSLMODE=verify-full` dan sediakan CA trust yang valid melalui mekanisme TLS/libpq pada host aplikasi. Jangan menurunkan ke `prefer` atau `require` untuk mengatasi kegagalan validasi sertifikat.
+- [ ] Untuk MySQL/MariaDB production, sediakan CA certificate dan aktifkan verifikasi sertifikat serta hostname sesuai dukungan driver/PDO dan penyedia database.
+- [ ] Verifikasi TLS dari host aplikasi ke database dengan koneksi nyata; konfigurasi environment saja bukan bukti bahwa TLS aktif.
+- [ ] Batasi inbound database hanya dari workload aplikasi, job worker, dan operator yang memang memerlukan akses.
+
+## 4. Authentication and authorization
+
+- [ ] Verifikasi seluruh endpoint API memerlukan autentikasi kecuali endpoint publik yang memang disengaja.
+- [ ] Periksa otorisasi server-side pada setiap operasi dan setiap object ID; jangan mengandalkan role, permission, user ID, atau tenant ID dari frontend.
+- [ ] Uji akses horizontal dan vertical (BOLA/IDOR), termasuk record milik user lain dan role yang lebih rendah.
+- [ ] Pastikan perubahan permission, role, pembayaran, refund, dan status transaksi tercatat pada audit trail yang sesuai.
+- [ ] Tetapkan masa berlaku token dan proses pencabutan token untuk akun yang dinonaktifkan atau credential yang terkompromi.
+- [ ] Terapkan rate limiting untuk login dan endpoint sensitif; tinjau limit berdasarkan pola trafik nyata.
+
+## 5. Data protection, backup, and recovery
+
+- [ ] Enkripsi backup dan batasi siapa yang dapat membaca atau memulihkannya.
+- [ ] Tetapkan RPO/RTO dan retensi backup sesuai kebutuhan operasional bisnis.
+- [ ] Lakukan restore drill berkala ke lingkungan terisolasi; backup yang belum pernah diuji restore belum dapat dianggap dapat dipulihkan.
+- [ ] Pastikan log tidak menyimpan password, access token, cookie, secret, payment credentials, atau payload pribadi yang tidak diperlukan.
+- [ ] Tetapkan retensi dan akses audit log; lindungi log dari modifikasi oleh akun aplikasi biasa.
+
+## 6. Monitoring and incident response
+
+- [ ] Pantau error rate API, latency, database availability, queue failures, disk usage, dan kegagalan autentikasi.
+- [ ] Kirim alert untuk lonjakan 401/403/429/5xx, kegagalan backup, dan anomali akses.
+- [ ] Pastikan exception production tidak menampilkan stack trace atau konfigurasi sensitif kepada pengguna.
+- [ ] Dokumentasikan pemilik insiden, jalur eskalasi, rotasi secret, pencabutan token, dan prosedur pemulihan.
+- [ ] Uji bahwa log dan alert tidak membocorkan data sensitif.
+
+## 7. Release gate
+
+Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
+
+- Critical/High security finding masih terbuka.
+- TLS database production belum diverifikasi.
+- Backup dan restore belum diuji.
+- Authorization/BOLA tests gagal.
+- Secret atau debug detail terekspos.
+- Monitoring dan jalur respons insiden belum siap.
+
+## 8. Current repository verification boundary
+
+Yang telah diperiksa pada branch security hardening:
+
+- Laravel CORS menggunakan daftar origin eksplisit dari environment.
+- Session cookie default menjadi Secure ketika `APP_ENV=production`.
+- Sanctum token expiration memiliki default 60 menit.
+- Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
+- CI memeriksa test suite backend, syntax PHP, audit dependency production, lint, TypeScript, dan build frontend.
+
+Yang belum dapat dibuktikan hanya dari repository:
+
+- TLS database yang benar-benar aktif dan tervalidasi pada server production.
+- Private network/firewall database, konfigurasi reverse proxy, HSTS, dan trusted proxy.
+- CSP final yang aman dan kompatibel dengan seluruh fitur aplikasi.
+- Backup, restore drill, monitoring, alert routing, dan incident response production.
+- Row-level tenant isolation. Model saat ini single-business/single-tenant; multi-outlet atau multi-tenant memerlukan model kepemilikan dan query scoping tersendiri.
+
+Jangan menandai checklist sebagai lulus sebelum bukti konfigurasi dan pengujian lingkungan production tersedia.
