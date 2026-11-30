@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Product;
@@ -478,4 +479,26 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         'is_active' => false,
     ]);
 }
+    public function test_product_controller_rechecks_view_permission_when_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'staff-bypass-view@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products')
+            ->assertForbidden();
+    }
+
+    public function test_product_controller_rechecks_create_permission_when_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'staff-bypass-create@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [])
+            ->assertForbidden();
+    }
+
 }
