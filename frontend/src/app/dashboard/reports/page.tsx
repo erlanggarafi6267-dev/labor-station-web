@@ -59,6 +59,11 @@ type ApiPayload<T> = {
   errors?: Record<string, string[]>;
 };
 
+type ReportApiResponse = ReportData & {
+  message?: string;
+  errors?: Record<string, string[]>;
+};
+
 const NAVIGATION = [
   { label: "Dashboard", href: "/dashboard", icon: "▦" },
   { label: "Transaksi", href: "/dashboard/transactions", icon: "▤" },
@@ -183,7 +188,7 @@ export default function ReportsPage() {
         date_to: dateTo,
       });
       const response = await apiRequest(`/owner/reports?${params.toString()}`);
-      const result = await payload<ApiPayload<ReportData>>(response);
+      const result = await payload<ReportApiResponse>(response);
 
       if (response.status === 401) {
         window.location.replace("/");
@@ -194,7 +199,7 @@ export default function ReportsPage() {
         throw new Error(firstError(result, "Gagal memuat laporan."));
       }
 
-      setReport(result as unknown as ReportData);
+      setReport(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tidak dapat terhubung ke server.");
       setReport(null);
