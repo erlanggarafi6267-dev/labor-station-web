@@ -151,6 +151,11 @@ Create the PostgreSQL database and user before running migrations.
 ```bash
 php artisan migrate
 
+# Set OWNER_NAME, OWNER_EMAIL, and OWNER_PASSWORD in backend/.env first.
+# OWNER_PASSWORD must be at least 16 characters and must be unique.
+php artisan db:seed --class=RoleSeeder
+php artisan db:seed --class=OwnerSeeder
+
 php artisan serve
 ```
 
