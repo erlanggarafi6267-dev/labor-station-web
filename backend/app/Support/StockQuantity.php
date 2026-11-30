@@ -12,7 +12,7 @@ final class StockQuantity
      */
     public static function parse(mixed $value): ?int
     {
-        if (!is_string($value) && !is_int($value) && !is_float($value)) {
+        if (!is_string($value) && !is_int($value)) {
             return null;
         }
 
