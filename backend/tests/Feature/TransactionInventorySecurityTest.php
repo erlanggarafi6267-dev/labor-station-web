@@ -312,10 +312,10 @@ class TransactionInventorySecurityTest extends TestCase
 
     public function test_generic_status_endpoint_cannot_bypass_inventory_completion(): void
     {
-        $staff = $this->createUser('staff', 'staff-status-bypass@example.com');
-        $transaction = $this->createPaidReadyTransaction($staff);
+        $owner = $this->createUser('owner', 'owner-status-bypass@example.com');
+        $transaction = $this->createPaidReadyTransaction($owner);
 
-        $this->actingAs($staff, 'sanctum')
+        $this->actingAs($owner, 'sanctum')
             ->patchJson("/api/transactions/{$transaction->id}/status", [
                 'order_status' => 'COMPLETED',
             ])
