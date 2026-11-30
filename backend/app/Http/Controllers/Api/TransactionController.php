@@ -115,8 +115,35 @@ class TransactionController extends Controller
     public function show(Request $request, string $id): JsonResponse
     {
         $relations = [
+            'items' => fn ($query) => $query->select([
+                'id',
+                'transaction_id',
+                'product_id',
+                'item_type',
+                'temperature',
+                'product_name_snapshot',
+                'unit_price',
+                'quantity',
+                'subtotal',
+            ]),
             'items.product:id,name',
-            'payment',
+            'payment' => fn ($query) => $query->select([
+                'id',
+                'transaction_id',
+                'method',
+                'amount',
+                'reference_number',
+                'paid_at',
+            ]),
+            'refund' => fn ($query) => $query->select([
+                'id',
+                'transaction_id',
+                'processed_by',
+                'amount',
+                'method',
+                'reason',
+                'refunded_at',
+            ]),
             'refund.processor:id,name',
             'user:id,name',
         ];
@@ -139,6 +166,19 @@ class TransactionController extends Controller
                 'payout_date',
             ]);
         }
+
+        // Hilangkan foreign key internal dari relasi yang ditampilkan.
+        $transaction->payment?->makeHidden([
+            'transaction_id',
+            'verified_by',
+        ]);
+        $transaction->refund?->makeHidden([
+            'transaction_id',
+            'processed_by',
+        ]);
+        $transaction->refund?->processor?->makeHidden([
+            'id',
+        ]);
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
