@@ -47,6 +47,14 @@ class OrderStatusController extends Controller
             $currentStatus = $transaction->order_status;
             $newStatus = $validated['order_status'];
 
+            if ($newStatus === 'COMPLETED') {
+                throw ValidationException::withMessages([
+                    'order_status' => [
+                        'Penyelesaian pesanan wajib menggunakan endpoint Owner agar pemakaian stok tercatat secara atomik.',
+                    ],
+                ]);
+            }
+
             $allowedTransitions = [
                 'NEW' => ['PREPARING', 'CANCELLED'],
                 'PREPARING' => ['READY'],
