@@ -520,9 +520,7 @@ class InventorySecurityTest extends TestCase
         $this->actingAs($user, 'sanctum')
             ->getJson('/api/inventory/movements?search=bahan%20test')
             ->assertOk()
-            ->assertJsonFragment([
-                'ingredient_id' => $ingredient->id,
-            ]);
+            ->assertJsonPath('data.data.0.ingredient.id', $ingredient->id);
     }
 
 
