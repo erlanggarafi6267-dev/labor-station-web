@@ -301,4 +301,54 @@ class TransactionHardeningTest extends TestCase
     }
 
 
+
+
+    public function test_grabfood_payout_details_are_visible_only_to_owner(): void
+    {
+        $staff = $this->createUser(
+            'staff',
+            'payout-private-staff@example.com',
+            ['transaction.view']
+        );
+
+        $owner = $this->createUser(
+            'owner',
+            'payout-private-owner@example.com'
+        );
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-PAYOUT-PRIVATE-' . uniqid(),
+            'user_id' => $staff->id,
+            'customer_name' => 'Pelanggan Uji',
+            'sales_channel' => 'GRABFOOD',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 25000,
+            'discount' => 0,
+            'total' => 25000,
+            'platform_deduction' => 5000,
+            'net_payout' => 20000,
+            'payout_status' => 'PENDING',
+            'payout_date' => now(),
+        ]);
+
+        $staffResponse = $this->actingAs($staff, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}");
+
+        $staffResponse->assertOk()
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status')
+            ->assertJsonMissingPath('data.payout_date');
+
+        $ownerResponse = $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}");
+
+        $ownerResponse->assertOk()
+            ->assertJsonPath('data.platform_deduction', 5000)
+            ->assertJsonPath('data.net_payout', 20000)
+            ->assertJsonPath('data.payout_status', 'PENDING')
+            ->assertJsonPath('data.payout_date', $transaction->payout_date->toISOString());
+    }
+
 }
