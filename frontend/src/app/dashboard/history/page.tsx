@@ -244,7 +244,10 @@ export default function TransactionHistoryPage() {
     const [refundReason, setRefundReason] = useState("");
     const [refundLoading, setRefundLoading] = useState(false);
     const [canRefund, setCanRefund] = useState(false);
+    const [canPay, setCanPay] = useState(false);
+    const [canUpdateStatus, setCanUpdateStatus] = useState(false);
     const [isOwner, setIsOwner] = useState(false);
+    const [homeHref, setHomeHref] = useState("/dashboard");
     const [stockUsageOpen, setStockUsageOpen] = useState(false);
     const [stockUsageLoading, setStockUsageLoading] = useState(false);
     const [stockUsageSaving, setStockUsageSaving] = useState(false);
@@ -341,6 +344,9 @@ export default function TransactionHistoryPage() {
         const owner = result.user.role === "owner";
         setIsOwner(owner);
         setCanRefund(owner || permissions.includes("transaction.refund"));
+        setCanPay(owner || permissions.includes("transaction.payment"));
+        setCanUpdateStatus(owner || permissions.includes("transaction.status.update"));
+        if (!owner) setHomeHref("/staff");
       })
       .catch(() => { if (active) setCanRefund(false); });
     return () => { active = false; };
@@ -400,7 +406,7 @@ export default function TransactionHistoryPage() {
   }
 
 async function submitPayment() {
-    if (!selectedTransaction) return;
+    if (!selectedTransaction || !canPay || paymentLoading) return;
 
     if (
         selectedTransaction.payment_status === "PAID" ||
@@ -589,7 +595,7 @@ async function openStockUsage() {
   }
 
 async function submitRefund() {
-    if (!selectedTransaction || refundLoading) return;
+    if (!selectedTransaction || !canRefund || refundLoading) return;
 
     const reason = refundReason.trim();
     if (reason.length < 3 || reason.length > 1000) {
@@ -633,7 +639,7 @@ async function submitRefund() {
 async function updateOrderStatus(
     newStatus: "PREPARING" | "READY" | "COMPLETED" | "CANCELLED"
 ) {
-    if (!selectedTransaction || orderStatusLoading) return;
+    if (!selectedTransaction || !canUpdateStatus || orderStatusLoading) return;
 
     if (
         newStatus === "CANCELLED" &&
@@ -731,7 +737,7 @@ function closeDetail() {
           <div className="flex items-center justify-between gap-4">
             <button
               type="button"
-            onClick={() => router.push("/dashboard")}
+            onClick={() => router.push(homeHref)}
               className="inline-flex items-center gap-2 rounded-xl border border-[#eadccf] bg-[#fffaf4] px-4 py-2.5 text-sm font-semibold text-[#543923] transition hover:bg-[#f1e6da]"
             >
               <span>←</span>
@@ -1108,7 +1114,7 @@ function closeDetail() {
                     </span>
                     </div>
 
-                    {selectedTransaction.order_status === "NEW" && (
+                    {canUpdateStatus && selectedTransaction.order_status === "NEW" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -1133,7 +1139,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "PREPARING" && (
+                    {canUpdateStatus && selectedTransaction.order_status === "PREPARING" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -1144,7 +1150,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "READY" && (
+                    {canUpdateStatus && selectedTransaction.order_status === "READY" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -1380,7 +1386,8 @@ function closeDetail() {
                       </button>
                     )}
 
-                  {selectedTransaction.payment_status === "UNPAID" &&
+                  {canPay &&
+                    selectedTransaction.payment_status === "UNPAID" &&
                     selectedTransaction.order_status !== "CANCELLED" && (
                       <button
                         type="button"
