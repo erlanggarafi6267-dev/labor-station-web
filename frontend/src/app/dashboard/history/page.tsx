@@ -574,7 +574,7 @@ async function openCompletionModal() {
         (draft) =>
           !draft.transaction_item_id ||
           !draft.ingredient_id ||
-          !/^\\d{1,11}(?:\\.\\d{1,3})?$/.test(draft.quantity.trim()) ||
+          !/^\d{1,11}(?:\.\d{1,3})?$/.test(draft.quantity.trim()) ||
           Number(draft.quantity) <= 0
       )
     ) {
@@ -715,7 +715,7 @@ async function updateOrderStatus(
   }
 
 function closeDetail() {
-    if (paymentLoading || orderStatusLoading) return;
+    if (paymentLoading || orderStatusLoading || completionLoading) return;
 
     setSelectedTransaction(null);
     setPaymentOpen(false);
