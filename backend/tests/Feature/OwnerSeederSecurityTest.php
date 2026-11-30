@@ -14,52 +14,37 @@ class OwnerSeederSecurityTest extends TestCase
 {
     use RefreshDatabase;
 
-    private array $originalEnvironment = [];
+    private array $originalOwnerConfig = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->originalOwnerConfig = config('app.owner_bootstrap', []);
+    }
 
     protected function tearDown(): void
     {
-        foreach (['OWNER_NAME', 'OWNER_EMAIL', 'OWNER_PASSWORD'] as $key) {
-            $original = $this->originalEnvironment[$key] ?? null;
-
-            if ($original === null) {
-                putenv($key);
-                unset($_ENV[$key], $_SERVER[$key]);
-                continue;
-            }
-
-            putenv($key . '=' . $original);
-            $_ENV[$key] = $original;
-            $_SERVER[$key] = $original;
-        }
+        config()->set('app.owner_bootstrap', $this->originalOwnerConfig);
 
         parent::tearDown();
     }
 
-    private function setOwnerEnvironment(
+    private function setOwnerConfig(
         string $name,
         string $email,
         string $password
     ): void {
-        foreach ([
-            'OWNER_NAME' => $name,
-            'OWNER_EMAIL' => $email,
-            'OWNER_PASSWORD' => $password,
-        ] as $key => $value) {
-            if (!array_key_exists($key, $this->originalEnvironment)) {
-                $existing = getenv($key);
-                $this->originalEnvironment[$key] =
-                    $existing === false ? null : $existing;
-            }
-
-            putenv($key . '=' . $value);
-            $_ENV[$key] = $value;
-            $_SERVER[$key] = $value;
-        }
+        config()->set('app.owner_bootstrap', [
+            'name' => $name,
+            'email' => $email,
+            'password' => $password,
+        ]);
     }
 
     public function test_owner_seeder_refuses_to_run_without_explicit_credentials(): void
     {
-        $this->setOwnerEnvironment('', '', '');
+        $this->setOwnerConfig('', '', '');
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Set a valid OWNER_EMAIL');
