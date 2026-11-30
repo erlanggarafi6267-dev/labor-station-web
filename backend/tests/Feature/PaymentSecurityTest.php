@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -91,6 +92,17 @@ class PaymentSecurityTest extends TestCase
             'id' => $transaction->id,
             'payment_status' => 'PAID',
         ]);
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'TRANSACTION_PAYMENT_RECORDED')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->user_id);
+        $this->assertSame('CASH', $auditLog->metadata['method']);
+        $this->assertSame(15000, $auditLog->metadata['amount']);
+        $this->assertSame(20000, $auditLog->metadata['cash_received']);
+        $this->assertSame(5000, $auditLog->metadata['change_amount']);
     }
 
     public function test_cash_payment_rejects_insufficient_cash(): void
