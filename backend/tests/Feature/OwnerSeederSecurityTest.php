@@ -1,14 +1,14 @@
 <?php
 
-namespace Tests\\Feature;
+namespace Tests\Feature;
 
-use App\\Models\\Role;
-use App\\Models\\User;
-use Database\\Seeders\\OwnerSeeder;
-use Illuminate\\Foundation\\Testing\\RefreshDatabase;
-use Illuminate\\Support\\Facades\\Hash;
+use App\Models\Role;
+use App\Models\User;
+use Database\Seeders\OwnerSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use RuntimeException;
-use Tests\\TestCase;
+use Tests\TestCase;
 
 class OwnerSeederSecurityTest extends TestCase
 {
