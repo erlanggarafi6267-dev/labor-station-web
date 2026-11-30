@@ -236,7 +236,9 @@ class InventorySecurityTest extends TestCase
                 ]
             );
 
-        $response->assertCreated();
+        $response->assertCreated()
+            ->assertJsonPath('data.user.name', $user->name)
+            ->assertJsonMissingPath('data.user.email');
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
