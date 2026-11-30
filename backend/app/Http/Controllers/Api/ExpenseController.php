@@ -138,6 +138,8 @@ class ExpenseController extends Controller
             $validated,
             $request
         ) {
+            $this->assertExpensePermissionInTransaction($request, 'expense.create');
+
             $category = ExpenseCategory::query()
                 ->lockForUpdate()
                 ->findOrFail($validated['expense_category_id']);
@@ -244,6 +246,8 @@ class ExpenseController extends Controller
             $request,
             $id
         ) {
+            $this->assertExpensePermissionInTransaction($request, 'expense.update');
+
             $expense = Expense::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -301,6 +305,8 @@ class ExpenseController extends Controller
         $this->authorizeExpensePermission($request, 'expense.delete');
 
         DB::transaction(function () use ($request, $id) {
+            $this->assertExpensePermissionInTransaction($request, 'expense.delete');
+
             $expense = Expense::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -357,6 +363,26 @@ class ExpenseController extends Controller
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
+    }
+
+    /**
+     * Memastikan permission tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertExpensePermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses pengeluaran.'
+            );
+        }
     }
 
     /**
