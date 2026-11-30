@@ -101,14 +101,22 @@ class TransactionController extends Controller
     /**
      * Menampilkan detail transaksi.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
-        $transaction = Transaction::with([
+        $relations = [
             'items.product',
             'payment',
             'refund.processor:id,name',
             'user',
-        ])->findOrFail($id);
+        ];
+
+        // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
+        if ($request->user()?->role?->slug === 'owner') {
+            $relations[] = 'stockUsage.recorder:id,name';
+            $relations[] = 'stockUsage.items.ingredient:id,name,unit';
+        }
+
+        $transaction = Transaction::with($relations)->findOrFail($id);
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
