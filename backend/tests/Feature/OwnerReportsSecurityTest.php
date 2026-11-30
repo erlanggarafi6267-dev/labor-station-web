@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class OwnerReportsSecurityTest extends TestCase
@@ -137,12 +138,73 @@ class OwnerReportsSecurityTest extends TestCase
             ->assertJsonPath('expenses.total', 20000)
             ->assertJsonPath('expenses.by_category.0.category_id', $category->id)
             ->assertJsonPath('expenses.by_category.0.total_amount', 20000)
-            ->assertJsonPath('definitions.profit', 'Laba bersih tidak dihitung karena data harga pokok/COGS belum tersedia.');
+            ->assertJsonPath('refunds.0.refund_count', 1)
+            ->assertJsonPath('refunds.0.total_amount', 15000)
+            ->assertJsonPath('definitions.profit', 'Laba bersih tidak dihitung karena data harga pokok/COGS belum tersedia.')
+            ->assertJsonFragment([
+                'sales_channel' => 'OFFLINE',
+                'method' => 'CASH',
+                'payment_count' => 1,
+                'total_amount' => 100000,
+            ]);
 
         $this->assertDatabaseHas('transactions', ['id' => $cancelled->id]);
         $response->assertJsonMissing([
             'invoice_number' => $cancelled->invoice_number,
         ]);
+    }
+
+    public function test_refunds_and_grabfood_payouts_use_their_event_dates(): void
+    {
+        $owner = $this->createUser('owner-report-event-dates@example.com');
+        $date = now()->toDateString();
+
+        $oldOffline = $this->createTransaction(
+            $owner,
+            'OFFLINE',
+            'COMPLETED',
+            25000
+        );
+
+        DB::table('transactions')
+            ->where('id', $oldOffline->id)
+            ->update(['created_at' => now()->subDays(2)]);
+
+        Refund::create([
+            'transaction_id' => $oldOffline->id,
+            'processed_by' => $owner->id,
+            'amount' => 25000,
+            'method' => 'CASH',
+            'reason' => 'Refund pada periode berjalan.',
+            'refunded_at' => now(),
+        ]);
+
+        $oldGrabFood = $this->createTransaction(
+            $owner,
+            'GRABFOOD',
+            'COMPLETED',
+            80000,
+            [
+                'platform_deduction' => 12000,
+                'net_payout' => 68000,
+                'payout_status' => 'PAID_OUT',
+                'payout_date' => now(),
+            ]
+        );
+
+        DB::table('transactions')
+            ->where('id', $oldGrabFood->id)
+            ->update(['created_at' => now()->subDays(2)]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/owner/reports?date_from={$date}&date_to={$date}");
+
+        $response->assertOk()
+            ->assertJsonPath('sales.OFFLINE.transaction_count', 0)
+            ->assertJsonPath('sales.GRABFOOD.transaction_count', 0)
+            ->assertJsonPath('refunds.0.total_amount', 25000)
+            ->assertJsonPath('grabfood_payout.transaction_count', 1)
+            ->assertJsonPath('grabfood_payout.net_payout_received', 68000);
     }
 
     public function test_guest_cannot_access_owner_reports(): void
