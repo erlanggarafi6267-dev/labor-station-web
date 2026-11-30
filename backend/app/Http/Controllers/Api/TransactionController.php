@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -317,10 +318,26 @@ class TransactionController extends Controller
          * Seluruh proses transaksi berada di dalam database
          * transaction agar data tidak tersimpan setengah jalan.
          */
+        $actorId = (int) $request->user()->id;
+
         $transaction = DB::transaction(function () use (
             $validated,
-            $request
+            $request,
+            $actorId
         ) {
+            // Lock actor and recheck permission to prevent a concurrent
+            // permission revocation from racing transaction creation.
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if (!$actor->hasPermission('transaction.create')) {
+                throw new AuthorizationException(
+                    'Kamu tidak memiliki izin untuk membuat transaksi.'
+                );
+            }
+
             $subtotal = 0;
             $preparedItems = [];
 
