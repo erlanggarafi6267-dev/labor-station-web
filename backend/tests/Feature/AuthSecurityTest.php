@@ -11,6 +11,17 @@ class AuthSecurityTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Simulate a browser-origin SPA request so Sanctum starts the session.
+        $this->withHeaders([
+            'Origin' => 'http://localhost:3000',
+            'Referer' => 'http://localhost:3000',
+        ]);
+    }
+
     private function createUser(
         string $email,
         ?string $roleSlug = 'staff'
