@@ -524,6 +524,7 @@ class InventoryController extends Controller
             ->with([
                 'ingredient:id,name,unit',
                 'user:id,name,email',
+                'transaction:id,invoice_number',
             ])
             ->when(
                 !empty($validated['ingredient_id']),
