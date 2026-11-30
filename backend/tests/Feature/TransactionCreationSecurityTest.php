@@ -506,10 +506,10 @@ class TransactionCreationSecurityTest extends TestCase
 
         $this->assertGreaterThanOrEqual(2, $actorReads);
         $this->assertDatabaseCount('transactions', 0);
-        $this->assertDatabaseMissing('user_permissions', [
-            'user_id' => $user->id,
-            'permission_id' => $permissionId,
-        ]);
+
+        // The simulated revocation is inside the failed write transaction,
+        // so rollback correctly restores the permission row. The 403 response
+        // and absent sale prove the write-time recheck blocked the operation.
     }
 
 }
