@@ -38,7 +38,8 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 - [ ] Periksa otorisasi server-side pada setiap operasi dan setiap object ID; jangan mengandalkan role, permission, user ID, atau tenant ID dari frontend.
 - [ ] Uji akses horizontal dan vertical (BOLA/IDOR), termasuk record milik user lain dan role yang lebih rendah.
 - [ ] Pastikan perubahan permission, role, pembayaran, refund, dan status transaksi tercatat pada audit trail yang sesuai.
-- [ ] Tetapkan masa berlaku token dan proses pencabutan token untuk akun yang dinonaktifkan atau credential yang terkompromi.
+- [ ] Tetapkan masa berlaku Personal Access Token dan proses pencabutannya untuk credential yang terkompromi. `SANCTUM_EXPIRATION_MINUTES` tidak membatasi session SPA.
+- [ ] Tetapkan `SESSION_LIFETIME` secara eksplisit berdasarkan risiko terminal POS dan kebijakan operasional; nilai repository saat ini 120 menit idle. Uji expiry session di lingkungan deployment.
 - [ ] Pastikan kegagalan login tidak mengungkap apakah email terdaftar, password salah, atau akun belum memiliki role.
 - [ ] Verifikasi rate limit login per akun dan per IP, termasuk respons 429 dan observabilitas percobaan gagal.
 - [ ] Uji siklus session SPA: CSRF bootstrap, login dengan session ID yang diregenerasi, akses `/api/me`, dan logout yang mengakhiri session.
@@ -77,7 +78,7 @@ Yang telah diperiksa pada branch security hardening:
 
 - Laravel CORS menggunakan daftar origin eksplisit dari environment.
 - Session cookie default menjadi Secure ketika `APP_ENV=production`.
-- Sanctum token expiration memiliki default 60 menit.
+- Sanctum Personal Access Token expiration memiliki default 60 menit; session SPA memiliki masa idle terpisah dari `SESSION_LIFETIME` (default repository 120 menit).
 - Endpoint login menerapkan batas 5 percobaan per akun dan 30 per IP per menit; kegagalan kredensial dan akun tanpa role memakai respons generik.
 - Verifikasi password tetap menjalankan bcrypt untuk email yang tidak ditemukan guna mengurangi perbedaan waktu respons saat enumerasi akun.
 - Logout session menginvalidasi session, merotasi CSRF token, dan membersihkan cached auth guards.
