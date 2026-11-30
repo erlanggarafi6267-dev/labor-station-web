@@ -14,6 +14,22 @@ use Illuminate\Support\Facades\DB;
 class UserPermissionController extends Controller
 {
     /**
+     * Memastikan request berasal dari Owner yang masih berstatus Owner.
+     */
+    private function assertOwner(int $actorId): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($actorId);
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat mengelola permission pengguna.'
+            );
+        }
+    }
+
+    /**
      * Role yang boleh diatur permission-nya.
      */
     private const MANAGEABLE_ROLES = ['admin', 'staff'];
@@ -33,8 +49,10 @@ class UserPermissionController extends Controller
     /**
      * Daftar pengguna yang dapat diatur izinnya.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $this->assertOwner($request->user()->id);
+
         $users = User::query()
             ->with([
                 'role:id,name,slug',
@@ -64,8 +82,10 @@ class UserPermissionController extends Controller
     /**
      * Detail permission seorang pengguna.
      */
-    public function show(int $userId): JsonResponse
+    public function show(Request $request, int $userId): JsonResponse
     {
+        $this->assertOwner($request->user()->id);
+
         $user = User::with([
             'role:id,name,slug',
             'permissions:id,name,slug',
