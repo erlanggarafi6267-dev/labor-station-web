@@ -39,7 +39,7 @@ class GrabFoodPayoutController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($actorId);
 
-            if (!$actor->hasRole('owner')) {
+            if ($actor->role?->slug !== 'owner') {
                 throw new AuthorizationException(
                     'Hanya Owner yang dapat mencatat pencairan GrabFood.'
                 );
