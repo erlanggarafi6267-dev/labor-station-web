@@ -106,7 +106,8 @@ class OrderStatusSecurityTest extends TestCase
 
         $transaction = $this->createTransaction(
             $user,
-            orderStatus: 'READY'
+            orderStatus: 'READY',
+            paymentStatus: 'PAID'
         );
 
         $response = $this->actingAs($user, 'sanctum')
