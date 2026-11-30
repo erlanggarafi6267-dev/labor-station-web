@@ -22,9 +22,10 @@ class Ingredient extends Model
             'minimum_stock' => 'decimal:3',
             'is_active' => 'boolean',
         ];
+    }
+
     public function stockMovements(): HasMany
     {
         return $this->hasMany(StockMovement::class);
-    }
     }
 }
