@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\ProductPrice;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,8 @@ class ProductManagementController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->assertPermission($request, 'product.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'category_id' => [
@@ -94,8 +97,10 @@ class ProductManagementController extends Controller
     /**
      * Detail produk, termasuk produk yang diarsipkan.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->assertPermission($request, 'product.view');
+
         $product = Product::withTrashed()
             ->with([
                 'category',
@@ -107,6 +112,15 @@ class ProductManagementController extends Controller
             'message' => 'Detail produk berhasil diambil.',
             'data' => $product,
         ]);
+    }
+
+    private function assertPermission(Request $request, string $permission): void
+    {
+        if (!$request->user()?->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat data produk.'
+            );
+        }
     }
 
     /**
