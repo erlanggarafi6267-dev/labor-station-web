@@ -157,6 +157,8 @@ class InventoryController extends Controller
             $validated,
             $request
         ) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.manage');
+
             $initialStock = $this->toMilliUnits(
                 $validated['current_stock'] ?? '0'
             );
@@ -248,6 +250,8 @@ class InventoryController extends Controller
             $request,
             $id
         ) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.manage');
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -292,6 +296,8 @@ class InventoryController extends Controller
         $this->authorizeInventoryPermission($request, 'inventory.manage');
 
         DB::transaction(function () use ($request, $id) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.manage');
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -376,6 +382,8 @@ class InventoryController extends Controller
             $id,
             $request
         ) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.stock.manage');
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -653,6 +661,26 @@ class InventoryController extends Controller
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
+    }
+
+    /**
+     * Memastikan permission tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertInventoryPermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses inventaris.'
+            );
+        }
     }
 
     /**
