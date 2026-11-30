@@ -15,6 +15,8 @@ class AuditLogController extends Controller
      */
     public function index(Request $request)
     {
+        abort_unless($request->user()?->role?->slug === 'owner', 403);
+
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
@@ -99,6 +101,10 @@ class AuditLogController extends Controller
             ->paginate($filters['per_page'] ?? 15)
             ->withQueryString();
 
+        $logs->getCollection()->each(
+            fn (AuditLog $log) => $log->user?->makeHidden(['role_id'])
+        );
+
         return response()->json([
             'message' => 'Riwayat aktivitas berhasil diambil.',
             'data' => $logs,
@@ -108,12 +114,16 @@ class AuditLogController extends Controller
     /**
      * Menampilkan detail satu aktivitas.
      */
-    public function show(int $id)
+    public function show(Request $request, int $id)
     {
+        abort_unless($request->user()?->role?->slug === 'owner', 403);
+
         $log = AuditLog::with([
             'user:id,name,role_id',
             'user.role:id,name,slug',
         ])->findOrFail($id);
+
+        $log->user?->makeHidden(['role_id']);
 
         return response()->json([
             'message' => 'Detail aktivitas berhasil diambil.',
