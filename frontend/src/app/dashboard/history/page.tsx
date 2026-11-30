@@ -328,27 +328,70 @@ export default function TransactionHistoryPage() {
   ]);
 
 
+  const [authReady, setAuthReady] = useState(false);
+
   useEffect(() => {
+    if (!authReady) return;
+
     queueMicrotask(() => {
       void fetchTransactions();
     });
-  }, [fetchTransactions]);
+  }, [authReady, fetchTransactions]);
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_URL}/me`, { credentials: "include", headers: { Accept: "application/json" }, cache: "no-store" })
-      .then((response) => response.ok ? response.json() : null)
-      .then((result) => {
-        if (!active || !result?.user) return;
-        const permissions: string[] = result.user.permissions || [];
-        const owner = result.user.role === "owner";
+
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          method: "GET",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (response.status === 401) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json().catch(() => ({}));
+        const user = result?.user;
+
+        if (!response.ok || !user?.id) {
+          throw new Error(result?.message || "Sesi pengguna tidak dapat diverifikasi.");
+        }
+
+        const role = String(user.role || "").toLowerCase();
+        const permissions: string[] = Array.isArray(user.permissions)
+          ? user.permissions
+          : [];
+        const owner = role === "owner";
+
+        if (!owner && !["admin", "staff"].includes(role)) {
+          throw new Error("Role akun tidak memiliki akses ke riwayat transaksi.");
+        }
+
+        if (!owner && !permissions.includes("transaction.view")) {
+          throw new Error("Akun belum memiliki izin melihat riwayat transaksi.");
+        }
+
+        if (!active) return;
+
         setIsOwner(owner);
         setCanRefund(owner || permissions.includes("transaction.refund"));
         setCanPay(owner || permissions.includes("transaction.payment"));
         setCanUpdateStatus(owner || permissions.includes("transaction.status.update"));
         if (!owner) setHomeHref("/staff");
-      })
-      .catch(() => { if (active) setCanRefund(false); });
+        setAuthReady(true);
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Gagal memverifikasi sesi.");
+        setLoading(false);
+      }
+    }
+
+    void verifySession();
     return () => { active = false; };
   }, []);
 
