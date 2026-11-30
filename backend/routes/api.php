@@ -232,9 +232,10 @@ Route::middleware('auth:sanctum')->group(function () {
         |--------------------------------------------------------------------------
         */
 
-        Route::get('/owner/audit-logs', [AuditLogController::class, 'index']);
-
-        Route::get('/owner/audit-logs/{id}', [AuditLogController::class, 'show']);
+        Route::middleware('role:owner')->group(function () {
+            Route::get('/owner/audit-logs', [AuditLogController::class, 'index']);
+            Route::get('/owner/audit-logs/{id}', [AuditLogController::class, 'show']);
+        });
 
 
         /*
