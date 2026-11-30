@@ -114,13 +114,13 @@ class OwnerDashboardController extends Controller
         $totalPayoutTransactions = (clone $payouts)->count();
 
         /*
-         * 4. PENGELUARAN
-         * Berdasarkan tanggal pengeluaran.
+         * 4. REFUND DAN PENGELUARAN
+         * Refund berdasarkan tanggal diproses; pengeluaran berdasarkan expense_date.
          */
         $totalRefunds = DB::table('refunds')
             ->join('transactions', 'refunds.transaction_id', '=', 'transactions.id')
             ->where('transactions.sales_channel', 'OFFLINE')
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('refunds.refunded_at', [$start, $end])
             ->sum('refunds.amount');
 
         $totalExpenses = Expense::query()
