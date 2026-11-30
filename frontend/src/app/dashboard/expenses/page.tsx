@@ -101,8 +101,8 @@ function errorMessage(payload: ApiPayload<unknown>, fallback: string): string {
   return firstError || payload.message || fallback;
 }
 
-async function readPayload<T>(response: Response): Promise<ApiPayload<T>> {
-  return response.json().catch(() => ({}));
+async function readPayload<T>(response: Response): Promise<T> {
+  return response.json().catch(() => ({} as T));
 }
 
 export default function ExpensesPage() {
@@ -145,7 +145,7 @@ export default function ExpensesPage() {
     options: RequestInit = {}
   ): Promise<T> => {
     const response = await apiRequest(path, options);
-    const payload = await readPayload<T>(response);
+    const payload = await readPayload<ApiPayload<T>>(response);
 
     if (response.status === 401) {
       window.location.replace("/");
