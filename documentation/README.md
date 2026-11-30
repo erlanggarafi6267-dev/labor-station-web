@@ -12,6 +12,7 @@ Dokumentasi teknis LABOR_STATION.
 | 4 | [User Roles](USER_ROLES.md) | Role dan hak akses pengguna |
 | 5 | [Transaction Flow](TRANSACTION_FLOW.md) | Alur transaksi POS |
 | 6 | [Security Deployment Checklist](SECURITY_DEPLOYMENT_CHECKLIST.md) | Checklist keamanan dan release gate production |
+| 7 | [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md) | Desain snapshot pemakaian bahan baku dan restore refund; status implementasi dan release blocker |
 
 ## Project Components
 
