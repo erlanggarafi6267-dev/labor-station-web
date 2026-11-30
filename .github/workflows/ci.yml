@@ -102,7 +102,7 @@ jobs:
         run: find app routes config database/migrations tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Run backend test suite on PostgreSQL
-        run: php artisan test
+        run: vendor/bin/phpunit --configuration phpunit.postgres.xml
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
