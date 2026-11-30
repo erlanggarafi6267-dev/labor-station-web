@@ -187,6 +187,35 @@ class StaffWorkspaceAuthorizationTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_staff_without_payment_permission_cannot_process_payment(): void
+    {
+        $staff = $this->createAccount(
+            'staff-no-payment@workspace-test.local',
+            'staff',
+            ['transaction.create', 'transaction.view']
+        );
+
+        $this->actingAs($staff, 'sanctum')
+            ->postJson('/api/transactions/999999/payment', [
+                'payment_method' => 'CASH',
+                'amount' => 10000,
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_staff_without_transaction_view_permission_cannot_list_transactions(): void
+    {
+        $staff = $this->createAccount(
+            'staff-no-view@workspace-test.local',
+            'staff',
+            ['transaction.create']
+        );
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertForbidden();
+    }
+
     public function test_guest_cannot_access_staff_session_or_transaction_api(): void
     {
         $this->getJson('/api/me')->assertUnauthorized();
