@@ -2,7 +2,7 @@
 
 Status: **Implemented in the hardening branch; CI and production-database concurrency verification are release gates**
 
-The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. This is not a claim of production deployment. SQLite CI does not prove PostgreSQL row-lock behavior; a production-engine concurrency test and deployment verification remain required.
+The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. The exact verified branch head passes the full suite on both SQLite and PostgreSQL 16. This is not a claim of production deployment. True concurrent multi-connection race/idempotency tests and deployment verification remain required.
 
 ## 1. Agreed business rules
 
@@ -33,7 +33,7 @@ The branch implements the following:
 
 The existing stock movement ledger is linked through unique foreign keys on usage/restoration snapshot rows. No polymorphic source fields or free-text idempotency scheme are used.
 
-**Release impact:** the application workflow is implemented in this branch, but production release remains blocked until the latest exact-head CI is green, the production database engine passes concurrency/idempotency tests, and the UI is verified against the deployed API configuration. Do not claim production readiness based only on SQLite CI.
+**Release impact:** the application workflow is implemented in this branch, but production release remains blocked until true concurrent multi-connection race/idempotency tests pass against the production database engine and the UI is verified against the deployed API configuration. CI currently passes the full suite on SQLite and PostgreSQL 16, but the suite does not yet prove simultaneous request behavior.
 
 ## 3. Implemented relational model
 
