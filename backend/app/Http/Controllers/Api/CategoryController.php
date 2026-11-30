@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Category;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,10 +16,35 @@ use Illuminate\Validation\Rule;
 class CategoryController extends Controller
 {
     /**
+     * Revalidasi izin di controller sebagai defense-in-depth.
+     */
+    private function authorizeCategoryManagement(Request $request): void
+    {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use ($actorId): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission('category.manage');
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengelola kategori.'
+            );
+        }
+    }
+
+    /**
      * Menampilkan daftar kategori.
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeCategoryManagement($request);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,inactive,all'],
@@ -60,8 +87,10 @@ class CategoryController extends Controller
     /**
      * Menampilkan detail kategori.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryManagement($request);
+
         $category = Category::withCount('products')
             ->findOrFail($id);
 
@@ -76,6 +105,8 @@ class CategoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeCategoryManagement($request);
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -96,9 +127,7 @@ class CategoryController extends Controller
         $category = DB::transaction(function () use ($validated, $request) {
             $category = Category::create([
                 'name' => $validated['name'],
-                'slug' => $this->generateCategorySlug(
-                    $validated['name']
-                ),
+                'slug' => $this->generateCategorySlug($validated['name']),
                 'description' => $validated['description'] ?? null,
                 'is_active' => $validated['is_active'] ?? true,
             ]);
@@ -127,6 +156,8 @@ class CategoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryManagement($request);
+
         $category = Category::findOrFail($id);
 
         $validated = $request->validate([
@@ -135,8 +166,7 @@ class CategoryController extends Controller
                 'required',
                 'string',
                 'max:100',
-                Rule::unique('categories', 'name')
-                    ->ignore($category->id),
+                Rule::unique('categories', 'name')->ignore($category->id),
             ],
             'description' => [
                 'sometimes',
@@ -152,15 +182,13 @@ class CategoryController extends Controller
         $updatedCategory = DB::transaction(
             function () use ($category, $validated, $request) {
                 $before = $category->toArray();
-
                 $categoryData = $validated;
 
                 if (isset($categoryData['name'])) {
-                    $categoryData['slug'] =
-                        $this->generateCategorySlug(
-                            $categoryData['name'],
-                            $category->id
-                        );
+                    $categoryData['slug'] = $this->generateCategorySlug(
+                        $categoryData['name'],
+                        $category->id
+                    );
                 }
 
                 $category->update($categoryData);
@@ -175,8 +203,7 @@ class CategoryController extends Controller
                     ]
                 );
 
-                return $category->fresh()
-                    ->loadCount('products');
+                return $category->fresh()->loadCount('products');
             }
         );
 
@@ -191,10 +218,10 @@ class CategoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryManagement($request);
+
         $category = Category::findOrFail($id);
 
-        // Produk yang sudah soft delete tetap memiliki relasi
-        // dengan kategori dan harus diperhitungkan.
         $hasProducts = $category->products()
             ->withTrashed()
             ->exists();
@@ -206,17 +233,15 @@ class CategoryController extends Controller
         }
 
         DB::transaction(function () use ($category, $request) {
-            $categoryData = [
-                'id' => $category->id,
-                'name' => $category->name,
-                'slug' => $category->slug,
-            ];
-
             $this->writeAuditLog(
                 $request,
                 'DELETE_CATEGORY',
                 $category,
-                $categoryData
+                [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'slug' => $category->slug,
+                ]
             );
 
             $category->delete();
@@ -227,9 +252,6 @@ class CategoryController extends Controller
         ]);
     }
 
-    /**
-     * Membuat slug kategori yang unik.
-     */
     private function generateCategorySlug(
         string $name,
         ?int $ignoreId = null
@@ -248,11 +270,7 @@ class CategoryController extends Controller
                 ->where('slug', $slug)
                 ->when(
                     $ignoreId,
-                    fn ($query) => $query->where(
-                        'id',
-                        '!=',
-                        $ignoreId
-                    )
+                    fn ($query) => $query->where('id', '!=', $ignoreId)
                 )
                 ->exists()
         ) {
@@ -263,9 +281,6 @@ class CategoryController extends Controller
         return $slug;
     }
 
-    /**
-     * Mencatat aktivitas ke audit log.
-     */
     private function writeAuditLog(
         Request $request,
         string $action,
