@@ -172,6 +172,7 @@ class PaymentController extends Controller
         // ikut terekspos melalui response pembayaran.
         $transaction->makeHidden([
             'user_id',
+            'notes',
             'platform_deduction',
             'net_payout',
             'payout_status',
