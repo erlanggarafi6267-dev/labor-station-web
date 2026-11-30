@@ -43,6 +43,9 @@ jobs:
       - name: Prepare empty test environment file
         run: touch .env
 
+      - name: Validate PHP syntax
+        run: find app routes config database/migrations tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
       - name: Run backend test suite
         run: php artisan test
         env:
