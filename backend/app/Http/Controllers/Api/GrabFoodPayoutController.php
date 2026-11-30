@@ -144,13 +144,29 @@ class GrabFoodPayoutController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'payment:id,transaction_id,method,amount,paid_at',
+            'user:id,name',
+        ]);
+
+        // Informasi payout tetap tersedia untuk Owner, sedangkan
+        // identitas internal dan catatan transaksi tidak ikut diekspos.
+        $transaction->makeHidden([
+            'user_id',
+            'notes',
+        ]);
+        $transaction->payment?->makeHidden([
+            'transaction_id',
+            'verified_by',
+            'reference_number',
+            'cash_received',
+            'change_amount',
+        ]);
+
         return response()->json([
             'message' => 'Pencairan GrabFood berhasil dicatat.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user:id,name',
-            ]),
+            'data' => $transaction,
         ]);
     }
 }
