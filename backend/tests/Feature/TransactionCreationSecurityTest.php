@@ -555,4 +555,23 @@ class TransactionCreationSecurityTest extends TestCase
         // and absent sale prove the write-time recheck blocked the operation.
     }
 
+
+    public function test_product_catalog_search_is_case_insensitive(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'catalog-search@example.com',
+            ['product.view']
+        );
+        $product = $this->createCatalogProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/products?sales_channel=OFFLINE&search=es%20teh')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $product->id,
+                'name' => 'Es Teh',
+            ]);
+    }
+
 }
