@@ -429,7 +429,7 @@ class InventoryController extends Controller
 
             if (
                 $after < 0 ||
-                $after > self::MAX_STOCK_MILLI
+                $after > StockQuantity::MAX_MILLI
             ) {
                 throw ValidationException::withMessages([
                     'quantity' => [
