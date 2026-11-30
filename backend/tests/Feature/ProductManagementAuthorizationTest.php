@@ -578,4 +578,56 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         ]);
     }
 
+
+    public function test_product_management_responses_exclude_internal_model_attributes(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-response@example.com'
+        );
+        $this->grantPermission($user, 'product.view');
+        $product = $this->createProduct();
+        $product->delete();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products?status=all')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $product->id)
+            ->assertJsonMissingPath('data.data.0.deleted_at')
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.category.created_at')
+            ->assertJsonMissingPath('data.data.0.prices.0.created_at');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $product->id)
+            ->assertJsonMissingPath('data.deleted_at')
+            ->assertJsonMissingPath('data.updated_at');
+    }
+
+    public function test_category_management_responses_use_explicit_allowlist(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-category-response@example.com'
+        );
+        $this->grantPermission($user, 'category.manage');
+        $product = $this->createProduct();
+        $categoryId = $product->category_id;
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/categories')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $categoryId)
+            ->assertJsonMissingPath('data.data.0.deleted_at');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson("/api/owner/categories/{$categoryId}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $categoryId)
+            ->assertJsonMissingPath('data.deleted_at')
+            ->assertJsonMissingPath('data.updated_at');
+    }
+
 }
