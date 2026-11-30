@@ -64,8 +64,8 @@ class ProductCatalogController extends Controller
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('sku', 'ILIKE', "%{$search}%");
+                            ->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%'])
+                            ->orWhereRaw('LOWER(sku) LIKE ?', ['%' . mb_strtolower($search) . '%']);
                     });
                 }
             )
