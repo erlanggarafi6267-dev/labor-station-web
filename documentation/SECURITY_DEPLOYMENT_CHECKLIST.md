@@ -69,7 +69,7 @@ Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 - TLS database production belum diverifikasi.
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
-- Inventory sale-consumption snapshots dan OFFLINE refund restoration belum diimplementasikan atau belum lulus regression/concurrency tests sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md).
+- Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). Branch ini sudah mengimplementasikan workflow aplikasi, tetapi SQLite CI bukan bukti concurrency PostgreSQL.
 - Secret atau debug detail terekspos.
 - Monitoring dan jalur respons insiden belum siap.
 
