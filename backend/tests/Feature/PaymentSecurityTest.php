@@ -76,7 +76,10 @@ class PaymentSecurityTest extends TestCase
                 'cash_received' => 20000,
             ]);
 
-        $response->assertCreated();
+        $response->assertCreated()
+            ->assertJsonPath('data.user.name', 'Test Cashier')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id');
 
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
