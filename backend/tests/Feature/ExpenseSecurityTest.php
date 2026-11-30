@@ -88,7 +88,9 @@ class ExpenseSecurityTest extends TestCase
                 'notes' => 'Pembelian bahan dapur.',
             ]);
 
-        $response->assertCreated();
+        $response->assertCreated()
+            ->assertJsonPath('data.user.name', $owner->name)
+            ->assertJsonMissingPath('data.user.email');
 
         $expenseId = $response->json('data.id');
 
