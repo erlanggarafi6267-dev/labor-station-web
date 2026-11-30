@@ -150,7 +150,7 @@ class RefundSecurityTest extends TestCase
 
         $ingredient = Ingredient::create([
             'name' => 'Gula Refund',
-            'unit' => 'kg',
+            'unit' => 'gram',
             'current_stock' => '8.750',
             'minimum_stock' => '0.500',
             'is_active' => false,
@@ -198,7 +198,7 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.000',
-            'unit' => 'kg',
+            'unit' => 'gram',
             'name' => 'Gula Refund Renamed',
         ]);
         $this->assertDatabaseHas('stock_movements', [
