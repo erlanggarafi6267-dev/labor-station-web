@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,8 @@ class InventoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'status' => [
@@ -107,6 +111,8 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -204,6 +210,8 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -281,6 +289,8 @@ class InventoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         DB::transaction(function () use ($request, $id) {
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
@@ -323,6 +333,8 @@ class InventoryController extends Controller
      */
     public function move(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
         $validated = $request->validate([
             'type' => [
                 'required',
@@ -446,8 +458,8 @@ class InventoryController extends Controller
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
             'data' => $movement->load([
-                'ingredient',
-                'user:id,name,email',
+                'ingredient:id,name,unit',
+                'user:id,name',
             ]),
         ], 201);
     }
@@ -457,6 +469,8 @@ class InventoryController extends Controller
      */
     public function movements(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
         $validated = $request->validate([
             'ingredient_id' => [
                 'nullable',
@@ -492,7 +506,7 @@ class InventoryController extends Controller
         $movements = StockMovement::query()
             ->with([
                 'ingredient:id,name,unit',
-                'user:id,name,email',
+                'user:id,name',
             ])
             ->when(
                 !empty($validated['ingredient_id']),
@@ -639,5 +653,33 @@ class InventoryController extends Controller
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
+    }
+
+    /**
+     * Revalidasi permission inventaris dari identitas user di database.
+     */
+    private function authorizeInventoryPermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use (
+            $actorId,
+            $permission
+        ): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses inventaris.'
+            );
+        }
     }
 }
