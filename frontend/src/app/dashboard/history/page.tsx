@@ -596,6 +596,7 @@ async function openCompletionModal() {
 
     setCompletionLoading(true);
     setActionMessage("");
+    let completionSaved = false;
 
     try {
       const csrfToken = await getCsrfToken();
@@ -612,6 +613,7 @@ async function openCompletionModal() {
         }
       );
       const result = await readResponse(response);
+      completionSaved = true;
 
       setCompletionOpen(false);
       setUsageDrafts([]);
@@ -633,7 +635,11 @@ async function openCompletionModal() {
       setSelectedTransaction(detailResult.data);
     } catch (err) {
       setActionMessage(
-        err instanceof Error ? err.message : "Gagal menyelesaikan pesanan."
+        completionSaved
+          ? "Pesanan berhasil diselesaikan, tetapi detail terbaru gagal dimuat. Tutup lalu buka kembali transaksi."
+          : err instanceof Error
+            ? err.message
+            : "Gagal menyelesaikan pesanan."
       );
     } finally {
       setCompletionLoading(false);
