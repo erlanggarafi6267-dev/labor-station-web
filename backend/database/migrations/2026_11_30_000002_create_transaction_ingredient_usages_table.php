@@ -19,6 +19,9 @@ return new class extends Migration
                 ->constrained('transaction_items')
                 ->restrictOnDelete();
 
+            $table->string('transaction_item_name_snapshot', 150);
+            $table->string('temperature_snapshot', 10)->nullable();
+
             $table->foreignId('ingredient_id')
                 ->constrained('ingredients')
                 ->restrictOnDelete();
