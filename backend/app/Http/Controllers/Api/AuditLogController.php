@@ -150,8 +150,25 @@ class AuditLogController extends Controller
             'action' => $log->action,
             'entity_type' => $log->entity_type,
             'entity_id' => $log->entity_id,
-            'metadata' => $log->metadata,
+            'metadata' => $this->sanitizeMetadata($log->metadata ?? []),
             'created_at' => $log->created_at,
         ];
     }
+    private function sanitizeMetadata(array $metadata): array
+    {
+        $safe = [];
+
+        foreach ($metadata as $key => $value) {
+            if (preg_match('/password|token|secret|authorization|cookie|credential|api[_-]?key/i', (string) $key)) {
+                continue;
+            }
+
+            $safe[$key] = is_array($value)
+                ? $this->sanitizeMetadata($value)
+                : $value;
+        }
+
+        return $safe;
+    }
+
 }
