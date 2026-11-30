@@ -89,7 +89,13 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
       throw new Error("Data pengguna tidak ditemukan.");
     }
 
-    router.push("/dashboard");
+    const role = String(data.user.role || "").toLowerCase();
+
+    if (!role) {
+      throw new Error("Role akun tidak ditemukan. Hubungi administrator.");
+    }
+
+    router.push(role === "owner" ? "/dashboard" : "/staff");
   } catch (err) {
     setError(
       err instanceof Error
@@ -208,7 +214,7 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
                   type="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="owner@laborstation.local"
+                  placeholder="nama@domain.com"
                   autoComplete="username"
                   required
                   className="w-full min-w-0 bg-transparent py-4 text-sm text-[#28190f] outline-none placeholder:text-[#967d67]"
