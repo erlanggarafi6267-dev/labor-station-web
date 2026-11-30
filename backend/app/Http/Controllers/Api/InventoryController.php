@@ -164,7 +164,7 @@ class InventoryController extends Controller
 
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
-                'unit' => trim($validated['unit']),
+                'unit' => $requestedUnit,
                 'current_stock' => $this->formatMilliUnits($initialStock),
                 'minimum_stock' => $this->formatMilliUnits($minimumStock),
                 'is_active' => true,
@@ -250,6 +250,19 @@ class InventoryController extends Controller
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
+
+            $requestedUnit = trim($validated['unit']);
+            $hasStockHistory = $ingredient->stockMovements()->exists()
+                || $this->toMilliUnits($ingredient->current_stock) > 0
+                || $this->toMilliUnits($ingredient->minimum_stock) > 0;
+
+            if ($requestedUnit !== $ingredient->unit && $hasStockHistory) {
+                throw ValidationException::withMessages([
+                    'unit' => [
+                        'Satuan tidak dapat diubah setelah bahan baku memiliki stok atau riwayat pergerakan. Buat bahan baku baru untuk satuan berbeda.',
+                    ],
+                ]);
+            }
 
             $before = $this->ingredientSnapshot($ingredient);
 
