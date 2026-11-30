@@ -77,7 +77,12 @@ class RefundSecurityTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('data.amount', 15000)
-            ->assertJsonPath('data.method', 'CASH');
+            ->assertJsonPath('data.method', 'CASH')
+            ->assertJsonPath('data.reason', 'Pelanggan membatalkan pesanan.')
+            ->assertJsonPath('data.processor.name', 'Refund Cashier')
+            ->assertJsonMissingPath('data.transaction_id')
+            ->assertJsonMissingPath('data.processed_by')
+            ->assertJsonMissingPath('data.processor.id');
 
         $this->assertDatabaseHas('refunds', [
             'transaction_id' => $transaction->id,
