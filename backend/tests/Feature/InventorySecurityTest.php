@@ -506,7 +506,7 @@ class InventorySecurityTest extends TestCase
             ['inventory.view']
         );
         $ingredient = $this->createIngredient();
-        App\Models\StockMovement::create([
+        \App\Models\StockMovement::create([
             'ingredient_id' => $ingredient->id,
             'user_id' => $user->id,
             'type' => 'IN',
