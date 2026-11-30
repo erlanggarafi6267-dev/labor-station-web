@@ -124,6 +124,18 @@ class UserPermissionController extends Controller
             $requestedPermissions,
             $actorId
         ) {
+            // Kunci dan verifikasi ulang otoritas actor di dalam transaksi.
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat mengatur permission pengguna.'
+                );
+            }
+
             $user = User::query()
                 ->with('role')
                 ->lockForUpdate()
