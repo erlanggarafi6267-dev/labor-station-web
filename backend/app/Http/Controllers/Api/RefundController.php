@@ -183,7 +183,7 @@ class RefundController extends Controller
                 $currentMilli = $this->toMilliUnits((string) $ingredient->current_stock);
 
                 if (
-                    $totalsByIngredient[$ingredient->id] ?? 0
+                    ($totalsByIngredient[$ingredient->id] ?? 0)
                     > self::MAX_STOCK_MILLI - $currentMilli
                 ) {
                     throw ValidationException::withMessages([
