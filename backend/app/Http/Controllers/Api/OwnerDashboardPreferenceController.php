@@ -6,9 +6,18 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\User;
 
 class OwnerDashboardPreferenceController extends Controller
 {
+    private function authorizeOwner(Request $request): void
+    {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+        if ($actor->role?->slug !== 'owner') {
+            abort(403, 'Akses hanya untuk Owner.');
+        }
+    }
+
     private const DEFAULT_PREFERENCES = [
         'sales_summary' => true,
         'financial_summary' => true,
@@ -19,6 +28,8 @@ class OwnerDashboardPreferenceController extends Controller
 
     public function show(Request $request): JsonResponse
     {
+        $this->authorizeOwner($request);
+
         $record = DB::table('owner_dashboard_preferences')
             ->where('user_id', $request->user()->id)
             ->first();
@@ -37,6 +48,8 @@ class OwnerDashboardPreferenceController extends Controller
 
     public function update(Request $request): JsonResponse
     {
+        $this->authorizeOwner($request);
+
         $validated = $request->validate([
             'preferences' => ['required', 'array'],
             'preferences.sales_summary' => ['required', 'boolean'],
