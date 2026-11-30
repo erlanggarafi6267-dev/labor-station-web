@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Support\StockQuantity;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,12 +17,6 @@ use Illuminate\Validation\ValidationException;
 
 class InventoryController extends Controller
 {
-    /**
-     * DECIMAL(14,3):
-     * 11 digit sebelum koma dan 3 digit sesudah koma.
-     */
-    private const MAX_STOCK_MILLI = 99999999999999;
-
     /**
      * Menampilkan ringkasan dan daftar bahan baku.
      */
@@ -407,7 +402,7 @@ class InventoryController extends Controller
             if ($validated['type'] === 'IN') {
                 if (
                     $quantity >
-                    self::MAX_STOCK_MILLI - $before
+                    StockQuantity::MAX_MILLI - $before
                 ) {
                     throw ValidationException::withMessages([
                         'quantity' => [
@@ -576,30 +571,17 @@ class InventoryController extends Controller
      */
     private function isValidStockValue(mixed $value): bool
     {
-        if (!is_string($value) && !is_int($value) && !is_float($value)) {
-            return false;
-        }
-
-        $value = trim((string) $value);
-
-        if (!preg_match('/^\d{1,11}(?:\.\d{1,3})?$/D', $value)) {
-            return false;
-        }
-
-        return $this->toMilliUnits($value) <= self::MAX_STOCK_MILLI;
+        return StockQuantity::parse($value) !== null;
     }
 
     /**
      * Mengubah angka desimal menjadi satuan 0,001.
-     *
-     * Contoh:
-     * 12.345 menjadi 12345.
      */
     private function toMilliUnits(mixed $value): int
     {
-        $value = trim((string) $value);
+        $parsed = StockQuantity::parse($value);
 
-        if (!preg_match('/^(\d{1,11})(?:\.(\d{1,3}))?$/D', $value, $matches)) {
+        if ($parsed === null) {
             throw ValidationException::withMessages([
                 'quantity' => [
                     'Format angka stok tidak valid.',
@@ -607,10 +589,7 @@ class InventoryController extends Controller
             ]);
         }
 
-        $whole = (int) $matches[1];
-        $fraction = str_pad($matches[2] ?? '', 3, '0');
-
-        return ($whole * 1000) + (int) $fraction;
+        return $parsed;
     }
 
     /**
@@ -618,15 +597,7 @@ class InventoryController extends Controller
      */
     private function formatMilliUnits(int $value): string
     {
-        $whole = intdiv($value, 1000);
-        $fraction = $value % 1000;
-
-        return $whole . '.' . str_pad(
-            (string) $fraction,
-            3,
-            '0',
-            STR_PAD_LEFT
-        );
+        return StockQuantity::format($value);
     }
 
     /**
