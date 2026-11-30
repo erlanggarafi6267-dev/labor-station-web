@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,6 +15,12 @@ class ProductCatalogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        if (!$request->user()?->hasPermission('product.view')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat katalog produk.'
+            );
+        }
+
         $validated = $request->validate([
             'sales_channel' => [
                 'required',
