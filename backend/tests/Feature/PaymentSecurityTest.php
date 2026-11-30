@@ -135,7 +135,6 @@ class PaymentSecurityTest extends TestCase
             ->postJson("/api/transactions/{$transaction->id}/payment", [
                 'method' => 'QRIS',
                 'amount' => 1,
-                'cash_received' => 1,
                 'change_amount' => 999999,
             ]);
 
@@ -149,6 +148,27 @@ class PaymentSecurityTest extends TestCase
             'change_amount' => null,
         ]);
     }
+
+    public function test_non_cash_payment_rejects_cash_tender_input(): void
+    {
+        $user = $this->createCashier('noncash-cash-tender@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'QRIS',
+                'cash_received' => 20000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_received');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
 
     public function test_transaction_cannot_be_paid_twice(): void
     {
