@@ -252,6 +252,13 @@ class TransactionController extends Controller
             $validated,
             $request
         ) {
+            // Recheck persisted permission under the actor row lock in the
+            // same transaction as the sale write; preflight alone is not enough.
+            $this->assertTransactionPermissionInTransaction(
+                $request,
+                'transaction.create'
+            );
+
             $subtotal = 0;
             $preparedItems = [];
 
@@ -523,6 +530,26 @@ class TransactionController extends Controller
         });
 
         if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses transaksi.'
+            );
+        }
+    }
+
+    /**
+     * Revalidasi permission ketika operasi tulis sedang berlangsung.
+     * Lock actor menyelaraskan transaksi penjualan dengan perubahan RBAC.
+     */
+    private function assertTransactionPermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
             throw new AuthorizationException(
                 'Kamu tidak memiliki izin untuk mengakses transaksi.'
             );
