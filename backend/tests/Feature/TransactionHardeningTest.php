@@ -252,6 +252,7 @@ class TransactionHardeningTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.user.name', 'Test User')
+            ->assertJsonMissingPath('data.user_id')
             ->assertJsonMissingPath('data.user.email')
             ->assertJsonMissingPath('data.user.role_id');
     }
