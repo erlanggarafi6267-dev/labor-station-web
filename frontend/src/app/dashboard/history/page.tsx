@@ -1420,7 +1420,7 @@ function closeDetail() {
                 Konfirmasi pemakaian bahan baku aktual
               </p>
               <p className="mt-1 text-[#80664e]">
-                Tambahkan bahan baku yang benar-benar dipakai untuk setiap item katalog. Sistem akan mengurangi stok dan menyimpan snapshot item, temperatur, jumlah, serta satuannya dalam satu transaksi database.
+                Tambahkan bahan baku yang benar-benar dipakai untuk setiap item katalog. Masukkan jumlah total untuk seluruh kuantitas item pada pesanan (bukan jumlah per unit produk). Sistem menyimpan snapshot item, temperatur, jumlah, dan satuannya secara atomik.
               </p>
               <p className="mt-2 text-xs text-[#80664e]">
                 Jika pesanan tidak menggunakan bahan baku inventaris, biarkan daftar kosong lalu konfirmasi nol pemakaian.
@@ -1484,7 +1484,7 @@ function closeDetail() {
                   </label>
 
                   <label className="text-xs font-semibold text-[#765b43]">
-                    Jumlah
+                    Jumlah total pemakaian
                     <input
                       type="text"
                       inputMode="decimal"
