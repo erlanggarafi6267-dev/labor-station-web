@@ -5,6 +5,8 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { apiRequest } from "@/lib/api";
 
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\/$/, "");
+
 type SalesChannel = "OFFLINE" | "GRABFOOD";
 type Temperature = "HOT" | "ICED";
 type PaymentMethod = "CASH" | "QRIS" | "TRANSFER" | "GRAB_PLATFORM";
@@ -208,7 +210,7 @@ export default function TransactionsPage() {
   useEffect(() => {
     let active = true;
 
-    fetch(`${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\\/$/, "")}/me`, {
+    fetch(`${API_URL}/me`, {
       credentials: "include",
       headers: { Accept: "application/json" },
       cache: "no-store",
