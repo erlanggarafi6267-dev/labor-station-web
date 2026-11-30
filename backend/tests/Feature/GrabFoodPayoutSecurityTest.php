@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -37,7 +38,7 @@ class GrabFoodPayoutSecurityTest extends TestCase
         ?string $payoutStatus = 'PENDING',
         int $total = 50000
     ): Transaction {
-        return Transaction::create([
+        $transaction = Transaction::create([
             'invoice_number' => 'LS-PAYOUT-' . uniqid(),
             'user_id' => $user->id,
             'customer_name' => 'Pelanggan GrabFood',
@@ -52,6 +53,17 @@ class GrabFoodPayoutSecurityTest extends TestCase
             'payout_status' => $payoutStatus,
             'payout_date' => null,
         ]);
+
+        if ($paymentStatus === 'PAID') {
+            $transaction->payment()->create([
+                'verified_by' => $user->id,
+                'method' => 'GRAB_PLATFORM',
+                'amount' => $total,
+                'paid_at' => now(),
+            ]);
+        }
+
+        return $transaction;
     }
 
     public function test_owner_can_record_grabfood_payout(): void
@@ -85,6 +97,16 @@ class GrabFoodPayoutSecurityTest extends TestCase
                 ->where('id', $transaction->id)
                 ->value('payout_date')
         );
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'GRABFOOD_PAYOUT_RECORDED')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+
+        $this->assertSame($owner->id, $auditLog->user_id);
+        $this->assertSame(5000, $auditLog->metadata['platform_deduction']);
+        $this->assertSame(45000, $auditLog->metadata['net_payout']);
+        $this->assertSame('PAID_OUT', $auditLog->metadata['payout_status']);
     }
 
     public function test_non_grabfood_transaction_cannot_be_paid_out(): void
@@ -149,6 +171,50 @@ class GrabFoodPayoutSecurityTest extends TestCase
             'id' => $transaction->id,
             'payment_status' => 'UNPAID',
             'payout_status' => 'PENDING',
+        ]);
+    }
+
+    public function test_payout_requires_a_matching_grabfood_payment_record(): void
+    {
+        $owner = $this->createUser('payout-missing-payment@example.com', 'owner');
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        $transaction->payment()->delete();
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payout", [
+                'platform_deduction' => 5000,
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+    }
+
+    public function test_payout_rejects_payment_with_mismatched_amount_or_method(): void
+    {
+        $owner = $this->createUser('payout-invalid-payment@example.com', 'owner');
+        $transaction = $this->createGrabFoodTransaction($owner);
+        $transaction->payment()->update([
+            'method' => 'CASH',
+            'amount' => 49999,
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payout", [
+                'platform_deduction' => 5000,
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
         ]);
     }
 
