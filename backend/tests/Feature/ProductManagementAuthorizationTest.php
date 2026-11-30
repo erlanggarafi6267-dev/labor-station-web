@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Permission;
@@ -240,6 +241,53 @@ class ProductManagementAuthorizationTest extends TestCase
             'id' => $product->id,
             'name' => 'Es Teh',
         ]);
+    }
+
+    public function test_controller_rechecks_create_permission_when_permission_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'staff-create-bypass@example.com');
+        $category = Category::create([
+            'name' => 'Kategori Test',
+            'slug' => 'kategori-create-bypass',
+            'description' => 'Test',
+            'is_active' => true,
+        ]);
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => $category->id,
+                'name' => 'Produk Tanpa Izin',
+                'offline_status' => 'AVAILABLE',
+                'grabfood_status' => 'UNAVAILABLE',
+                'prices' => [
+                    ['sales_channel' => 'OFFLINE', 'price' => 5000],
+                ],
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseMissing('products', ['name' => 'Produk Tanpa Izin']);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_controller_rechecks_delete_permission_when_permission_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'staff-delete-bypass@example.com');
+        $product = $this->createProduct();
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->deleteJson("/api/owner/products/{$product->id}");
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'deleted_at' => null,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
     public function test_guest_cannot_update_product(): void
