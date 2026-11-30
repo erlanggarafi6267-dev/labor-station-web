@@ -52,15 +52,11 @@ type ApiPayload<T> = {
   errors?: Record<string, string[]>;
 };
 
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
-).replace(/\/$/, "");
-
 const EMPTY_FORM: ExpenseForm = {
   expense_category_id: "",
   description: "",
   amount: "",
-  expense_date: new Date().toLocaleDateString("en-CA"),
+  expense_date: "",
   notes: "",
 };
 
@@ -74,6 +70,13 @@ const NAVIGATION = [
   { label: "Laporan", href: "/dashboard/reports", icon: "▥" },
   { label: "Audit Log", href: "/dashboard/activity", icon: "⌁" },
 ];
+
+function localDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 function rupiah(value: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -130,9 +133,10 @@ export default function ExpensesPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const permissions = user?.permissions ?? [];
+  const permissions = user?.permissions;
   const hasPermission = useCallback(
-    (permission: string) => permissions.includes("*") || permissions.includes(permission),
+    (permission: string) =>
+      (permissions ?? []).includes("*") || (permissions ?? []).includes(permission),
     [permissions]
   );
   const canView = hasPermission("expense.view");
@@ -261,7 +265,7 @@ export default function ExpensesPage() {
     setForm({
       ...EMPTY_FORM,
       expense_category_id: categories[0] ? String(categories[0].id) : "",
-      expense_date: new Date().toLocaleDateString("en-CA"),
+      expense_date: localDate(new Date()),
     });
     setError("");
     setModalOpen(true);
