@@ -19,6 +19,8 @@ class CategoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->assertCategoryReadPermission($request);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,inactive,all'],
@@ -61,8 +63,10 @@ class CategoryController extends Controller
     /**
      * Menampilkan detail kategori.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->assertCategoryReadPermission($request);
+
         $category = Category::withCount('products')
             ->findOrFail($id);
 
@@ -241,6 +245,16 @@ class CategoryController extends Controller
         return response()->json([
             'message' => 'Kategori berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Memastikan endpoint baca tetap terlindungi meski middleware terlewati.
+     */
+    private function assertCategoryReadPermission(Request $request): void
+    {
+        if (!$request->user()?->hasPermission('category.manage')) {
+            abort(403, 'Kamu tidak memiliki izin untuk melihat kategori.');
+        }
     }
 
     /**
