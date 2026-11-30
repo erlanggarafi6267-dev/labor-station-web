@@ -20,6 +20,8 @@ class ExpenseController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->assertReadPermission($request);
+
         $validated = $request->validate([
             'category_id' => [
                 'nullable',
@@ -179,8 +181,10 @@ class ExpenseController extends Controller
     /**
      * Menampilkan detail pengeluaran.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
+        $this->assertReadPermission($request);
+
         $expense = Expense::with([
             'category:id,name',
             'user:id,name',
@@ -333,6 +337,15 @@ class ExpenseController extends Controller
         return response()->json([
             'message' => 'Pengeluaran berhasil dihapus.',
         ]);
+    }
+
+    private function assertReadPermission(Request $request): void
+    {
+        if (!$request->user()?->hasPermission('expense.view')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat pengeluaran.'
+            );
+        }
     }
 
     /**
