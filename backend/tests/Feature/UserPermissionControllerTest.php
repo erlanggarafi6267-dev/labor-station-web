@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -337,4 +338,16 @@ class UserPermissionControllerTest extends TestCase
             ->getJson('/api/owner/users')
             ->assertForbidden();
     }
+    public function test_controller_rechecks_owner_role_when_role_middleware_is_bypassed(): void
+    {
+        $adminRole = $this->createRole('admin');
+        $admin = $this->createUser($adminRole, 'admin-bypass@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasRole::class);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/owner/users')
+            ->assertForbidden();
+    }
+
 }
