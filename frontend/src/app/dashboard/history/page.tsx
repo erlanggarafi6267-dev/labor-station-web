@@ -247,7 +247,8 @@ export default function TransactionHistoryPage() {
     const [canRefund, setCanRefund] = useState(false);
     const [isOwner, setIsOwner] = useState(false);
     const [completionOpen, setCompletionOpen] = useState(false);
-    const [completionLoading, setCompletionLoading] = useState(false);
+    const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [completionLoading, setCompletionLoading] = useState(false);
     const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
     const [ingredientsLoading, setIngredientsLoading] = useState(false);
     const [usageDrafts, setUsageDrafts] = useState<UsageDraft[]>([]);
@@ -323,23 +324,32 @@ export default function TransactionHistoryPage() {
 
 
   useEffect(() => {
-    queueMicrotask(() => {
-      void fetchTransactions();
-    });
-  }, [fetchTransactions]);
+    if (!isAuthenticated) return;
+
+    void fetchTransactions();
+  }, [isAuthenticated, fetchTransactions]);
 
   useEffect(() => {
     let active = true;
     fetch(`${API_URL}/me`, { credentials: "include", headers: { Accept: "application/json" }, cache: "no-store" })
       .then((response) => response.ok ? response.json() : null)
       .then((result) => {
-        if (!active || !result?.user) return;
+        if (!active || !result?.user?.id) {
+          if (active) window.location.replace("/");
+          return;
+        }
         const permissions: string[] = result.user.permissions || [];
+        setIsAuthenticated(true);
         const owner = result.user.role === "owner";
         setIsOwner(owner);
         setCanRefund(owner || permissions.includes("transaction.refund"));
       })
-      .catch(() => { if (active) setCanRefund(false); });
+      .catch(() => {
+        if (active) {
+          setCanRefund(false);
+          window.location.replace("/");
+        }
+      });
     return () => { active = false; };
   }, []);
 
