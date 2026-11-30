@@ -525,4 +525,41 @@ class InventorySecurityTest extends TestCase
             ]);
     }
 
+
+    public function test_inventory_and_movement_responses_exclude_internal_model_attributes(): void
+    {
+        $user = $this->createStaff(
+            'inventory-response@example.com',
+            ['inventory.view', 'inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $ingredient->id)
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.updated_at');
+
+        $movementResponse = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'IN',
+                'quantity' => '1.250',
+                'reason' => 'Penambahan stok uji',
+            ]);
+
+        $movementResponse->assertCreated()
+            ->assertJsonPath('data.ingredient.id', $ingredient->id)
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory/movements')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.ingredient.id', $ingredient->id)
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.user.email');
+    }
+
 }
