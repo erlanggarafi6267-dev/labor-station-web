@@ -359,6 +359,47 @@ class ExpenseSecurityTest extends TestCase
         ]);
     }
 
+    public function test_owner_can_search_expenses_case_insensitively_by_description_and_notes(): void
+    {
+        $owner = $this->createUser(
+            'expense-search@example.com'
+        );
+
+        $category = $this->createCategory();
+
+        Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $owner->id,
+            'description' => 'Pembelian BAHAN BAKU',
+            'amount' => 42000,
+            'expense_date' => now()->toDateString(),
+            'notes' => 'Belanja dapur pagi.',
+        ]);
+
+        Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $owner->id,
+            'description' => 'Biaya transportasi',
+            'amount' => 15000,
+            'expense_date' => now()->toDateString(),
+            'notes' => 'ONGKOS KIRIM BAHAN',
+        ]);
+
+        $descriptionResponse = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?search=BAHAN%20BAKU');
+
+        $descriptionResponse->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.description', 'Pembelian BAHAN BAKU');
+
+        $notesResponse = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?search=ONGKOS');
+
+        $notesResponse->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.description', 'Biaya transportasi');
+    }
+
     public function test_guest_cannot_access_expenses(): void
     {
         $response = $this->getJson('/api/expenses');
