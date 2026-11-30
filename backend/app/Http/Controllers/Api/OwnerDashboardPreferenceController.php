@@ -21,6 +21,16 @@ class OwnerDashboardPreferenceController extends Controller
 
     public function show(Request $request): JsonResponse
     {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat melihat preferensi dashboard.'
+            );
+        }
+
         $record = DB::table('owner_dashboard_preferences')
             ->where('user_id', $request->user()->id)
             ->first();
