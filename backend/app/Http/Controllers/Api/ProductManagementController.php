@@ -98,6 +98,12 @@ class ProductManagementController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $products->setCollection(
+            $products->getCollection()->map(
+                fn (Product $product) => $this->productPayload($product)
+            )
+        );
+
         return response()->json([
             'message' => 'Daftar produk berhasil diambil.',
             'data' => $products,
@@ -120,7 +126,7 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Detail produk berhasil diambil.',
-            'data' => $product,
+            'data' => $this->productPayload($product),
         ]);
     }
 
@@ -300,7 +306,7 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Produk berhasil ditambahkan.',
-            'data' => $product,
+            'data' => $this->productPayload($product),
         ], 201);
     }
 
@@ -634,7 +640,7 @@ class ProductManagementController extends Controller
             'message' => $result['was_restored']
                 ? 'Produk berhasil diaktifkan kembali.'
                 : 'Produk berhasil diperbarui.',
-            'data' => $result['product'],
+            'data' => $this->productPayload($result['product']),
         ]);
     }
 
@@ -814,4 +820,40 @@ class ProductManagementController extends Controller
             'created_at' => now(),
         ]);
     }
+
+    /**
+     * Stable response allowlist for product management endpoints.
+     */
+    private function productPayload(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'category_id' => $product->category_id,
+            'name' => $product->name,
+            'slug' => $product->slug,
+            'sku' => $product->sku,
+            'description' => $product->description,
+            'image_path' => $product->image_path,
+            'temperature_options' => $product->temperature_options,
+            'is_active' => (bool) $product->is_active,
+            'offline_status' => $product->offline_status,
+            'grabfood_status' => $product->grabfood_status,
+            'category' => $product->relationLoaded('category') && $product->category ? [
+                'id' => $product->category->id,
+                'name' => $product->category->name,
+                'slug' => $product->category->slug,
+                'is_active' => (bool) $product->category->is_active,
+            ] : null,
+            'prices' => $product->relationLoaded('prices')
+                ? $product->prices->map(fn (ProductPrice $price) => [
+                    'id' => $price->id,
+                    'sales_channel' => $price->sales_channel,
+                    'price' => $price->price,
+                    'is_active' => (bool) $price->is_active,
+                ])->values()->all()
+                : [],
+        ];
+    }
+
+
 }
