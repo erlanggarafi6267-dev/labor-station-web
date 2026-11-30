@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,9 +13,6 @@ use Illuminate\Validation\ValidationException;
 
 class GrabFoodPayoutController extends Controller
 {
-    /**
-     * Mencatat pencairan dana GrabFood.
-     */
     public function store(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
@@ -28,10 +27,24 @@ class GrabFoodPayoutController extends Controller
             ],
         ]);
 
+        $actorId = (int) $request->user()->id;
+
         $transaction = DB::transaction(function () use (
             $id,
-            $validated
+            $validated,
+            $actorId
         ) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if (!$actor->hasRole('owner')) {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat mencatat pencairan GrabFood.'
+                );
+            }
+
             $transaction = Transaction::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -60,10 +73,7 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
-            if (
-                $validated['platform_deduction'] >
-                $transaction->total
-            ) {
+            if ($validated['platform_deduction'] > $transaction->total) {
                 throw ValidationException::withMessages([
                     'platform_deduction' => [
                         'Potongan platform tidak boleh melebihi total transaksi.',
@@ -71,31 +81,72 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
-            $netPayout = $transaction->total
-                - $validated['platform_deduction'];
-
             $transaction->update([
-                'platform_deduction' =>
-                    $validated['platform_deduction'],
-
-                'net_payout' => $netPayout,
-
+                'platform_deduction' => $validated['platform_deduction'],
+                'net_payout' => $transaction->total - $validated['platform_deduction'],
                 'payout_status' => 'PAID_OUT',
-
-                'payout_date' =>
-                    $validated['payout_date'] ?? now(),
+                'payout_date' => $validated['payout_date'] ?? now(),
             ]);
 
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'payment:id,transaction_id,method,amount,cash_received,change_amount,paid_at',
+            'user:id,name',
+        ]);
+
         return response()->json([
             'message' => 'Pencairan GrabFood berhasil dicatat.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user',
-            ]),
+            'data' => $this->transactionPayload($transaction),
         ]);
+    }
+
+    /**
+     * Hanya mengembalikan properti yang dibutuhkan antarmuka.
+     */
+    private function transactionPayload(Transaction $transaction): array
+    {
+        return [
+            'id' => $transaction->id,
+            'invoice_number' => $transaction->invoice_number,
+            'customer_name' => $transaction->customer_name,
+            'sales_channel' => $transaction->sales_channel,
+            'order_status' => $transaction->order_status,
+            'payment_status' => $transaction->payment_status,
+            'subtotal' => $transaction->subtotal,
+            'discount' => $transaction->discount,
+            'total' => $transaction->total,
+            'notes' => $transaction->notes,
+            'platform_deduction' => $transaction->platform_deduction,
+            'net_payout' => $transaction->net_payout,
+            'payout_status' => $transaction->payout_status,
+            'payout_date' => $transaction->payout_date,
+            'created_at' => $transaction->created_at,
+            'updated_at' => $transaction->updated_at,
+            'items' => $transaction->items->map(fn ($item) => [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
+                'item_type' => $item->item_type,
+                'temperature' => $item->temperature,
+                'product_name_snapshot' => $item->product_name_snapshot,
+                'unit_price' => $item->unit_price,
+                'quantity' => $item->quantity,
+                'subtotal' => $item->subtotal,
+            ])->values(),
+            'payment' => $transaction->payment ? [
+                'id' => $transaction->payment->id,
+                'method' => $transaction->payment->method,
+                'amount' => $transaction->payment->amount,
+                'cash_received' => $transaction->payment->cash_received,
+                'change_amount' => $transaction->payment->change_amount,
+                'paid_at' => $transaction->payment->paid_at,
+            ] : null,
+            'user' => $transaction->user ? [
+                'id' => $transaction->user->id,
+                'name' => $transaction->user->name,
+            ] : null,
+        ];
     }
 }
