@@ -135,6 +135,14 @@ class OwnerReportsSecurityTest extends TestCase
             90000
         );
 
+        Payment::create([
+            'transaction_id' => $cancelled->id,
+            'verified_by' => $owner->id,
+            'method' => 'CASH',
+            'amount' => 90000,
+            'paid_at' => now(),
+        ]);
+
         $response = $this->actingAs($owner, 'sanctum')
             ->getJson("/api/owner/reports?date_from={$date}&date_to={$date}");
 
