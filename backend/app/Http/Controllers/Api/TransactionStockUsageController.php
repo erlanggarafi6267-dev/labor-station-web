@@ -19,6 +19,29 @@ class TransactionStockUsageController extends Controller
 {
     private const MAX_STOCK_MILLI = 99999999999999;
 
+    public function show(Request $request, string $id): JsonResponse
+    {
+        $actor = $request->user()->loadMissing('role');
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat melihat rincian pemakaian bahan.'
+            );
+        }
+
+        $transaction = Transaction::query()->findOrFail($id);
+        $usage = $transaction->stockUsage()->with([
+            'recorder:id,name',
+            'items.ingredient:id,name,unit',
+            'items.stockMovement',
+        ])->first();
+
+        return response()->json([
+            'message' => 'Data pemakaian bahan berhasil diambil.',
+            'data' => $usage,
+        ]);
+    }
+
     public function store(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
