@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,8 @@ class TransactionController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->assertPermission($request, 'transaction.view');
+
         $validated = $request->validate([
             'sales_channel' => [
                 'nullable',
@@ -114,6 +117,8 @@ class TransactionController extends Controller
      */
     public function show(Request $request, string $id): JsonResponse
     {
+        $this->assertPermission($request, 'transaction.view');
+
         $relations = [
             'items' => fn ($query) => $query->select([
                 'id',
@@ -189,6 +194,15 @@ class TransactionController extends Controller
             'message' => 'Detail transaksi berhasil diambil.',
             'data' => $transaction,
         ]);
+    }
+
+    private function assertPermission(Request $request, string $permission): void
+    {
+        if (!$request->user()?->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat transaksi.'
+            );
+        }
     }
 
     /**
