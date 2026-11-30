@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\ProductManagementController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
+use App\Http\Controllers\Api\TransactionStockUsageController;
 
 /*
 |--------------------------------------------------------------------------
@@ -156,6 +157,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('/transactions/{id}', [TransactionController::class, 'show'])
         ->middleware('permission:transaction.view');
+
+    Route::get('/transactions/{id}/stock-usage', [TransactionStockUsageController::class, 'show'])
+        ->middleware('role:owner');
+
+    Route::post('/transactions/{id}/stock-usage', [TransactionStockUsageController::class, 'store'])
+        ->middleware('role:owner');
 
     Route::post('/transactions/{id}/payment', [PaymentController::class, 'store'])
         ->middleware('permission:transaction.payment');
