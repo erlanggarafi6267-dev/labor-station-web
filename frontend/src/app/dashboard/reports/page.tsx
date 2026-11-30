@@ -132,16 +132,23 @@ function Metric({
 }
 
 export default function ReportsPage() {
-  const now = new Date();
   const [user, setUser] = useState<ReportUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [dateFrom, setDateFrom] = useState(localDate(new Date(now.getFullYear(), now.getMonth(), 1)));
-  const [dateTo, setDateTo] = useState(localDate(now));
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [report, setReport] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      const currentDate = new Date();
+      setDateFrom(localDate(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)));
+      setDateTo(localDate(currentDate));
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
