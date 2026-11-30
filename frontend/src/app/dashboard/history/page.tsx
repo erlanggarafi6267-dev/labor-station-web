@@ -326,7 +326,9 @@ export default function TransactionHistoryPage() {
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    void fetchTransactions();
+    queueMicrotask(() => {
+      void fetchTransactions();
+    });
   }, [isAuthenticated, fetchTransactions]);
 
   useEffect(() => {
