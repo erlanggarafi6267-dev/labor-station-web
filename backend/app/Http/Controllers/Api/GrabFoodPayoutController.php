@@ -66,6 +66,23 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
+            // A PAID flag alone is not sufficient financial evidence.
+            // Require the immutable payment record to match the order total and channel.
+            $payment = $transaction->payment()->first();
+
+            if (
+                !$payment
+                || (int) $payment->amount !== (int) $transaction->total
+                || $payment->method !== 'GRAB_PLATFORM'
+                || (int) $transaction->total <= 0
+            ) {
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'Catatan pembayaran GrabFood tidak valid untuk pencatatan payout.',
+                    ],
+                ]);
+            }
+
             if ($transaction->payout_status !== 'PENDING') {
                 throw ValidationException::withMessages([
                     'payout' => [
