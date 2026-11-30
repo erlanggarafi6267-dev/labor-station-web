@@ -28,6 +28,8 @@ class InventoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->assertReadPermission($request);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'status' => [
@@ -488,6 +490,8 @@ class InventoryController extends Controller
      */
     public function movements(Request $request): JsonResponse
     {
+        $this->assertReadPermission($request);
+
         $validated = $request->validate([
             'ingredient_id' => [
                 'nullable',
@@ -618,6 +622,19 @@ class InventoryController extends Controller
         }
 
         return $this->toMilliUnits($value) <= self::MAX_STOCK_MILLI;
+    }
+
+    private function assertReadPermission(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->find($request->user()?->id);
+
+        if (!$actor || !$actor->hasPermission('inventory.view')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat inventaris.'
+            );
+        }
     }
 
     /**
