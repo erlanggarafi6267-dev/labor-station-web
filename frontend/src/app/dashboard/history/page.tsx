@@ -1125,7 +1125,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "NEW" &&
+                    {canUpdateStatus && selectedTransaction.order_status === "NEW" &&
                     selectedTransaction.payment_status === "UNPAID" && (
                         <button
                         type="button"
