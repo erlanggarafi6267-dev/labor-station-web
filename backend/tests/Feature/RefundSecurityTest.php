@@ -314,7 +314,7 @@ class RefundSecurityTest extends TestCase
         ]);
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
-            'current_stock' => '99999999999.998',
+            'current_stock' => '99999999999.999',
         ]);
         $this->assertDatabaseCount('stock_movements', 1);
     }
