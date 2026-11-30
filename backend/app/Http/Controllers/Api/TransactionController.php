@@ -46,7 +46,18 @@ class TransactionController extends Controller
         ]);
 
         $transactions = Transaction::query()
-            ->with(['items', 'payment', 'refund'])
+            ->select([
+                'id',
+                'invoice_number',
+                'user_id',
+                'customer_name',
+                'sales_channel',
+                'order_status',
+                'payment_status',
+                'total',
+                'created_at',
+            ])
+            ->with(['user:id,name'])
             ->when(
                 !empty($validated['sales_channel']),
                 fn ($query) => $query->where(
