@@ -152,6 +152,9 @@ export default function TransactionsPage() {
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [homeHref, setHomeHref] = useState("/dashboard");
+  const [authChecking, setAuthChecking] = useState(true);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [isAuthorized, setIsAuthorized] = useState(false);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -202,27 +205,68 @@ export default function TransactionsPage() {
   }, [channel]);
 
   useEffect(() => {
+    if (!isAuthorized) return;
+
     queueMicrotask(() => {
       void loadProducts();
     });
-  }, [loadProducts]);
+  }, [isAuthorized, loadProducts]);
 
   useEffect(() => {
     let active = true;
 
-    fetch(`${API_URL}/me`, {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    })
-      .then((response) => response.ok ? response.json() : null)
-      .then((result) => {
-        if (active && result?.user?.role && result.user.role !== "owner") {
-          setHomeHref("/staff");
-        }
-      })
-      .catch(() => undefined);
+    async function verifyAccess() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          method: "GET",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
 
+        if (response.status === 401) {
+          window.location.replace("/");
+          return;
+        }
+
+        const payload = await response.json().catch(() => ({}));
+        const user = payload.user;
+
+        if (!response.ok || !user?.id) {
+          throw new Error("Sesi pengguna tidak dapat diverifikasi.");
+        }
+
+        const role = String(user.role || "").toLowerCase();
+        const permissions: string[] = Array.isArray(user.permissions)
+          ? user.permissions
+          : [];
+        const isOwner = role === "owner";
+        const hasPosPermissions =
+          permissions.includes("product.view") &&
+          permissions.includes("transaction.create") &&
+          permissions.includes("transaction.payment");
+
+        if (role !== "owner") setHomeHref("/staff");
+
+        if (!isOwner && !["admin", "staff"].includes(role)) {
+          setAccessDenied(true);
+          return;
+        }
+
+        if (!isOwner && !hasPosPermissions) {
+          setAccessDenied(true);
+          return;
+        }
+
+        if (active) setIsAuthorized(true);
+      } catch {
+        if (active) setAccessDenied(true);
+      } finally {
+        if (active) setAuthChecking(false);
+      }
+    }
+
+    void verifyAccess();
     return () => { active = false; };
   }, []);
 
@@ -366,7 +410,7 @@ export default function TransactionsPage() {
 
   // Membuat transaksi satu kali. Pembayaran dilakukan pada tahap berikutnya.
   const saveTransaction = async () => {
-    if (!cart.length) {
+    if (!isAuthorized || !cart.length) {
       setError("Keranjang masih kosong.");
       return;
     }
@@ -453,7 +497,7 @@ export default function TransactionsPage() {
 
   // Memproses pembayaran pada invoice yang sama.
   const confirmPayment = async () => {
-    if (!pendingTransaction) return;
+    if (!isAuthorized || !pendingTransaction) return;
 
     if (paymentMethod === "CASH" && !cashValid) {
       setError("Uang diterima kurang dari total pembayaran.");
@@ -746,6 +790,38 @@ export default function TransactionsPage() {
   };
 
   const isCash = paymentMethod === "CASH";
+
+  if (authChecking) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#f5eee5] px-5 text-[#543923]">
+        <div className="rounded-2xl border border-[#ead9c8] bg-white px-6 py-5 text-sm shadow-sm">
+          Memverifikasi sesi dan izin kasir...
+        </div>
+      </main>
+    );
+  }
+
+  if (accessDenied || !isAuthorized) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#f5eee5] px-5 text-[#382315]">
+        <section className="w-full max-w-md rounded-2xl border border-[#ead9c8] bg-white p-6 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#a47b5d]">
+            LABOR_STATION · ACCESS CONTROL
+          </p>
+          <h1 className="mt-3 text-xl font-extrabold">Akses kasir belum tersedia</h1>
+          <p role="alert" className="mt-2 text-sm text-[#80664e]">
+            Halaman kasir membutuhkan izin melihat katalog, membuat transaksi, dan memproses pembayaran. Hubungi Owner untuk mengatur permission akun.
+          </p>
+          <a
+            href={homeHref}
+            className="mt-5 inline-flex rounded-xl bg-[#4b2d1c] px-4 py-3 text-sm font-bold text-white"
+          >
+            Kembali ke workspace
+          </a>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f5eee5] text-[#382315]">
