@@ -329,4 +329,39 @@ class GrabFoodPayoutSecurityTest extends TestCase
             'net_payout' => null,
         ]);
     }
+
+    public function test_payout_response_excludes_internal_fields(): void
+    {
+        $owner = $this->createUser('payout-payload@example.com', 'owner');
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payout", [
+                'platform_deduction' => 5000,
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.net_payout', 45000)
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.payment.verified_by');
+    }
+
+    public function test_payout_controller_rechecks_owner_role_without_role_middleware(): void
+    {
+        $admin = $this->createUser('payout-bypass@example.com', 'admin');
+        $transaction = $this->createGrabFoodTransaction($admin);
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payout", [
+                'platform_deduction' => 5000,
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+        ]);
+    }
 }
