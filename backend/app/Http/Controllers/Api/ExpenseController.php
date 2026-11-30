@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +20,8 @@ class ExpenseController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeExpensePermission($request, 'expense.view');
+
         $validated = $request->validate([
             'category_id' => [
                 'nullable',
@@ -41,7 +45,7 @@ class ExpenseController extends Controller
         ]);
 
         $expenses = Expense::query()
-            ->with(['category', 'user'])
+            ->with(['category:id,name,slug', 'user:id,name'])
             ->when(
                 !empty($validated['category_id']),
                 fn ($query) => $query->where(
@@ -100,6 +104,8 @@ class ExpenseController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeExpensePermission($request, 'expense.create');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'required',
@@ -163,15 +169,17 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load(['category', 'user']),
+            'data' => $expense->load(['category:id,name,slug', 'user:id,name']),
         ], 201);
     }
 
     /**
      * Menampilkan detail pengeluaran.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
+        $this->authorizeExpensePermission($request, 'expense.view');
+
         $expense = Expense::with([
             'category',
             'user',
@@ -190,6 +198,8 @@ class ExpenseController extends Controller
         Request $request,
         string $id
     ): JsonResponse {
+        $this->authorizeExpensePermission($request, 'expense.update');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'sometimes',
@@ -288,6 +298,8 @@ class ExpenseController extends Controller
         Request $request,
         string $id
     ): JsonResponse {
+        $this->authorizeExpensePermission($request, 'expense.delete');
+
         DB::transaction(function () use ($request, $id) {
             $expense = Expense::query()
                 ->lockForUpdate()
@@ -345,5 +357,33 @@ class ExpenseController extends Controller
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
+    }
+
+    /**
+     * Revalidasi permission pengeluaran dari identitas user di database.
+     */
+    private function authorizeExpensePermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use (
+            $actorId,
+            $permission
+        ): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses pengeluaran.'
+            );
+        }
     }
 }
