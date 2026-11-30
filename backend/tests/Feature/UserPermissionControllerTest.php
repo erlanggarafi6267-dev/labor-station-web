@@ -364,4 +364,34 @@ class UserPermissionControllerTest extends TestCase
             ->getJson('/api/owner/users')
             ->assertForbidden();
     }
+    public function test_non_owner_cannot_list_users_when_role_middleware_is_bypassed(): void
+    {
+        $admin = $this->createUser(
+            $this->createRole('admin'),
+            'admin-read-users@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->getJson('/api/owner/users')
+            ->assertForbidden();
+    }
+
+    public function test_non_owner_cannot_view_user_permissions_when_role_middleware_is_bypassed(): void
+    {
+        $admin = $this->createUser(
+            $this->createRole('admin'),
+            'admin-read-permissions@example.com'
+        );
+        $staff = $this->createUser(
+            $this->createRole('staff'),
+            'staff-target@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->getJson("/api/owner/users/{$staff->id}/permissions")
+            ->assertForbidden();
+    }
+
 }
