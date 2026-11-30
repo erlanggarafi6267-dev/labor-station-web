@@ -63,9 +63,6 @@ class OrderStatusController extends Controller
             $currentStatus = $transaction->order_status;
             $newStatus = $validated['order_status'];
 
-            $currentStatus = $transaction->order_status;
-            $newStatus = $validated['order_status'];
-
             if ($transaction->payment_status === 'REFUNDED') {
                 throw ValidationException::withMessages([
                     'order_status' => [
@@ -139,13 +136,29 @@ class OrderStatusController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'payment:id,transaction_id,method,amount,paid_at',
+            'user:id,name',
+        ]);
+
+        // Batasi response status untuk kebutuhan UI operasional.
+        $transaction->makeHidden([
+            'user_id',
+            'notes',
+            'platform_deduction',
+            'net_payout',
+            'payout_status',
+            'payout_date',
+        ]);
+        $transaction->payment?->makeHidden([
+            'transaction_id',
+            'verified_by',
+        ]);
+
         return response()->json([
             'message' => 'Status pesanan berhasil diperbarui.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user',
-            ]),
+            'data' => $transaction,
         ]);
     }
 }
