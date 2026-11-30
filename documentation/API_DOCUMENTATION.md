@@ -76,9 +76,31 @@ Seluruh endpoint kategori menggunakan middleware autentikasi dan izin `category.
 | GET | `/transactions/{id}` | `auth:sanctum`, `transaction.view` | Melihat detail transaksi |
 | POST | `/transactions/{id}/payment` | `auth:sanctum`, `transaction.payment` | Mencatat pembayaran |
 | PATCH | `/transactions/{id}/status` | `auth:sanctum`, `transaction.status.update` | Memperbarui status pesanan |
+| POST | `/transactions/{id}/complete` | `auth:sanctum`, `role:owner` | Menyelesaikan pesanan READY + PAID dan mencatat pemakaian bahan baku secara atomik |
+| POST | `/transactions/{id}/refund` | `auth:sanctum`, `transaction.refund` | Refund penuh transaksi OFFLINE dan memulihkan snapshot pemakaian stok |
 | POST | `/transactions/{id}/payout` | `auth:sanctum`, `role:owner` | Mengelola pencatatan payout GrabFood |
 
 Transaksi mendukung kanal penjualan Offline dan GrabFood.
+
+### Owner completion payload
+
+`POST /transactions/{id}/complete` menerima array `usages`. Setiap baris berisi `transaction_item_id`, `ingredient_id`, dan `quantity` dalam format desimal maksimal 3 angka pecahan. Kuantitas adalah total pemakaian untuk baris item transaksi tersebut, bukan nilai per unit item.
+
+```json
+{
+  "usages": [
+    {
+      "transaction_item_id": 123,
+      "ingredient_id": 8,
+      "quantity": "1.250"
+    }
+  ]
+}
+```
+
+Kirim `usages: []` jika Owner mengonfirmasi tidak ada bahan baku inventaris yang dipakai. Endpoint mengunci transaksi dan bahan baku, mengurangi stok, membuat snapshot, menulis audit log, dan mengubah status menjadi COMPLETED dalam satu database transaction. Endpoint status generik tidak dapat digunakan untuk melewati workflow ini.
+
+Refund OFFLINE mengembalikan jumlah dan satuan dari snapshot pemakaian asli. Refund tidak mengubah order status; order yang selesai tetap COMPLETED dan payment status menjadi REFUNDED. Jika tidak ada pemakaian yang tercatat, sistem tetap menyimpan keputusan restorasi nol agar retry idempotent.
 
 Item transaksi menyimpan snapshot nama produk, harga, kuantitas, subtotal, serta pilihan temperatur apabila tersedia. Pilihan temperatur seperti Hot atau Iced disimpan pada item transaksi, bukan sebagai produk dan harga yang berbeda.
 
