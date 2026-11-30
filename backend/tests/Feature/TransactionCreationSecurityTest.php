@@ -452,6 +452,36 @@ class TransactionCreationSecurityTest extends TestCase
         $this->assertDatabaseCount('transactions', 0);
     }
 
+    public function test_transaction_search_is_case_insensitive_across_supported_databases(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-search@example.com',
+            ['transaction.create', 'transaction.view']
+        );
+
+        $created = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'customer_name' => 'Rafi Search Case',
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Kopi Susu',
+                    'unit_price' => 12000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $created->assertCreated();
+        $invoice = $created->json('data.invoice_number');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/transactions?search=rafi%20search%20case')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.invoice_number', $invoice)
+            ->assertJsonPath('data.data.0.customer_name', 'Rafi Search Case');
+    }
+
     public function test_controller_rechecks_view_permission_without_permission_middleware(): void
     {
         $user = $this->createUser(
