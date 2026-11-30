@@ -387,4 +387,67 @@ class TransactionCreationSecurityTest extends TestCase
             'total' => 12000,
         ]);
     }
+
+    public function test_create_response_excludes_internal_user_fields(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-payload@example.com',
+            ['transaction.create']
+        );
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Kopi Susu',
+                    'unit_price' => 12000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.total', 12000)
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.items.0.transaction_id');
+    }
+
+    public function test_controller_rechecks_create_permission_without_permission_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-create-bypass@example.com'
+        );
+
+        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Cireng',
+                    'unit_price' => 5000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_controller_rechecks_view_permission_without_permission_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-view-bypass@example.com'
+        );
+
+        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson('/api/transactions');
+
+        $response->assertForbidden();
+    }
 }
