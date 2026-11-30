@@ -230,9 +230,20 @@ class RefundController extends Controller
             return $refund;
         });
 
+        $refund->load('processor:id,name');
+
+        // ID relasi internal tidak dibutuhkan oleh UI bukti refund.
+        $refund->makeHidden([
+            'transaction_id',
+            'processed_by',
+        ]);
+        $refund->processor?->makeHidden([
+            'id',
+        ]);
+
         return response()->json([
             'message' => 'Refund tunai berhasil dicatat.',
-            'data' => $refund->load('processor:id,name'),
+            'data' => $refund,
         ], 201);
     }
 
