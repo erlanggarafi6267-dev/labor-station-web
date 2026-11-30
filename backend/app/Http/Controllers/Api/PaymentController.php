@@ -23,6 +23,7 @@ class PaymentController extends Controller
             'cash_received' => [
                 'nullable',
                 'required_if:method,CASH',
+                'prohibited_unless:method,CASH',
                 'integer',
                 'min:0',
             ],
