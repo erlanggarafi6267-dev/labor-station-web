@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -124,6 +125,14 @@ class OwnerDashboardSecurityTest extends TestCase
             ->where('id', $olderTransaction->id)
             ->update(['created_at' => now()->subDays(2)]);
 
+        Payment::create([
+            'transaction_id' => $olderTransaction->id,
+            'verified_by' => $owner->id,
+            'method' => 'CASH',
+            'amount' => 20000,
+            'paid_at' => now(),
+        ]);
+
         Refund::create([
             'transaction_id' => $olderTransaction->id,
             'processed_by' => $owner->id,
@@ -140,6 +149,7 @@ class OwnerDashboardSecurityTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('sales.offline', 50000)
+            ->assertJsonPath('customer_payment_confirmations.offline', 20000)
             ->assertJsonPath('refunds.total', 20000)
             ->assertJsonPath('sales.net_total', 30000);
     }
