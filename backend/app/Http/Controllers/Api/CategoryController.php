@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Category;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -93,7 +94,11 @@ class CategoryController extends Controller
             ],
         ]);
 
-        $category = DB::transaction(function () use ($validated, $request) {
+        $actorId = $request->user()->id;
+
+        $category = DB::transaction(function () use ($validated, $request, $actorId) {
+            $this->assertCategoryManagePermission($actorId);
+
             $category = Category::create([
                 'name' => $validated['name'],
                 'slug' => $this->generateCategorySlug(
@@ -149,8 +154,16 @@ class CategoryController extends Controller
             ],
         ]);
 
+        $actorId = $request->user()->id;
+
         $updatedCategory = DB::transaction(
-            function () use ($category, $validated, $request) {
+            function () use ($category, $validated, $request, $actorId) {
+                $this->assertCategoryManagePermission($actorId);
+
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($category->id);
+
                 $before = $category->toArray();
 
                 $categoryData = $validated;
@@ -191,40 +204,58 @@ class CategoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $category = Category::findOrFail($id);
+        $actorId = $request->user()->id;
 
-        // Produk yang sudah soft delete tetap memiliki relasi
-        // dengan kategori dan harus diperhitungkan.
-        $hasProducts = $category->products()
-            ->withTrashed()
-            ->exists();
+        DB::transaction(function () use ($id, $request, $actorId) {
+            $this->assertCategoryManagePermission($actorId);
 
-        if ($hasProducts) {
-            return response()->json([
-                'message' => 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.',
-            ], 422);
-        }
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        DB::transaction(function () use ($category, $request) {
-            $categoryData = [
-                'id' => $category->id,
-                'name' => $category->name,
-                'slug' => $category->slug,
-            ];
+            // Produk soft-deleted tetap memiliki relasi kategori.
+            // Pemeriksaan dilakukan setelah kategori dikunci agar tidak
+            // berlomba dengan proses pembuatan produk.
+            $hasProducts = $category->products()
+                ->withTrashed()
+                ->exists();
+
+            if ($hasProducts) {
+                abort(422, 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.');
+            }
 
             $this->writeAuditLog(
                 $request,
                 'DELETE_CATEGORY',
                 $category,
-                $categoryData
+                [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'slug' => $category->slug,
+                ]
             );
 
             $category->delete();
-        });
+        }, 3);
 
         return response()->json([
             'message' => 'Kategori berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Memastikan aktor masih memiliki izin setelah row user dikunci.
+     */
+    private function assertCategoryManagePermission(int $actorId): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($actorId);
+
+        if (!$actor->hasPermission('category.manage')) {
+            abort(403, 'Required permission is no longer available.');
+        }
     }
 
     /**
