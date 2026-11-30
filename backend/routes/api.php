@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\ProductManagementController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
+use App\Http\Controllers\Api\TransactionInventoryController;
 
 /*
 |--------------------------------------------------------------------------
@@ -165,6 +166,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::patch('/transactions/{id}/status', [OrderStatusController::class, 'update'])
         ->middleware('permission:transaction.status.update');
+
+    // Owner-only atomic completion and ingredient usage snapshot.
+    Route::post(
+        '/transactions/{id}/complete',
+        [TransactionInventoryController::class, 'complete']
+    )->middleware('role:owner');
 
     Route::post('/transactions/{id}/payout', [GrabFoodPayoutController::class, 'store'])
         ->middleware('role:owner');
