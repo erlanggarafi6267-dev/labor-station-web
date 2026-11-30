@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Role;
 use App\Models\Transaction;
+use App\Models\TransactionItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -81,6 +82,16 @@ class OwnerReportsSecurityTest extends TestCase
             'refunded_at' => now(),
         ]);
 
+        TransactionItem::create([
+            'transaction_id' => $offline->id,
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'product_name_snapshot' => 'Es Teh Test',
+            'unit_price' => 10000,
+            'quantity' => 2,
+            'subtotal' => 20000,
+        ]);
+
         $grabFood = $this->createTransaction(
             $owner,
             'GRABFOOD',
@@ -146,6 +157,17 @@ class OwnerReportsSecurityTest extends TestCase
                 'method' => 'CASH',
                 'payment_count' => 1,
                 'total_amount' => 100000,
+            ])
+            ->assertJsonFragment([
+                'sales_channel' => 'GRABFOOD',
+                'method' => 'GRABFOOD',
+                'payment_count' => 1,
+                'total_amount' => 70000,
+            ])
+            ->assertJsonFragment([
+                'product_name' => 'Es Teh Test',
+                'total_quantity' => 2,
+                'total_sales' => 20000,
             ]);
 
         $this->assertDatabaseHas('transactions', ['id' => $cancelled->id]);
@@ -165,6 +187,14 @@ class OwnerReportsSecurityTest extends TestCase
             'COMPLETED',
             25000
         );
+
+        Payment::create([
+            'transaction_id' => $oldOffline->id,
+            'verified_by' => $owner->id,
+            'method' => 'CASH',
+            'amount' => 25000,
+            'paid_at' => now(),
+        ]);
 
         DB::table('transactions')
             ->where('id', $oldOffline->id)
@@ -192,6 +222,14 @@ class OwnerReportsSecurityTest extends TestCase
             ]
         );
 
+        Payment::create([
+            'transaction_id' => $oldGrabFood->id,
+            'verified_by' => $owner->id,
+            'method' => 'GRABFOOD',
+            'amount' => 80000,
+            'paid_at' => now(),
+        ]);
+
         DB::table('transactions')
             ->where('id', $oldGrabFood->id)
             ->update(['created_at' => now()->subDays(2)]);
@@ -204,7 +242,19 @@ class OwnerReportsSecurityTest extends TestCase
             ->assertJsonPath('sales.GRABFOOD.transaction_count', 0)
             ->assertJsonPath('refunds.0.total_amount', 25000)
             ->assertJsonPath('grabfood_payout.transaction_count', 1)
-            ->assertJsonPath('grabfood_payout.net_payout_received', 68000);
+            ->assertJsonPath('grabfood_payout.net_payout_received', 68000)
+            ->assertJsonFragment([
+                'sales_channel' => 'OFFLINE',
+                'method' => 'CASH',
+                'payment_count' => 1,
+                'total_amount' => 25000,
+            ])
+            ->assertJsonFragment([
+                'sales_channel' => 'GRABFOOD',
+                'method' => 'GRABFOOD',
+                'payment_count' => 1,
+                'total_amount' => 80000,
+            ]);
     }
 
     public function test_guest_cannot_access_owner_reports(): void
