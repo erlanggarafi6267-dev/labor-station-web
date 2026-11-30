@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Product;
@@ -121,6 +122,18 @@ class TransactionCreationSecurityTest extends TestCase
             'quantity' => 2,
             'subtotal' => 12000,
         ]);
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'TRANSACTION_CREATED')
+            ->where('entity_id', $transactionId)
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->user_id);
+        $this->assertSame('OFFLINE', $auditLog->metadata['sales_channel']);
+        $this->assertSame(1, $auditLog->metadata['item_count']);
+        $this->assertSame(12000, $auditLog->metadata['total']);
+        $this->assertArrayNotHasKey('customer_name', $auditLog->metadata);
+        $this->assertArrayNotHasKey('notes', $auditLog->metadata);
     }
 
     public function test_manual_item_price_is_calculated_by_backend(): void
