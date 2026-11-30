@@ -375,7 +375,7 @@ class ExpenseSecurityTest extends TestCase
         );
         $category = $this->createCategory();
 
-        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($staff, 'sanctum')
             ->postJson('/api/expenses', [
                 'expense_category_id' => $category->id,
