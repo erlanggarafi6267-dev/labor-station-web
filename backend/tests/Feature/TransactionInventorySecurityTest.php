@@ -2,11 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Ingredient;
-use App\Models\Payment;
-use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\Transaction;
