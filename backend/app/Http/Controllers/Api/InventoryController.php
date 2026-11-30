@@ -47,8 +47,8 @@ class InventoryController extends Controller
                 !empty($validated['search']),
                 fn ($builder) => $builder->where(
                     'name',
-                    'ILIKE',
-                    '%' . $validated['search'] . '%'
+                    'LIKE',
+                    '%' . mb_strtolower($validated['search']) . '%'
                 )
             )
             ->when(
@@ -547,8 +547,8 @@ class InventoryController extends Controller
                         'ingredient',
                         fn ($ingredientQuery) => $ingredientQuery->where(
                             'name',
-                            'ILIKE',
-                            '%' . $search . '%'
+                            'LIKE',
+                            '%' . mb_strtolower($search) . '%'
                         )
                     );
                 }
