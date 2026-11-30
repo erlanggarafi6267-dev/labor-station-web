@@ -240,6 +240,49 @@ class TransactionStockUsageSecurityTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 2);
     }
 
+    public function test_refund_rolls_back_when_original_stock_movement_does_not_match_usage(): void
+    {
+        $owner = $this->createUser('usage-refund-corrupt@example.com');
+        $transaction = $this->createPaidCompletedTransaction($owner);
+        $ingredient = $this->createIngredient();
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
+                'items' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '2.500',
+                ]],
+            ])
+            ->assertCreated();
+
+        $movementId = $transaction->stockUsage()
+            ->firstOrFail()
+            ->items()
+            ->value('stock_movement_id');
+
+        Illuminate\Support\Facades\DB::table('stock_movements')
+            ->where('id', $movementId)
+            ->update(['quantity' => '3.000']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Data stok tidak konsisten.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('stock');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '97.500',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
     public function test_refund_before_usage_prevents_later_stock_usage(): void
     {
         $owner = $this->createUser('usage-refund-first@example.com');
