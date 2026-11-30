@@ -104,6 +104,33 @@ class GrabFoodPayoutSecurityTest extends TestCase
         ]);
     }
 
+    public function test_payout_response_exposes_only_required_owner_fields(): void
+    {
+        $owner = $this->createUser(
+            'payout-response-owner@example.com',
+            'owner'
+        );
+
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson(
+                "/api/transactions/{$transaction->id}/payout",
+                ['platform_deduction' => 5000]
+            );
+
+        $response->assertOk()
+            ->assertJsonPath('data.net_payout', 45000)
+            ->assertJsonPath('data.payout_status', 'PAID_OUT')
+            ->assertJsonPath('data.user.name', 'Test Owner')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.notes')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.payment.transaction_id')
+            ->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.payment.reference_number');
+    }
+
     public function test_non_grabfood_transaction_cannot_be_paid_out(): void
     {
         $owner = $this->createUser(
