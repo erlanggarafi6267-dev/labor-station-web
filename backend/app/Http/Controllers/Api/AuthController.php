@@ -146,6 +146,9 @@ class AuthController extends Controller
             $request->session()->invalidate();
 
             $request->session()->regenerateToken();
+
+            // Clear cached guards so long-lived workers cannot reuse this identity.
+            Auth::forgetGuards();
         }
 
         return response()->json([
