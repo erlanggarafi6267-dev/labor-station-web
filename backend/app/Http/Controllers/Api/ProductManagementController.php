@@ -718,8 +718,7 @@ class ProductManagementController extends Controller
         string $offlineStatus,
         string $grabfoodStatus,
         $submittedPrices,
-        ?Product $product = null,
-        bool $allowInactiveExistingPrice = false
+        ?Product $product = null
     ): array {
         $errors = [];
 
@@ -749,12 +748,9 @@ class ProductManagementController extends Controller
                 )
                 : null;
 
+            // Harga tersimpan tetap valid ketika channel diaktifkan kembali.
             $hasExistingPrice = $existingPriceQuery
                 ? $existingPriceQuery
-                    ->when(
-                        !$allowInactiveExistingPrice,
-                        fn ($query) => $query->where('is_active', true)
-                    )
                     ->where('price', '>', 0)
                     ->exists()
                 : false;
