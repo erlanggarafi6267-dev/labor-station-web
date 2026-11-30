@@ -69,6 +69,7 @@ Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 - TLS database production belum diverifikasi.
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
+- Inventory sale-consumption snapshots dan OFFLINE refund restoration belum diimplementasikan atau belum lulus regression/concurrency tests sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md).
 - Secret atau debug detail terekspos.
 - Monitoring dan jalur respons insiden belum siap.
 
@@ -92,5 +93,6 @@ Yang belum dapat dibuktikan hanya dari repository:
 - CSP final yang aman dan kompatibel dengan seluruh fitur aplikasi.
 - Backup, restore drill, monitoring, alert routing, dan incident response production.
 - Row-level tenant isolation. Model saat ini single-business/single-tenant; multi-outlet atau multi-tenant memerlukan model kepemilikan dan query scoping tersendiri.
+- Recipe-backed stock consumption at COMPLETED + PAID, immutable ingredient usage snapshots, and idempotent OFFLINE refund stock restoration; see [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md).
 
 Jangan menandai checklist sebagai lulus sebelum bukti konfigurasi dan pengujian lingkungan production tersedia.
