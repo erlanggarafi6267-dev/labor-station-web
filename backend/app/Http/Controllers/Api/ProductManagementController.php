@@ -176,10 +176,22 @@ class ProductManagementController extends Controller
             ],
         ]);
 
+        $actorId = $request->user()->id;
+
         $product = DB::transaction(function () use (
             $validated,
-            $request
+            $request,
+            $actorId
         ) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if (!$actor->hasPermission('product.create')) {
+                abort(403, 'Required permission is no longer available.');
+            }
+
             $category = Category::query()
                 ->lockForUpdate()
                 ->findOrFail($validated['category_id']);
@@ -612,7 +624,18 @@ class ProductManagementController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        DB::transaction(function () use ($id, $request) {
+        $actorId = $request->user()->id;
+
+        DB::transaction(function () use ($id, $request, $actorId) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if (!$actor->hasPermission('product.delete')) {
+                abort(403, 'Required permission is no longer available.');
+            }
+
             $product = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
