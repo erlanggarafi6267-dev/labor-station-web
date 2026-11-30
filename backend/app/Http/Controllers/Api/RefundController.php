@@ -149,10 +149,19 @@ class RefundController extends Controller
                     $originalMovement = $usageItem->stockMovement;
                     $ingredient = $ingredients->get($usageItem->ingredient_id);
 
+                    $movementQuantity = $originalMovement
+                        ? $this->toMilliUnits($originalMovement->quantity)
+                        : null;
+                    $usageQuantity = $this->toMilliUnits($usageItem->quantity);
+
                     if (
                         !$originalMovement ||
                         $originalMovement->type !== 'OUT' ||
                         (int) $originalMovement->transaction_id !== (int) $transaction->id ||
+                        (int) $originalMovement->ingredient_id !== (int) $usageItem->ingredient_id ||
+                        $movementQuantity === null ||
+                        $usageQuantity === null ||
+                        $movementQuantity !== $usageQuantity ||
                         !$ingredient
                     ) {
                         throw ValidationException::withMessages([
