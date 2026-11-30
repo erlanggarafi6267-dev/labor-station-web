@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureUserHasRole;
-use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -59,21 +58,9 @@ class OwnerDashboardSecurityTest extends TestCase
             ->getJson('/api/owner/dashboard?period=today');
 
         $response->assertOk();
-
-        $response->assertJsonPath(
-            'transactions.order_statuses.NEW',
-            1
-        );
-
-        $response->assertJsonPath(
-            'transactions.order_statuses.PREPARING',
-            1
-        );
-
-        $response->assertJsonPath(
-            'transactions.order_statuses.CANCELLED',
-            1
-        );
+        $response->assertJsonPath('transactions.order_statuses.NEW', 1);
+        $response->assertJsonPath('transactions.order_statuses.PREPARING', 1);
+        $response->assertJsonPath('transactions.order_statuses.CANCELLED', 1);
     }
 
     public function test_cancelled_orders_are_excluded_from_sales_and_total_transactions(): void
@@ -87,33 +74,15 @@ class OwnerDashboardSecurityTest extends TestCase
             ->getJson('/api/owner/dashboard?period=today');
 
         $response->assertOk();
-
-        $response->assertJsonPath(
-            'sales.offline',
-            15000
-        );
-
-        $response->assertJsonPath(
-            'sales.gross_total',
-            15000
-        );
-
-        $response->assertJsonPath(
-            'transactions.total',
-            1
-        );
-
-        $response->assertJsonPath(
-            'transactions.order_statuses.CANCELLED',
-            1
-        );
+        $response->assertJsonPath('sales.offline', 15000);
+        $response->assertJsonPath('sales.gross_total', 15000);
+        $response->assertJsonPath('transactions.total', 1);
+        $response->assertJsonPath('transactions.order_statuses.CANCELLED', 1);
     }
 
     public function test_guest_cannot_access_owner_dashboard(): void
     {
-        $response = $this->getJson('/api/owner/dashboard');
-
-        $response->assertUnauthorized();
+        $this->getJson('/api/owner/dashboard')->assertUnauthorized();
     }
 
     public function test_staff_cannot_access_owner_dashboard(): void
@@ -130,11 +99,11 @@ class OwnerDashboardSecurityTest extends TestCase
             'role_id' => $role->id,
         ]);
 
-        $response = $this->actingAs($staff, 'sanctum')
-            ->getJson('/api/owner/dashboard');
-
-        $response->assertForbidden();
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/dashboard')
+            ->assertForbidden();
     }
+
     public function test_non_owner_cannot_update_dashboard_preferences_when_role_middleware_is_bypassed(): void
     {
         $role = Role::create([
@@ -149,7 +118,7 @@ class OwnerDashboardSecurityTest extends TestCase
             'role_id' => $role->id,
         ]);
 
-        $response = $this->withoutMiddleware(EnsureUserHasRole::class)
+        $this->withoutMiddleware(EnsureUserHasRole::class)
             ->actingAs($admin, 'sanctum')
             ->putJson('/api/owner/dashboard/preferences', [
                 'preferences' => [
@@ -159,12 +128,14 @@ class OwnerDashboardSecurityTest extends TestCase
                     'best_sellers' => true,
                     'grabfood_payout' => false,
                 ],
-            ]);
-
-        $response->assertForbidden();
+            ])
+            ->assertForbidden();
 
         $this->assertDatabaseMissing('owner_dashboard_preferences', [
-            
+            'user_id' => $admin->id,
+        ]);
+    }
+
     public function test_non_owner_cannot_access_dashboard_when_role_middleware_is_bypassed(): void
     {
         $role = Role::create([
@@ -204,8 +175,4 @@ class OwnerDashboardSecurityTest extends TestCase
             ->getJson('/api/owner/dashboard/preferences')
             ->assertForbidden();
     }
-'user_id' => $admin->id,
-        ]);
-    }
-
 }
