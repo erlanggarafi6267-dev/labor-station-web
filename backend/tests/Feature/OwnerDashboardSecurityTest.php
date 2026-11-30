@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -133,4 +134,50 @@ class OwnerDashboardSecurityTest extends TestCase
 
         $response->assertForbidden();
     }
+    public function test_controller_rechecks_owner_role_when_role_middleware_is_bypassed(): void
+    {
+        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $staff = User::create([
+            'name' => 'Test Staff',
+            'email' => 'staff-bypass-dashboard@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $this->withoutMiddleware(EnsureUserHasRole::class);
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/dashboard')
+            ->assertForbidden();
+    }
+
+    public function test_dashboard_preferences_recheck_owner_role_when_middleware_is_bypassed(): void
+    {
+        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $staff = User::create([
+            'name' => 'Test Staff',
+            'email' => 'staff-bypass-preferences@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $this->withoutMiddleware(EnsureUserHasRole::class);
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/dashboard/preferences')
+            ->assertForbidden();
+
+        $this->actingAs($staff, 'sanctum')
+            ->putJson('/api/owner/dashboard/preferences', [
+                'preferences' => [
+                    'sales_summary' => false,
+                    'financial_summary' => false,
+                    'order_status' => false,
+                    'best_sellers' => false,
+                    'grabfood_payout' => false,
+                ],
+            ])
+            ->assertForbidden();
+    }
+
 }
