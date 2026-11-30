@@ -40,6 +40,30 @@ class CategoryAndAuditAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_category_list_rechecks_permission_when_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'category-read-list@example.com');
+        $this->createCategory();
+
+        $response = $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/categories');
+
+        $response->assertForbidden();
+    }
+
+    public function test_category_detail_rechecks_permission_when_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'category-read-detail@example.com');
+        $category = $this->createCategory();
+
+        $response = $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson("/api/owner/categories/{$category->id}");
+
+        $response->assertForbidden();
+    }
+
     public function test_category_create_rechecks_permission_inside_transaction(): void
     {
         $user = $this->createUser('staff', 'category-create@example.com');
