@@ -15,6 +15,38 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
 
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal menginisialisasi keamanan logout.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) throw new Error("CSRF token tidak ditemukan.");
+  return token;
+}
+
 const permissionLabels: Record<string, string> = {
   "product.view": "Melihat katalog produk",
   "product.update": "Mengubah informasi produk",
@@ -32,6 +64,8 @@ export default function StaffWorkspacePage() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -98,6 +132,37 @@ export default function StaffWorkspacePage() {
     permissions.has("transaction.payment");
   const canViewHistory = permissions.has("transaction.view");
 
+  async function handleLogout() {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      const csrfToken = await getCsrfToken();
+      const response = await fetch(`${API_URL}/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "X-XSRF-TOKEN": csrfToken,
+        },
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.message || "Logout gagal. Coba lagi.");
+      }
+
+      window.location.replace("/");
+    } catch (err) {
+      setLogoutError(
+        err instanceof Error ? err.message : "Logout gagal. Coba lagi."
+      );
+      setLoggingOut(false);
+    }
+  }
+
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f5eee5] px-5 text-[#543923]">
@@ -144,15 +209,30 @@ export default function StaffWorkspacePage() {
               Akses operasional sesuai izin akun yang diberikan.
             </p>
           </div>
-          <div className="rounded-2xl border border-[#ead9c8] bg-white px-4 py-3">
-            <p className="text-sm font-bold">{user.name}</p>
-            <p className="mt-0.5 text-xs capitalize text-[#92745d]">
-              {user.role} · {user.email}
-            </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="rounded-2xl border border-[#ead9c8] bg-white px-4 py-3">
+              <p className="text-sm font-bold">{user.name}</p>
+              <p className="mt-0.5 text-xs capitalize text-[#92745d]">
+                {user.role} · {user.email}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="rounded-xl border border-[#d9c1aa] bg-white px-4 py-3 text-sm font-bold text-[#694329] transition hover:bg-[#faf4ed] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loggingOut ? "Keluar..." : "Keluar"}
+            </button>
           </div>
         </div>
       </header>
 
+      {logoutError && (
+        <p role="alert" className="mx-auto mt-4 max-w-6xl px-5 text-sm font-medium text-red-700 md:px-8">
+          {logoutError}
+        </p>
+      )}
       <div className="mx-auto grid max-w-6xl gap-6 px-5 py-8 md:grid-cols-[1.2fr_0.8fr] md:px-8">
         <section>
           <div className="mb-4">
