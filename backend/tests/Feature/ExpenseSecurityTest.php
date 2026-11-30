@@ -365,4 +365,26 @@ class ExpenseSecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+
+    public function test_expense_controller_rechecks_create_permission_without_middleware(): void
+    {
+        $staff = $this->createUser(
+            'expense-controller-bypass@example.com',
+            'Staff',
+            'staff'
+        );
+        $category = $this->createCategory();
+
+        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/expenses', [
+                'expense_category_id' => $category->id,
+                'description' => 'Percobaan bypass controller',
+                'amount' => 15000,
+                'expense_date' => now()->toDateString(),
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('expenses', 0);
+    }
 }
