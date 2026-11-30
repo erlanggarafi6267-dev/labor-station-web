@@ -10,6 +10,8 @@ class TransactionIngredientUsage extends Model
     protected $fillable = [
         'consumption_id',
         'transaction_item_id',
+        'transaction_item_name_snapshot',
+        'temperature_snapshot',
         'ingredient_id',
         'stock_movement_id',
         'quantity',
