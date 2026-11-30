@@ -81,9 +81,9 @@ class AuthController extends Controller
                 ]
             );
 
-            return response()->json([
-                'message' => 'Akun belum memiliki role.',
-            ], 403);
+            throw ValidationException::withMessages([
+                'email' => ['Email atau password tidak valid.'],
+            ]);
         }
 
         // LOGIN MENGGUNAKAN SESSION WEB
