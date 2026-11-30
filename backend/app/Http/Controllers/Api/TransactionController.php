@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
@@ -492,6 +493,23 @@ class TransactionController extends Controller
              * SIMPAN SEMUA ITEM
              */
             $transaction->items()->createMany($preparedItems);
+
+            // Keep transaction creation and its audit event atomic.
+            // Avoid customer names, notes, and other unnecessary personal data.
+            AuditLog::create([
+                'user_id' => (int) $request->user()->id,
+                'action' => 'TRANSACTION_CREATED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'sales_channel' => $transaction->sales_channel,
+                    'item_count' => count($preparedItems),
+                    'subtotal' => (int) $transaction->subtotal,
+                    'total' => (int) $transaction->total,
+                ],
+                'created_at' => now(),
+            ]);
 
             return $transaction;
         });
