@@ -475,4 +475,100 @@ class TransactionController extends Controller
             ]),
         ], 201);
     }
-}
+
+    /**
+     * Otorisasi ulang di controller; identitas dan permission selalu dari DB.
+     */
+    private function authorizeTransactionPermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use (
+            $actorId,
+            $permission
+        ): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses transaksi.'
+            );
+        }
+    }
+
+    /**
+     * Bentuk respons transaksi dengan allowlist eksplisit.
+     */
+    private function transactionPayload(Transaction $transaction): array
+    {
+        return [
+            'id' => $transaction->id,
+            'invoice_number' => $transaction->invoice_number,
+            'customer_name' => $transaction->customer_name,
+            'sales_channel' => $transaction->sales_channel,
+            'order_status' => $transaction->order_status,
+            'payment_status' => $transaction->payment_status,
+            'subtotal' => $transaction->subtotal,
+            'discount' => $transaction->discount,
+            'total' => $transaction->total,
+            'notes' => $transaction->notes,
+            'completed_at' => $transaction->completed_at,
+            'cancelled_at' => $transaction->cancelled_at,
+            'platform_deduction' => $transaction->platform_deduction,
+            'net_payout' => $transaction->net_payout,
+            'payout_status' => $transaction->payout_status,
+            'payout_date' => $transaction->payout_date,
+            'created_at' => $transaction->created_at,
+            'updated_at' => $transaction->updated_at,
+            'items' => $transaction->items->map(fn ($item) => [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
+                'item_type' => $item->item_type,
+                'temperature' => $item->temperature,
+                'product_name_snapshot' => $item->product_name_snapshot,
+                'unit_price' => $item->unit_price,
+                'quantity' => $item->quantity,
+                'subtotal' => $item->subtotal,
+                'product' => $item->product ? [
+                    'id' => $item->product->id,
+                    'name' => $item->product->name,
+                    'sku' => $item->product->sku,
+                    'image_path' => $item->product->image_path,
+                ] : null,
+            ])->values(),
+            'payment' => $transaction->payment ? [
+                'id' => $transaction->payment->id,
+                'method' => $transaction->payment->method,
+                'amount' => $transaction->payment->amount,
+                'cash_received' => $transaction->payment->cash_received,
+                'change_amount' => $transaction->payment->change_amount,
+                'reference_number' => $transaction->payment->reference_number,
+                'paid_at' => $transaction->payment->paid_at,
+            ] : null,
+            'refund' => $transaction->refund ? [
+                'id' => $transaction->refund->id,
+                'amount' => $transaction->refund->amount,
+                'method' => $transaction->refund->method,
+                'reason' => $transaction->refund->reason,
+                'refunded_at' => $transaction->refund->refunded_at,
+                'processor' => $transaction->refund->relationLoaded('processor')
+                    && $transaction->refund->processor ? [
+                        'id' => $transaction->refund->processor->id,
+                        'name' => $transaction->refund->processor->name,
+                    ] : null,
+            ] : null,
+            'user' => $transaction->user ? [
+                'id' => $transaction->user->id,
+                'name' => $transaction->user->name,
+            ] : null,
+        ];
+    }
+}\n
