@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,17 @@ class ProductManagementController extends Controller
     /**
      * Nilai maksimum BIGINT signed PostgreSQL.
      */
+    private function authorizePermission(Request $request, string $permission): User
+    {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            abort(403, 'Kamu tidak memiliki izin untuk melakukan tindakan ini.');
+        }
+
+        return $actor;
+    }
+
     private const MAX_PRICE = '9223372036854775807';
 
     /**
@@ -25,6 +37,8 @@ class ProductManagementController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizePermission($request, 'product.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'category_id' => [
@@ -93,8 +107,10 @@ class ProductManagementController extends Controller
     /**
      * Detail produk, termasuk produk yang diarsipkan.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizePermission($request, 'product.view');
+
         $product = Product::withTrashed()
             ->with([
                 'category',
@@ -108,11 +124,19 @@ class ProductManagementController extends Controller
         ]);
     }
 
+    private function actorHasPermission(Request $request, string $permission): bool
+    {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+        return $actor->hasPermission($permission);
+    }
+
     /**
      * Membuat produk baru.
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizePermission($request, 'product.create');
+
         $validated = $request->validate([
             'category_id' => [
                 'required',
@@ -331,7 +355,7 @@ class ProductManagementController extends Controller
         }
 
         foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
+            if (!$this->actorHasPermission($request, $permission)) {
                 return response()->json([
                     'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
                     'required_permission' => $permission,
@@ -595,6 +619,8 @@ class ProductManagementController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizePermission($request, 'product.delete');
+
         DB::transaction(function () use ($id, $request) {
             $product = Product::query()
                 ->lockForUpdate()
