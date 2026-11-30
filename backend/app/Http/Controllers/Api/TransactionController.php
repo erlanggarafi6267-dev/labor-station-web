@@ -115,7 +115,7 @@ class TransactionController extends Controller
     public function show(Request $request, string $id): JsonResponse
     {
         $relations = [
-            'items.product',
+            'items.product:id,name',
             'payment',
             'refund.processor:id,name',
             'user:id,name',
@@ -489,7 +489,7 @@ class TransactionController extends Controller
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
             'data' => $transaction->load([
-                'items.product',
+                'items.product:id,name',
                 'payment',
             ]),
         ], 201);
