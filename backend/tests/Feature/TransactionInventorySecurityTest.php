@@ -304,6 +304,36 @@ class TransactionInventorySecurityTest extends TestCase
         ]);
     }
 
+    public function test_usage_cannot_reference_an_item_from_another_transaction(): void
+    {
+        $owner = $this->createUser('owner', 'owner-cross-transaction-item@example.com');
+        $targetTransaction = $this->createPaidReadyTransaction($owner);
+        $otherTransaction = $this->createPaidReadyTransaction($owner);
+        $foreignItem = $this->createCatalogItem($otherTransaction);
+        $ingredient = $this->createIngredient('Cross Transaction');
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$targetTransaction->id}/complete", [
+                'usages' => [[
+                    'transaction_item_id' => $foreignItem->id,
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '1.000',
+                ]],
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $targetTransaction->id,
+            'order_status' => 'READY',
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $otherTransaction->id,
+            'order_status' => 'READY',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_manual_items_cannot_be_used_for_catalog_inventory_consumption(): void
     {
         $owner = $this->createUser('owner', 'owner-manual-item@example.com');
