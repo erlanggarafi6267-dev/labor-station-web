@@ -84,12 +84,36 @@ class ProductCatalogController extends Controller
             ->filter(fn ($product) => $product->prices->isNotEmpty())
             ->values();
 
+        $productPayloads = $products->map(fn (Product $product) => [
+            'id' => $product->id,
+            'category_id' => $product->category_id,
+            'name' => $product->name,
+            'slug' => $product->slug,
+            'sku' => $product->sku,
+            'description' => $product->description,
+            'image_path' => $product->image_path,
+            'temperature_options' => $product->temperature_options,
+            'is_active' => $product->is_active,
+            'offline_status' => $product->offline_status,
+            'grabfood_status' => $product->grabfood_status,
+            'category' => $product->category ? [
+                'id' => $product->category->id,
+                'name' => $product->category->name,
+                'slug' => $product->category->slug,
+            ] : null,
+            'prices' => $product->prices->map(fn ($price) => [
+                'id' => $price->id,
+                'sales_channel' => $price->sales_channel,
+                'price' => $price->price,
+            ])->values(),
+        ])->values();
+
         return response()->json([
             'message' => 'Katalog produk berhasil diambil.',
             'data' => [
                 'sales_channel' => $channel,
-                'total' => $products->count(),
-                'products' => $products,
+                'total' => $productPayloads->count(),
+                'products' => $productPayloads,
             ],
         ]);
     }
