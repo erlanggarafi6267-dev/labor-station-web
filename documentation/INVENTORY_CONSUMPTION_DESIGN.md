@@ -11,6 +11,7 @@ The branch now contains the schema, Owner completion API, history-page workflow,
 - HOT and ICED variants may have different ingredient usage; the actual selected temperature and the Owner-entered usage must be preserved in the transaction snapshot.
 - Manual transaction items and catalog products without a recipe/usage entry do not change ingredient stock.
 - Ingredient quantities used for a sale must be snapshotted. Later edits to products, ingredients, or recipes must never change the historical consumption record.
+- An ingredient unit cannot be changed after stock, minimum-stock threshold, or movement history is configured. Create a new ingredient when the unit of measure must change; this prevents historical quantities and future refund restoration from being interpreted in a different unit.
 - A successful OFFLINE full refund restores the exact ingredient quantities recorded for that transaction. It must not recalculate from current recipe data.
 - GRABFOOD refunds remain outside this application flow.
 - Refund restoration must be atomic and idempotent. A repeated request must never restore stock twice.
@@ -24,6 +25,7 @@ The branch implements the following:
 - Usage rows preserve transaction item name, HOT/ICED temperature, ingredient ID, decimal quantity, unit snapshot, and the corresponding stock movement.
 - `POST /api/transactions/{id}/complete` is Owner-only. It rechecks the persisted Owner role inside the write transaction, requires READY + PAID and a matching payment, and records actual usage entered by Owner.
 - The Owner history-page workflow loads active ingredients, supports multiple ingredient lines per catalog item, and permits explicit zero-usage confirmation.
+- Inventory update rejects unit changes once a non-zero stock balance, minimum-stock threshold, or stock movement history exists; name changes remain allowed and do not rewrite item/usage snapshots.
 - Manual transaction items cannot be linked to ingredient usage. Catalog items without entered usage do not change ingredient stock.
 - Generic `PATCH /api/transactions/{id}/status` cannot set COMPLETED, preventing a bypass of the inventory workflow.
 - Completion locks transaction items and ingredients, locks ingredients in ascending ID order, calculates in integer milli-units, writes OUT movements and immutable snapshots, updates balances, changes order status, and writes audit log in one database transaction.
