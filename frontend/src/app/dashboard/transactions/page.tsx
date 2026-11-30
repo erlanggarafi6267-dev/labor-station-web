@@ -229,7 +229,9 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    void loadProducts();
+    queueMicrotask(() => {
+      void loadProducts();
+    });
   }, [isAuthenticated, loadProducts]);
 
   const getPrice = (product: Product) => {
