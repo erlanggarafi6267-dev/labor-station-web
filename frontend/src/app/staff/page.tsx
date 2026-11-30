@@ -29,7 +29,7 @@ async function getCsrfToken(): Promise<string> {
   let token = getCookie("XSRF-TOKEN");
 
   if (!token) {
-    const csrfUrl = API_URL.replace(/\\/api$/, "");
+    const csrfUrl = API_URL.replace(/\/api$/, "");
     const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
       method: "GET",
       credentials: "include",
