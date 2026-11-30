@@ -125,6 +125,8 @@ class CategoryController extends Controller
         ]);
 
         $category = DB::transaction(function () use ($validated, $request) {
+            $this->assertCategoryManagementInTransaction($request);
+
             $category = Category::create([
                 'name' => $validated['name'],
                 'slug' => $this->generateCategorySlug($validated['name']),
@@ -180,7 +182,13 @@ class CategoryController extends Controller
         ]);
 
         $updatedCategory = DB::transaction(
-            function () use ($category, $validated, $request) {
+            function () use ($id, $validated, $request) {
+                $this->assertCategoryManagementInTransaction($request);
+
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($id);
+
                 $before = $category->toArray();
                 $categoryData = $validated;
 
@@ -232,7 +240,17 @@ class CategoryController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($category, $request) {
+        DB::transaction(function () use ($id, $request) {
+            $this->assertCategoryManagementInTransaction($request);
+
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            if ($category->products()->withTrashed()->exists()) {
+                abort(422, 'Kategori tidak dapat dihapus karena masih memiliki produk.');
+            }
+
             $this->writeAuditLog(
                 $request,
                 'DELETE_CATEGORY',
@@ -250,6 +268,24 @@ class CategoryController extends Controller
         return response()->json([
             'message' => 'Kategori berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Memastikan izin kategori tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertCategoryManagementInTransaction(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission('category.manage')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengelola kategori.'
+            );
+        }
     }
 
     private function generateCategorySlug(
