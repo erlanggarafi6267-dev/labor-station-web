@@ -59,7 +59,7 @@ class OwnerSeederSecurityTest extends TestCase
             'slug' => 'owner',
         ]);
 
-        $this->setOwnerEnvironment(
+        $this->setOwnerConfig(
             'Initial Owner',
             'initial-owner@example.com',
             'A-Unique-Owner-Password-2026!'
@@ -92,7 +92,7 @@ class OwnerSeederSecurityTest extends TestCase
             'role_id' => $role->id,
         ]);
 
-        $this->setOwnerEnvironment(
+        $this->setOwnerConfig(
             'Replacement Name',
             'existing-owner@example.com',
             'Different-Owner-Password-2026!'
@@ -130,7 +130,7 @@ class OwnerSeederSecurityTest extends TestCase
             'role_id' => $staffRole->id,
         ]);
 
-        $this->setOwnerEnvironment(
+        $this->setOwnerConfig(
             'Existing Staff',
             'existing-staff@example.com',
             'New-Owner-Password-2026!'
