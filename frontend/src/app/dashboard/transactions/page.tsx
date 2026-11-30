@@ -149,6 +149,7 @@ export default function TransactionsPage() {
 
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  const [homeHref, setHomeHref] = useState("/dashboard");
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -203,6 +204,25 @@ export default function TransactionsPage() {
       void loadProducts();
     });
   }, [loadProducts]);
+
+  useEffect(() => {
+    let active = true;
+
+    fetch(`${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\\/$/, "")}/me`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    })
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => {
+        if (active && result?.user?.role && result.user.role !== "owner") {
+          setHomeHref("/staff");
+        }
+      })
+      .catch(() => undefined);
+
+    return () => { active = false; };
+  }, []);
 
   const getPrice = (product: Product) => {
     const price = product.prices?.find(
@@ -731,7 +751,7 @@ export default function TransactionsPage() {
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <a
-              href="/dashboard"
+              href={homeHref}
               className="inline-flex rounded-xl border border-[#dfc7b0] bg-white px-4 py-2.5 text-sm font-semibold"
             >
               ← Kembali ke Dashboard
