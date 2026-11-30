@@ -1,8 +1,8 @@
 # LABOR_STATION — Inventory Consumption and Refund Restoration Design
 
-Status: **Design / release blocker — not implemented**
+Status: **Implemented in the hardening branch; CI and production-database concurrency verification are release gates**
 
-This document records the agreed inventory lifecycle and the repository gaps found during the database-integrity audit. It does not claim that recipe consumption or refund restoration currently works.
+The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. This is not a claim of production deployment. SQLite CI does not prove PostgreSQL row-lock behavior; a production-engine concurrency test and deployment verification remain required.
 
 ## 1. Agreed business rules
 
@@ -16,21 +16,26 @@ This document records the agreed inventory lifecycle and the repository gaps fou
 - Refund restoration must be atomic and idempotent. A repeated request must never restore stock twice.
 - Refund does not rewrite the order lifecycle: a completed order remains `COMPLETED`; payment state becomes `REFUNDED`.
 
-## 2. Current repository findings
+## 2. Current implementation
 
-The current branch has no recipe/consumption schema or API:
-- No recipe or transaction ingredient-usage migration exists.
-- No recipe/usage model or Owner workflow exists.
-- `OrderStatusController` changes order state but does not record ingredient consumption.
-- `PaymentController` records payment but does not connect a completed-and-paid order to stock consumption.
-- `RefundController` writes `stock_restored: false` to the audit metadata and creates no stock `IN` movement.
-- `RefundSecurityTest` explicitly asserts that a successful refund leaves `stock_movements` empty.
+The branch implements the following:
 
-The current inventory movement endpoint correctly locks an ingredient row, calculates stock in integer milli-units, checks bounds, updates current stock, and creates a movement in one database transaction. However, this generic movement ledger is not yet linked to sales/refunds.
+- Four migrations create `transaction_inventory_consumptions`, `transaction_ingredient_usages`, `transaction_inventory_restorations`, and `transaction_ingredient_restorations`.
+- Usage rows preserve transaction item name, HOT/ICED temperature, ingredient ID, decimal quantity, unit snapshot, and the corresponding stock movement.
+- `POST /api/transactions/{id}/complete` is Owner-only. It rechecks the persisted Owner role inside the write transaction, requires READY + PAID and a matching payment, and records actual usage entered by Owner.
+- The Owner history-page workflow loads active ingredients, supports multiple ingredient lines per catalog item, and permits explicit zero-usage confirmation.
+- Manual transaction items cannot be linked to ingredient usage. Catalog items without entered usage do not change ingredient stock.
+- Generic `PATCH /api/transactions/{id}/status` cannot set COMPLETED, preventing a bypass of the inventory workflow.
+- Completion locks transaction items and ingredients, locks ingredients in ascending ID order, calculates in integer milli-units, writes OUT movements and immutable snapshots, updates balances, changes order status, and writes audit log in one database transaction.
+- OFFLINE refund restores the exact recorded usage quantities and unit snapshots, writes IN movements and restoration records, and changes payment status to REFUNDED in the same transaction. The completed order status remains unchanged.
+- Refund records a restoration header even when no consumption header or usage rows exist; zero restoration is therefore explicit and retry-safe.
+- Database unique constraints enforce one consumption decision per transaction, one restoration per transaction/refund, and one restoration per usage snapshot.
 
-**Release impact:** inventory quantities and refund reversals do not yet satisfy the agreed business lifecycle. Do not release inventory deduction/refund restoration as a completed feature until this design is implemented and verified.
+The existing stock movement ledger is linked through unique foreign keys on usage/restoration snapshot rows. No polymorphic source fields or free-text idempotency scheme are used.
 
-## 3. Proposed relational model
+**Release impact:** the application workflow is implemented in this branch, but production release remains blocked until the latest exact-head CI is green, the production database engine passes concurrency/idempotency tests, and the UI is verified against the deployed API configuration. Do not claim production readiness based only on SQLite CI.
+
+## 3. Implemented relational model
 
 Keep `stock_movements` as the append-only movement ledger. Add transaction-linked snapshot records rather than deriving historical usage from mutable product data.
 
@@ -55,7 +60,7 @@ Create this header even when the Owner confirms that there are no recipe-backed 
 - `stock_movement_id` FK, unique
 - timestamps
 
-Add a unique key on (`transaction_item_id`, `ingredient_id`) unless the UX explicitly supports multiple distinct usage lines for the same ingredient on one item. The snapshot must store the exact ingredient quantity used for each transaction item; manual items and items without usage lines have no rows.
+A unique key on (`transaction_item_id`, `ingredient_id`) prevents duplicate ingredient rows for the same transaction item. Item name and temperature are copied into the usage snapshot. The snapshot must store the exact ingredient quantity used for each transaction item; manual items and items without usage lines have no rows.
 
 ### `transaction_inventory_restorations` (one header per refunded transaction)
 
@@ -77,21 +82,21 @@ Add a unique key on (`transaction_item_id`, `ingredient_id`) unless the UX expli
 
 The unique keys on transaction, usage, refund, and movement make duplicate restoration impossible at the relational layer as well as in application logic.
 
-Extend `stock_movements` with nullable source references for the transaction usage/restoration record, plus a unique idempotency key or equivalent unique source tuple. Preserve existing manual IN/OUT/ADJUSTMENT history. Do not overload free-text `reason` as an idempotency mechanism.
+Each usage/restoration snapshot has a unique foreign key to its stock movement. This preserves the existing stock movement schema and keeps manual IN/OUT/ADJUSTMENT history intact.
 
 ## 4. Required atomic workflows
 
-### Owner records usage for a completed, paid order
+### Owner completes a READY, paid order and records usage
 
 1. Authenticate and recheck the persisted Owner role inside the write transaction while holding the actor row lock.
 2. Lock the transaction row.
-3. Require `order_status = COMPLETED`, `payment_status = PAID`, and `sales_channel = OFFLINE` (unless a separate approved GrabFood stock policy is defined).
-4. Reject an existing consumption header; never silently overwrite historical usage.
+3. Require `order_status = READY`, `payment_status = PAID`, and an original payment whose amount equals the transaction total. The current workflow records consumption for completed paid orders across supported sales channels; refunds remain OFFLINE-only.
+4. Reject an existing consumption header; never silently overwrite historical usage. An empty `usages` array creates a zero-usage header and records the Owner's explicit decision.
 5. Validate submitted transaction-item IDs belong to this transaction. Reject manual items and items with no configured usage.
 6. Validate ingredient IDs, units, positive decimal precision, and available stock.
 7. Lock all affected ingredient rows in ascending ID order to reduce deadlock risk.
 8. Calculate every resulting balance before writing anything; reject the whole operation if any ingredient would go below zero or exceed DECIMAL(14,3).
-9. Create the header, immutable usage snapshots, matching OUT movements, and update ingredient balances in the same database transaction.
+9. Create the header, immutable usage snapshots (including item name and temperature), matching OUT movements, update ingredient balances, and set order status to COMPLETED in the same database transaction.
 10. Write an audit log with actor, transaction, usage snapshot IDs, and movement IDs. Do not put credentials or unnecessary personal data in metadata.
 
 ### OFFLINE full refund
