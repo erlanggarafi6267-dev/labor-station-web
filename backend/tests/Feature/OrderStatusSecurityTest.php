@@ -100,7 +100,7 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
-    public function test_ready_order_can_move_to_completed(): void
+    public function test_ready_order_cannot_bypass_owner_inventory_completion(): void
     {
         $user = $this->createCashier('status-completed@example.com');
 
@@ -115,18 +115,15 @@ class OrderStatusSecurityTest extends TestCase
                 'order_status' => 'COMPLETED',
             ]);
 
-        $response->assertOk();
+        $response->assertUnprocessable();
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
-            'order_status' => 'COMPLETED',
+            'order_status' => 'READY',
+            'payment_status' => 'PAID',
         ]);
 
-        $this->assertNotNull(
-            DB::table('transactions')
-                ->where('id', $transaction->id)
-                ->value('completed_at')
-        );
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
     }
 
     public function test_new_order_can_be_cancelled(): void
