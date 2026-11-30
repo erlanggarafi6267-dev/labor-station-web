@@ -171,7 +171,7 @@ class RefundController extends Controller
 
                 if (
                     ($totalsByIngredient[$ingredient->id] ?? 0)
-                    > self::MAX_STOCK_MILLI - $currentMilli
+                    > StockQuantity::MAX_MILLI - $currentMilli
                 ) {
                     throw ValidationException::withMessages([
                         'inventory' => [
