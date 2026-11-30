@@ -200,8 +200,18 @@ async function readResponse(response: Response) {
   const result = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    const validationErrors =
+      result.errors && typeof result.errors === "object"
+        ? Object.values(result.errors).flat()
+        : [];
+    const firstValidationError = validationErrors.find(
+      (message) => typeof message === "string" && message.trim().length > 0
+    );
+
     throw new Error(
-      result.message || `Permintaan gagal (${response.status}).`
+      firstValidationError ||
+        result.message ||
+        `Permintaan gagal (${response.status}).`
     );
   }
 
@@ -1525,6 +1535,16 @@ function closeDetail() {
                 </p>
               )}
 
+              {actionMessage && (
+                <p
+                  role="alert"
+                  aria-live="polite"
+                  className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                >
+                  {actionMessage}
+                </p>
+              )}
+
               <button
                 type="button"
                 disabled={
@@ -1543,7 +1563,10 @@ function closeDetail() {
               <button
                 type="button"
                 disabled={completionLoading}
-                onClick={() => setCompletionOpen(false)}
+                onClick={() => {
+                  setCompletionOpen(false);
+                  setActionMessage("");
+                }}
                 className="flex-1 rounded-xl border border-[#eadccf] px-4 py-3 text-sm font-semibold text-[#543923] disabled:opacity-50"
               >
                 Batal
