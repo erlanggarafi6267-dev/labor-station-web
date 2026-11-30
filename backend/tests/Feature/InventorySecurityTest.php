@@ -421,4 +421,30 @@ class InventorySecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+
+    public function test_inventory_controller_rechecks_stock_permission_without_middleware(): void
+    {
+        $staff = $this->createStaff(
+            'inventory-controller-bypass@example.com',
+            ['inventory.view']
+        );
+        $ingredient = $this->createIngredient('8.000');
+
+        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'OUT',
+                'quantity' => '1.000',
+                'reason' => 'Percobaan bypass controller.',
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '8.000',
+        ]);
+        $this->assertDatabaseMissing('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+        ]);
+    }
 }
