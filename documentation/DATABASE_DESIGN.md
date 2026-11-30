@@ -129,6 +129,8 @@ Dengan demikian, satu produk dapat memiliki harga berbeda berdasarkan kanal penj
 - created_at
 - updated_at
 
+Catatan integritas: unit bahan baku tidak boleh diubah setelah saldo stok, minimum stock, atau riwayat stock movement dikonfigurasi. Gunakan record bahan baku baru jika satuan ukur berubah.
+
 **stock_movements**
 - id (PK)
 - ingredient_id (FK)
