@@ -61,14 +61,25 @@ class OwnerDashboardPreferenceController extends Controller
 
         $preferences = $validated['preferences'];
 
-        DB::table('owner_dashboard_preferences')->updateOrInsert(
-            ['user_id' => $request->user()->id],
-            [
-                'preferences' => json_encode($preferences),
-                'updated_at' => now(),
-                'created_at' => now(),
-            ]
-        );
+        DB::transaction(function () use ($request, $preferences) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($request->user()->id);
+
+            if ($actor->role?->slug !== 'owner') {
+                abort(403, 'Akses hanya untuk Owner.');
+            }
+
+            DB::table('owner_dashboard_preferences')->updateOrInsert(
+                ['user_id' => $actor->id],
+                [
+                    'preferences' => json_encode($preferences),
+                    'updated_at' => now(),
+                    'created_at' => now(),
+                ]
+            );
+        });
 
         return response()->json([
             'message' => 'Pengaturan Dashboard berhasil disimpan.',
