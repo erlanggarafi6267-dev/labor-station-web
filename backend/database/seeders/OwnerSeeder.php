@@ -11,9 +11,9 @@ class OwnerSeeder extends Seeder
 {
     public function run(): void
     {
-        $email = trim((string) env('OWNER_EMAIL', ''));
-        $password = (string) env('OWNER_PASSWORD', '');
-        $name = trim((string) env('OWNER_NAME', 'Owner LABOR_STATION'));
+        $email = trim((string) config('app.owner_bootstrap.email', ''));
+        $password = (string) config('app.owner_bootstrap.password', '');
+        $name = trim((string) config('app.owner_bootstrap.name', 'Owner LABOR_STATION'));
 
         if (
             $email === '' ||
