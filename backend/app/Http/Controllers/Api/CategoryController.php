@@ -78,6 +78,12 @@ class CategoryController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $categories->setCollection(
+            $categories->getCollection()->map(
+                fn (Category $category) => $this->categoryPayload($category)
+            )
+        );
+
         return response()->json([
             'message' => 'Daftar kategori berhasil diambil.',
             'data' => $categories,
@@ -96,7 +102,7 @@ class CategoryController extends Controller
 
         return response()->json([
             'message' => 'Detail kategori berhasil diambil.',
-            'data' => $category,
+            'data' => $this->categoryPayload($category),
         ]);
     }
 
@@ -149,7 +155,7 @@ class CategoryController extends Controller
 
         return response()->json([
             'message' => 'Kategori berhasil ditambahkan.',
-            'data' => $category,
+            'data' => $this->categoryPayload($category),
         ], 201);
     }
 
@@ -217,7 +223,7 @@ class CategoryController extends Controller
 
         return response()->json([
             'message' => 'Kategori berhasil diperbarui.',
-            'data' => $updatedCategory,
+            'data' => $this->categoryPayload($updatedCategory),
         ]);
     }
 
@@ -332,4 +338,23 @@ class CategoryController extends Controller
             'created_at' => now(),
         ]);
     }
+
+    /**
+     * Explicit API response contract; never serialize the Eloquent model directly.
+     */
+    private function categoryPayload(Category $category): array
+    {
+        return [
+            'id' => $category->id,
+            'name' => $category->name,
+            'slug' => $category->slug,
+            'description' => $category->description,
+            'is_active' => (bool) $category->is_active,
+            'products_count' => $category->products_count,
+            'created_at' => $category->created_at,
+            'updated_at' => $category->updated_at,
+        ];
+    }
+
+
 }
