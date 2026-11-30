@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +21,8 @@ class TransactionController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeTransactionPermission($request, 'transaction.view');
+
         $validated = $request->validate([
             'sales_channel' => [
                 'nullable',
@@ -46,7 +50,14 @@ class TransactionController extends Controller
         ]);
 
         $transactions = Transaction::query()
-            ->with(['items', 'payment', 'refund'])
+            ->with([
+                'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+                'items.product:id,name,sku,image_path',
+                'payment:id,transaction_id,method,amount,cash_received,change_amount,reference_number,paid_at',
+                'refund:id,transaction_id,processed_by,amount,method,reason,refunded_at',
+                'refund.processor:id,name',
+                'user:id,name',
+            ])
             ->when(
                 !empty($validated['sales_channel']),
                 fn ($query) => $query->where(
@@ -92,6 +103,12 @@ class TransactionController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $transactions->setCollection(
+            $transactions->getCollection()->map(
+                fn (Transaction $transaction) => $this->transactionPayload($transaction)
+            )
+        );
+
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
             'data' => $transactions,
@@ -101,18 +118,21 @@ class TransactionController extends Controller
     /**
      * Menampilkan detail transaksi.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
+        $this->authorizeTransactionPermission($request, 'transaction.view');
+
         $transaction = Transaction::with([
-            'items.product',
-            'payment',
+            'items.product:id,name,sku,image_path',
+            'payment:id,transaction_id,method,amount,cash_received,change_amount,reference_number,paid_at',
+            'refund:id,transaction_id,processed_by,amount,method,reason,refunded_at',
             'refund.processor:id,name',
-            'user',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
-            'data' => $transaction,
+            'data' => $this->transactionPayload($transaction),
         ]);
     }
 
@@ -124,6 +144,8 @@ class TransactionController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeTransactionPermission($request, 'transaction.create');
+
         /*
          * Kompatibilitas dengan request lama.
          * Item dengan product_id dianggap CATALOG.
@@ -467,12 +489,15 @@ class TransactionController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items.product:id,name,sku,image_path',
+            'payment:id,transaction_id,method,amount,cash_received,change_amount,reference_number,paid_at',
+            'user:id,name',
+        ]);
+
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
-            'data' => $transaction->load([
-                'items.product',
-                'payment',
-            ]),
+            'data' => $this->transactionPayload($transaction),
         ], 201);
     }
 
