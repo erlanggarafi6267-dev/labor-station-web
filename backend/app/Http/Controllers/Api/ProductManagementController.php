@@ -131,6 +131,24 @@ class ProductManagementController extends Controller
     }
 
     /**
+     * Memastikan permission produk tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertProductPermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            abort(403, 'Kamu tidak memiliki izin untuk melakukan tindakan ini.');
+        }
+    }
+
+    /**
      * Membuat produk baru.
      */
     public function store(Request $request): JsonResponse
@@ -203,6 +221,8 @@ class ProductManagementController extends Controller
             $validated,
             $request
         ) {
+            $this->assertProductPermissionInTransaction($request, 'product.create');
+
             $category = Category::query()
                 ->lockForUpdate()
                 ->findOrFail($validated['category_id']);
@@ -453,8 +473,13 @@ class ProductManagementController extends Controller
         $result = DB::transaction(function () use (
             $id,
             $validated,
-            $request
+            $request,
+            $permissionChecks
         ) {
+            foreach ($permissionChecks as $permission) {
+                $this->assertProductPermissionInTransaction($request, $permission);
+            }
+
             $product = Product::withTrashed()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -622,6 +647,8 @@ class ProductManagementController extends Controller
         $this->authorizePermission($request, 'product.delete');
 
         DB::transaction(function () use ($id, $request) {
+            $this->assertProductPermissionInTransaction($request, 'product.delete');
+
             $product = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
