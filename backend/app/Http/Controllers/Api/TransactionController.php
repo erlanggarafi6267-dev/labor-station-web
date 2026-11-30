@@ -158,6 +158,11 @@ class TransactionController extends Controller
 
         $transaction = Transaction::with($relations)->findOrFail($id);
 
+        // Foreign key pemilik transaksi tidak dibutuhkan oleh UI detail.
+        $transaction->makeHidden([
+            'user_id',
+        ]);
+
         if (!$isOwner) {
             $transaction->makeHidden([
                 'platform_deduction',
