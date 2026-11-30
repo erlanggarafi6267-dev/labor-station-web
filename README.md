@@ -79,6 +79,7 @@ labor-station/
 | Preparation Options | Support Hot and Iced options for eligible drinks |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
+| Expense Management | Record, filter, update, and audit operational expenses |
 
 *Features and implementation details may evolve during development.*
 
@@ -154,6 +155,8 @@ php artisan migrate
 # Set OWNER_NAME, OWNER_EMAIL, and OWNER_PASSWORD in backend/.env first.
 # OWNER_PASSWORD must be at least 16 characters and must be unique.
 php artisan db:seed --class=RoleSeeder
+php artisan db:seed --class=PermissionSeeder
+php artisan db:seed --class=ExpenseCategorySeeder
 php artisan db:seed --class=OwnerSeeder
 
 php artisan serve
