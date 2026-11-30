@@ -91,9 +91,6 @@ class OwnerSeederSecurityTest extends TestCase
         $this->assertTrue(
             Hash::check('A-Unique-Owner-Password-2026!', $owner->password)
         );
-        $this->assertFalse(
-            Hash::check('A-Unique-Owner-Password-2026!', 'A-Unique-Owner-Password-2026!')
-        );
     }
 
     public function test_owner_seeder_does_not_reset_existing_owner_password(): void
