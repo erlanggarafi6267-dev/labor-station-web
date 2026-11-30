@@ -202,6 +202,33 @@ class TransactionCreationSecurityTest extends TestCase
         $this->assertDatabaseCount('transactions', 0);
     }
 
+    public function test_controller_rechecks_create_permission_when_permission_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-create-bypass@example.com'
+        );
+
+        $response = $this
+            ->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [
+                    [
+                        'item_type' => 'MANUAL',
+                        'name' => 'Cireng',
+                        'unit_price' => 5000,
+                        'quantity' => 1,
+                    ],
+                ],
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+    }
+
     public function test_guest_cannot_create_transaction(): void
     {
         $response = $this->postJson('/api/transactions', [
