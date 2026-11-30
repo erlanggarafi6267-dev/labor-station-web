@@ -12,6 +12,7 @@ use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
 use App\Models\User;
+use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -214,6 +215,25 @@ class TransactionInventorySecurityTest extends TestCase
         ]);
         $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
         $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_controller_rechecks_owner_role_when_role_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser('staff', 'staff-completion-bypass@example.com');
+        $transaction = $this->createPaidReadyTransaction($staff);
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/complete", [
+                'usages' => [],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'READY',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
     }
 
     public function test_completion_requires_ready_paid_order_and_matching_payment(): void
