@@ -151,7 +151,7 @@ class InventorySecurityTest extends TestCase
         $response = $this->actingAs($user, 'sanctum')
             ->putJson("/api/inventory/{$ingredient->id}", [
                 'name' => $ingredient->name,
-                'unit' => 'kilogram',
+                'unit' => 'gram',
                 'minimum_stock' => '3.500',
                 'is_active' => true,
             ]);
@@ -160,7 +160,7 @@ class InventorySecurityTest extends TestCase
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
-            'unit' => 'kilogram',
+            'unit' => 'gram',
             'minimum_stock' => '3.500',
             'current_stock' => '10.000',
         ]);
@@ -179,7 +179,7 @@ class InventorySecurityTest extends TestCase
         );
 
         $this->assertSame(
-            'kilogram',
+            'gram',
             $audit->metadata['after']['unit']
         );
 
@@ -187,6 +187,34 @@ class InventorySecurityTest extends TestCase
             '10.000',
             $audit->metadata['after']['current_stock']
         );
+    }
+
+    public function test_unit_cannot_change_after_stock_or_threshold_is_configured(): void
+    {
+        $user = $this->createStaff(
+            'inventory-unit-lock@example.com',
+            ['inventory.manage']
+        );
+
+        $ingredient = $this->createIngredient('0.000');
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [
+                'name' => $ingredient->name,
+                'unit' => 'kilogram',
+                'minimum_stock' => '3.500',
+                'is_active' => true,
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['unit']);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '2.000',
+        ]);
     }
 
     public function test_staff_can_deactivate_ingredient_without_deleting_it(): void
