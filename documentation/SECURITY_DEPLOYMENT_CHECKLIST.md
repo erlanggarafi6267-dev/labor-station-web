@@ -69,7 +69,7 @@ Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 - TLS database production belum diverifikasi.
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
-- Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). CI branch ini menjalankan suite pada SQLite dan PostgreSQL 16; pengujian multi-connection yang benar-benar simultan tetap menjadi release gate.
+- Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). CI branch ini menjalankan suite pada SQLite dan PostgreSQL 16 serta memverifikasi row lock lintas dua koneksi PostgreSQL; pengujian request API simultan tetap menjadi release gate.
 - Secret atau debug detail terekspos.
 - Monitoring dan jalur respons insiden belum siap.
 
