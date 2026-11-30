@@ -475,4 +475,54 @@ class InventorySecurityTest extends TestCase
             'ingredient_id' => $ingredient->id,
         ]);
     }
+
+    public function test_inventory_search_is_case_insensitive_on_supported_databases(): void
+    {
+        $user = $this->createStaff(
+            'inventory-search@example.com',
+            ['inventory.view']
+        );
+        $ingredient = Ingredient::create([
+            'name' => 'GULA AREN',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory?search=gula%20aren')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $ingredient->id,
+                'name' => 'GULA AREN',
+            ]);
+    }
+
+    public function test_inventory_movement_search_is_case_insensitive(): void
+    {
+        $user = $this->createStaff(
+            'inventory-movement-search@example.com',
+            ['inventory.view']
+        );
+        $ingredient = $this->createIngredient();
+        App\Models\StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '9.000',
+            'stock_after' => '10.000',
+            'reason' => 'Test movement search',
+            'movement_at' => now(),
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory/movements?search=bahan%20test')
+            ->assertOk()
+            ->assertJsonFragment([
+                'ingredient_id' => $ingredient->id,
+            ]);
+    }
+
 }
