@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Expense;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,11 @@ class OwnerDashboardController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+        if ($actor->role?->slug !== 'owner') {
+            abort(403, 'Akses hanya untuk Owner.');
+        }
+
         $validated = $request->validate([
             'period' => ['nullable', 'in:today,week,month'],
         ]);
