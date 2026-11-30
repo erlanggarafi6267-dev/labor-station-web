@@ -176,7 +176,7 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
             <div className="mx-auto mt-5 flex max-w-[270px] items-center gap-3">
               <span className="h-px flex-1 bg-[#b99b7e]" />
               <span className="text-[10px] tracking-[0.2em] text-[#8a6a4e] sm:text-xs">
-                OWNER ACCESS
+                ACCOUNT ACCESS
               </span>
               <span className="h-px flex-1 bg-[#b99b7e]" />
             </div>
