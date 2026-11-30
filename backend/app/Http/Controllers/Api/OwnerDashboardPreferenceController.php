@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,15 +49,29 @@ class OwnerDashboardPreferenceController extends Controller
         ]);
 
         $preferences = $validated['preferences'];
+        $actorId = (int) $request->user()->id;
 
-        DB::table('owner_dashboard_preferences')->updateOrInsert(
-            ['user_id' => $request->user()->id],
-            [
-                'preferences' => json_encode($preferences),
-                'updated_at' => now(),
-                'created_at' => now(),
-            ]
-        );
+        DB::transaction(function () use ($actorId, $preferences): void {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat mengubah preferensi dashboard.'
+                );
+            }
+
+            DB::table('owner_dashboard_preferences')->updateOrInsert(
+                ['user_id' => $actorId],
+                [
+                    'preferences' => json_encode($preferences),
+                    'updated_at' => now(),
+                    'created_at' => now(),
+                ]
+            );
+        });
 
         return response()->json([
             'message' => 'Pengaturan Dashboard berhasil disimpan.',
