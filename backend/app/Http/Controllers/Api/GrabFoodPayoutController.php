@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -86,6 +87,23 @@ class GrabFoodPayoutController extends Controller
                 'net_payout' => $transaction->total - $validated['platform_deduction'],
                 'payout_status' => 'PAID_OUT',
                 'payout_date' => $validated['payout_date'] ?? now(),
+            ]);
+
+            // The payout state change and its audit event must commit atomically.
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'GRABFOOD_PAYOUT_RECORDED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'sales_channel' => $transaction->sales_channel,
+                    'platform_deduction' => (int) $transaction->platform_deduction,
+                    'net_payout' => (int) $transaction->net_payout,
+                    'payout_date' => $transaction->payout_date?->toISOString(),
+                    'payout_status' => $transaction->payout_status,
+                ],
+                'created_at' => now(),
             ]);
 
             return $transaction;
