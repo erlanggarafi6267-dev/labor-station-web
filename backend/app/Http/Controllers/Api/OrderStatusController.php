@@ -63,6 +63,17 @@ class OrderStatusController extends Controller
             $currentStatus = $transaction->order_status;
             $newStatus = $validated['order_status'];
 
+            $currentStatus = $transaction->order_status;
+            $newStatus = $validated['order_status'];
+
+            if ($transaction->payment_status === 'REFUNDED') {
+                throw ValidationException::withMessages([
+                    'order_status' => [
+                        'Status pesanan tidak dapat diubah setelah transaksi direfund.',
+                    ],
+                ]);
+            }
+
             // Aturan perpindahan status pesanan.
             $allowedTransitions = [
                 'NEW' => ['PREPARING', 'CANCELLED'],
