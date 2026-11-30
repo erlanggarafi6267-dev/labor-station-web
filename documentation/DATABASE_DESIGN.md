@@ -142,6 +142,55 @@ Dengan demikian, satu produk dapat memiliki harga berbeda berdasarkan kanal penj
 - created_at
 - updated_at
 
+**transaction_inventory_consumptions**
+- id (PK)
+- transaction_id (FK, unique)
+- recorded_by (FK to users)
+- recorded_at
+- created_at
+- updated_at
+
+**transaction_ingredient_usages**
+- id (PK)
+- consumption_id (FK)
+- transaction_item_id (FK)
+- transaction_item_name_snapshot
+- temperature_snapshot (nullable)
+- ingredient_id (FK)
+- stock_movement_id (FK, unique)
+- quantity DECIMAL(14,3)
+- unit_snapshot
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi `transaction_item_id` dan `ingredient_id` bersifat unique.
+- Setiap usage snapshot terhubung ke tepat satu stock movement OUT.
+
+**transaction_inventory_restorations**
+- id (PK)
+- transaction_id (FK, unique)
+- refund_id (FK, unique)
+- restored_by (FK to users)
+- restored_at
+- created_at
+- updated_at
+
+**transaction_ingredient_restorations**
+- id (PK)
+- restoration_id (FK)
+- usage_id (FK, unique)
+- stock_movement_id (FK, unique)
+- quantity DECIMAL(14,3)
+- unit_snapshot
+- created_at
+- updated_at
+
+Constraint:
+- Satu transaksi hanya memiliki satu keputusan pemakaian inventaris.
+- Satu transaksi/refund hanya memiliki satu keputusan restorasi.
+- Satu usage snapshot hanya dapat dipulihkan satu kali.
+
 ### 3.4 Transaction Management
 
 | Table | Description |
@@ -269,6 +318,19 @@ erDiagram
 
     INGREDIENTS ||--o{ STOCK_MOVEMENTS : records
 
+    TRANSACTIONS ||--o| TRANSACTION_INVENTORY_CONSUMPTIONS : records
+    USERS ||--o{ TRANSACTION_INVENTORY_CONSUMPTIONS : confirms
+    TRANSACTION_INVENTORY_CONSUMPTIONS ||--o{ TRANSACTION_INGREDIENT_USAGES : snapshots
+    TRANSACTION_ITEMS ||--o{ TRANSACTION_INGREDIENT_USAGES : consumed_for
+    INGREDIENTS ||--o{ TRANSACTION_INGREDIENT_USAGES : used
+    STOCK_MOVEMENTS ||--o| TRANSACTION_INGREDIENT_USAGES : source_movement
+
+    TRANSACTIONS ||--o| TRANSACTION_INVENTORY_RESTORATIONS : restores
+    TRANSACTION_INVENTORY_RESTORATIONS ||--o{ TRANSACTION_INGREDIENT_RESTORATIONS : contains
+    TRANSACTION_INGREDIENT_USAGES ||--o| TRANSACTION_INGREDIENT_RESTORATIONS : reversed_by
+    STOCK_MOVEMENTS ||--o| TRANSACTION_INGREDIENT_RESTORATIONS : restoration_movement
+    REFUNDS ||--o| TRANSACTION_INVENTORY_RESTORATIONS : triggers
+
     TRANSACTIONS ||--|{ TRANSACTION_ITEMS : contains
     PRODUCTS o|--o{ TRANSACTION_ITEMS : referenced_by
 
@@ -288,6 +350,10 @@ erDiagram
 | Categories - Products | 1:N | Satu kategori memiliki banyak produk |
 | Products - Product Prices | 1:N | Produk memiliki harga berdasarkan kanal |
 | Ingredients - Stock Movements | 1:N | Bahan baku memiliki riwayat perubahan stok |
+| Transactions - Inventory Consumption | 1:0..1 | Satu transaksi memiliki satu keputusan pemakaian inventaris |
+| Inventory Consumption - Ingredient Usages | 1:N | Snapshot bahan baku yang digunakan pada item transaksi |
+| Transactions - Inventory Restoration | 1:0..1 | Satu transaksi memiliki maksimal satu keputusan restorasi refund |
+| Ingredient Usages - Ingredient Restorations | 1:0..1 | Setiap pemakaian dapat dipulihkan maksimal satu kali |
 | Users - Stock Movements | 1:N | Pengguna melakukan perubahan stok |
 | Users - Transactions | 1:N | Pengguna membuat transaksi |
 | Transactions - Transaction Items | 1:N | Transaksi memiliki detail item |
