@@ -133,10 +133,8 @@ class ReportController extends Controller
 
         // Expenses are attributed to the manually recorded expense_date.
         $expenseQuery = Expense::query()
-            ->whereBetween('expense_date', [
-                $validated['date_from'],
-                $validated['date_to'],
-            ]);
+            ->whereDate('expense_date', '>=', $validated['date_from'])
+            ->whereDate('expense_date', '<=', $validated['date_to']);
 
         $expenseTotal = (int) (clone $expenseQuery)->sum('amount');
 
@@ -147,10 +145,8 @@ class ReportController extends Controller
                 '=',
                 'expense_categories.id'
             )
-            ->whereBetween('expenses.expense_date', [
-                $validated['date_from'],
-                $validated['date_to'],
-            ])
+            ->whereDate('expenses.expense_date', '>=', $validated['date_from'])
+            ->whereDate('expenses.expense_date', '<=', $validated['date_to'])
             ->select(
                 'expense_categories.id as category_id',
                 'expense_categories.name as category_name',
