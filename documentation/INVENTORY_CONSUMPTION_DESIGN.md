@@ -2,7 +2,7 @@
 
 Status: **Implemented in the hardening branch; CI and production-database concurrency verification are release gates**
 
-The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. The exact verified branch head passes the full suite on both SQLite and PostgreSQL 16. This is not a claim of production deployment. True concurrent multi-connection race/idempotency tests and deployment verification remain required.
+The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. The exact verified branch head passes the full suite on both SQLite and PostgreSQL 16. A PostgreSQL-only integration test uses two independent database connections to verify that a competing session cannot acquire an ingredient row lock until the first transaction commits, and then observes the committed stock balance. This verifies the database locking primitive, not two simultaneous HTTP requests through the full application. Production API-level race/idempotency tests and deployment verification remain required.
 
 ## 1. Agreed business rules
 
@@ -35,7 +35,7 @@ The branch implements the following:
 
 The existing stock movement ledger is linked through unique foreign keys on usage/restoration snapshot rows. No polymorphic source fields or free-text idempotency scheme are used.
 
-**Release impact:** the application workflow is implemented in this branch, but production release remains blocked until true concurrent multi-connection race/idempotency tests pass against the production database engine and the UI is verified against the deployed API configuration. CI currently passes the full suite on SQLite and PostgreSQL 16, but the suite does not yet prove simultaneous request behavior.
+**Release impact:** the application workflow is implemented in this branch, but production release remains blocked until simultaneous API-level race/idempotency tests pass against the production database engine and the UI is verified against the deployed API configuration. CI verifies PostgreSQL row-lock behavior using two independent connections, but does not yet prove two concurrent HTTP requests through the full application.
 
 ## 3. Implemented relational model
 
