@@ -184,9 +184,9 @@ class RefundSecurityTest extends TestCase
             'unit_snapshot' => 'gram',
         ]);
 
-        // The current ingredient unit may change after the sale; restoration
-        // must use the immutable unit and quantity recorded at consumption.
-        $ingredient->update(['unit' => 'sachet']);
+        // Ingredient names may be edited after a sale; the usage snapshot
+        // must retain the original name and unit for historical reporting.
+        $ingredient->update(['name' => 'Gula Refund Renamed']);
 
         $response = $this->actingAs($cashier, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/refund", [
@@ -198,7 +198,8 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.000',
-            'unit' => 'sachet',
+            'unit' => 'kg',
+            'name' => 'Gula Refund Renamed',
         ]);
         $this->assertDatabaseHas('stock_movements', [
             'ingredient_id' => $ingredient->id,
