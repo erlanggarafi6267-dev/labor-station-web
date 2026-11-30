@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\ExpenseCategoryController;
 use App\Http\Controllers\Api\GrabFoodPayoutController;
 use App\Http\Controllers\Api\OwnerDashboardController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\OwnerDashboardPreferenceController;
 use App\Http\Controllers\Api\ProductCatalogController;
 use App\Http\Controllers\Api\ProductManagementController;
@@ -217,6 +218,8 @@ Route::middleware('auth:sanctum')->group(function () {
         */
 
         Route::get('/owner/dashboard', [OwnerDashboardController::class, 'index']);
+
+        Route::get('/owner/reports', [ReportController::class, 'index']);
 
         Route::get(
             '/owner/dashboard/preferences',
