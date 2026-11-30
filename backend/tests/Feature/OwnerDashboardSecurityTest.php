@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -133,4 +134,37 @@ class OwnerDashboardSecurityTest extends TestCase
 
         $response->assertForbidden();
     }
+    public function test_non_owner_cannot_update_dashboard_preferences_when_role_middleware_is_bypassed(): void
+    {
+        $role = Role::create([
+            'name' => 'Admin',
+            'slug' => 'admin',
+        ]);
+
+        $admin = User::create([
+            'name' => 'Test Admin',
+            'email' => 'admin-dashboard-preferences@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $response = $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->putJson('/api/owner/dashboard/preferences', [
+                'preferences' => [
+                    'sales_summary' => false,
+                    'financial_summary' => false,
+                    'order_status' => true,
+                    'best_sellers' => true,
+                    'grabfood_payout' => false,
+                ],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseMissing('owner_dashboard_preferences', [
+            'user_id' => $admin->id,
+        ]);
+    }
+
 }
