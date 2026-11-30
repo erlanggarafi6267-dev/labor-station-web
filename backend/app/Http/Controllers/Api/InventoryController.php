@@ -259,7 +259,7 @@ class InventoryController extends Controller
             if ($requestedUnit !== $ingredient->unit && $hasStockHistory) {
                 throw ValidationException::withMessages([
                     'unit' => [
-                        'Satuan tidak dapat diubah setelah bahan baku memiliki stok atau riwayat pergerakan. Buat bahan baku baru untuk satuan berbeda.',
+                        'Satuan tidak dapat diubah setelah stok, batas minimum, atau riwayat pergerakan dikonfigurasi. Buat bahan baku baru untuk satuan berbeda.',
                     ],
                 ]);
             }
