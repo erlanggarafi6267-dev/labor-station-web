@@ -181,8 +181,8 @@ class ExpenseController extends Controller
         $this->authorizeExpensePermission($request, 'expense.view');
 
         $expense = Expense::with([
-            'category',
-            'user',
+            'category:id,name,slug',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
@@ -287,7 +287,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->load(['category', 'user']),
+            'data' => $expense->load(['category:id,name,slug', 'user:id,name']),
         ]);
     }
 
