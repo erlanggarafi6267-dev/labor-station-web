@@ -428,4 +428,73 @@ class ExpenseSecurityTest extends TestCase
         $response->assertForbidden();
         $this->assertDatabaseCount('expenses', 0);
     }
+
+
+    public function test_expense_categories_endpoint_returns_only_active_categories(): void
+    {
+        $owner = $this->createUser(
+            'expense-category-list@example.com'
+        );
+
+        $activeCategory = $this->createCategory();
+        $inactiveCategory = ExpenseCategory::create([
+            'name' => 'Kategori Nonaktif',
+            'slug' => 'kategori-nonaktif-list-test',
+            'description' => 'Tidak boleh ditampilkan.',
+            'is_active' => false,
+        ]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expense-categories');
+
+        $response->assertOk()
+            ->assertJsonFragment([
+                'id' => $activeCategory->id,
+                'name' => $activeCategory->name,
+                'slug' => $activeCategory->slug,
+            ])
+            ->assertJsonMissing([
+                'id' => $inactiveCategory->id,
+            ]);
+    }
+
+    public function test_staff_with_expense_create_permission_can_list_categories(): void
+    {
+        $staff = $this->createUser(
+            'expense-category-permitted@example.com',
+            'Staff',
+            'staff',
+            ['expense.create']
+        );
+
+        $category = $this->createCategory();
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/expense-categories')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $category->id,
+                'name' => $category->name,
+            ]);
+    }
+
+    public function test_staff_without_expense_permissions_cannot_list_categories(): void
+    {
+        $staff = $this->createUser(
+            'expense-category-denied@example.com',
+            'Staff',
+            'staff'
+        );
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/expense-categories')
+            ->assertForbidden();
+    }
+
+    public function test_guest_cannot_list_expense_categories(): void
+    {
+        $this->getJson('/api/expense-categories')
+            ->assertUnauthorized();
+    }
+
 }
