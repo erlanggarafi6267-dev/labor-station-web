@@ -82,6 +82,8 @@ class GrabFoodPayoutController extends Controller
 
             if (
                 !$payment ||
+                $payment->method !== 'GRAB_PLATFORM' ||
+                !$payment->paid_at ||
                 (int) $payment->amount <= 0 ||
                 (int) $payment->amount !== (int) $transaction->total
             ) {
