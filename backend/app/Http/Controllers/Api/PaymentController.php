@@ -162,13 +162,29 @@ class PaymentController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'payment:id,transaction_id,verified_by,method,amount,cash_received,change_amount,reference_number,paid_at',
+            'user:id,name',
+        ]);
+
+        // Field internal tidak diperlukan oleh struk kasir dan tidak boleh
+        // ikut terekspos melalui response pembayaran.
+        $transaction->makeHidden([
+            'user_id',
+            'platform_deduction',
+            'net_payout',
+            'payout_status',
+            'payout_date',
+        ]);
+        $transaction->payment?->makeHidden([
+            'transaction_id',
+            'verified_by',
+        ]);
+
         return response()->json([
             'message' => 'Pembayaran berhasil dicatat.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user:id,name',
-            ]),
+            'data' => $transaction,
         ], 201);
     }
 }
