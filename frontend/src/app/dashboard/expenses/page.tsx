@@ -128,6 +128,7 @@ export default function ExpensesPage() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const permissions = user?.permissions ?? [];
   const hasPermission = useCallback(
@@ -138,7 +139,7 @@ export default function ExpensesPage() {
   const canCreate = hasPermission("expense.create");
   const canUpdate = hasPermission("expense.update");
   const canDelete = hasPermission("expense.delete");
-  const canUseExpenses = canView || canCreate || canUpdate || canDelete;
+  const canUseExpenses = canView || canCreate || canUpdate;
 
   const request = useCallback(async <T,>(
     path: string,
@@ -323,6 +324,29 @@ export default function ExpensesPage() {
     }
   }
 
+  async function handleLogout() {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+    setError("");
+
+    try {
+      const response = await apiRequest("/logout", { method: "POST" });
+
+      if (response.ok || response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
+
+      const payload = await readPayload<ApiPayload<unknown>>(response);
+      setError(errorMessage(payload, "Logout gagal. Sesi masih aktif."));
+    } catch {
+      setError("Tidak dapat menghubungi server. Sesi belum dipastikan berakhir.");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
   async function deleteExpense(expense: Expense) {
     if (!canDelete || deletingId !== null) return;
     const confirmed = window.confirm(
@@ -395,6 +419,14 @@ export default function ExpensesPage() {
             <p className="text-xs font-bold text-[#543923]">{user.name}</p>
             <p className="mt-1 truncate text-[11px] text-[#80664e]">{user.email}</p>
             <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-[#a17c5c]">{user.role || "User"}</p>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={loggingOut}
+              className="mt-4 w-full rounded-xl border border-[#ddc9b5] px-3 py-2 text-left text-xs font-bold text-[#69452d] transition hover:bg-white disabled:opacity-50"
+            >
+              {loggingOut ? "Keluar..." : "Keluar dari akun"}
+            </button>
           </div>
         </aside>
 
