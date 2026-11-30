@@ -85,6 +85,18 @@ class OrderStatusController extends Controller
                 ]);
             }
 
+            // Pesanan hanya dapat diselesaikan setelah pembayaran terkonfirmasi PAID.
+            if (
+                $newStatus === 'COMPLETED' &&
+                $transaction->payment_status !== 'PAID'
+            ) {
+                throw ValidationException::withMessages([
+                    'order_status' => [
+                        'Pesanan hanya dapat diselesaikan setelah pembayaran berstatus PAID.',
+                    ],
+                ]);
+            }
+
             // Transaksi lunas tidak boleh dibatalkan tanpa proses refund.
             if (
                 $newStatus === 'CANCELLED' &&
