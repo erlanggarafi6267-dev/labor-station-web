@@ -414,4 +414,47 @@ class RefundSecurityTest extends TestCase
 
         $this->assertDatabaseCount('refunds', 0);
     }
+
+    public function test_refund_requires_original_payment_record(): void
+    {
+        $cashier = $this->createCashier('refund-missing-payment@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $transaction->payment()->delete();
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Bukti pembayaran tidak tersedia.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 0);
+    }
+
+    public function test_refund_rejects_original_payment_amount_mismatch(): void
+    {
+        $cashier = $this->createCashier('refund-payment-mismatch@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $transaction->payment()->update(['amount' => 14999]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Nominal bukti pembayaran tidak sesuai.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 0);
+    }
+
 }
