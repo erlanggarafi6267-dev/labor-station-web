@@ -63,6 +63,10 @@ export default function StaffWorkspacePage() {
           return;
         }
 
+        if (!["admin", "staff"].includes(currentUser.role)) {
+          throw new Error("Role akun tidak memiliki akses ke workspace ini.");
+        }
+
         setUser(currentUser);
       } catch (err) {
         if (active) {
