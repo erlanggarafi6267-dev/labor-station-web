@@ -76,6 +76,27 @@ type Payment = {
   paid_at?: string | null;
 };
 
+type StockUsageItem = {
+  id: number;
+  ingredient_id: number;
+  quantity: string | number;
+  ingredient?: { id: number; name: string; unit: string };
+};
+
+type StockUsage = {
+  id: number;
+  recorded_at: string;
+  recorder?: { name?: string };
+  items: StockUsageItem[];
+};
+
+type IngredientOption = {
+  id: number;
+  name: string;
+  unit: string;
+  current_stock: string | number;
+};
+
 type Transaction = {
   id: number;
   invoice_number: string;
@@ -91,6 +112,7 @@ type Transaction = {
   items?: TransactionItem[];
   payment?: Payment | null;
   refund?: Refund | null;
+  stock_usage?: StockUsage | null;
   user?: {
     name?: string;
   };
@@ -222,6 +244,16 @@ export default function TransactionHistoryPage() {
     const [refundReason, setRefundReason] = useState("");
     const [refundLoading, setRefundLoading] = useState(false);
     const [canRefund, setCanRefund] = useState(false);
+    const [isOwner, setIsOwner] = useState(false);
+    const [stockUsageOpen, setStockUsageOpen] = useState(false);
+    const [stockUsageLoading, setStockUsageLoading] = useState(false);
+    const [stockUsageSaving, setStockUsageSaving] = useState(false);
+    const [stockUsageError, setStockUsageError] = useState("");
+    const [ingredientOptions, setIngredientOptions] = useState<IngredientOption[]>([]);
+    const [stockUsageRows, setStockUsageRows] = useState<Array<{ ingredientId: string; quantity: string }>>([
+      { ingredientId: "", quantity: "" },
+    ]);
+    const [existingStockUsage, setExistingStockUsage] = useState<StockUsage | null>(null);
 
     const getHeaders = useCallback(() => {
     return {
@@ -306,7 +338,9 @@ export default function TransactionHistoryPage() {
       .then((result) => {
         if (!active || !result?.user) return;
         const permissions: string[] = result.user.permissions || [];
-        setCanRefund(result.user.role === "owner" || permissions.includes("transaction.refund"));
+        const owner = result.user.role === "owner";
+        setIsOwner(owner);
+        setCanRefund(owner || permissions.includes("transaction.refund"));
       })
       .catch(() => { if (active) setCanRefund(false); });
     return () => { active = false; };
@@ -447,6 +481,113 @@ async function submitPayment() {
     }
 }
 
+async function openStockUsage() {
+    if (!selectedTransaction || !isOwner) return;
+
+    setStockUsageOpen(true);
+    setStockUsageLoading(true);
+    setStockUsageError("");
+    setExistingStockUsage(null);
+    setStockUsageRows([{ ingredientId: "", quantity: "" }]);
+
+    try {
+      const [ingredientResponse, usageResponse] = await Promise.all([
+        fetch(`${API_URL}/inventory?status=active&per_page=100`, {
+          credentials: "include",
+          headers: getHeaders(),
+          cache: "no-store",
+        }),
+        fetch(`${API_URL}/transactions/${selectedTransaction.id}/stock-usage`, {
+          credentials: "include",
+          headers: getHeaders(),
+          cache: "no-store",
+        }),
+      ]);
+
+      const [ingredientResult, usageResult] = await Promise.all([
+        readResponse(ingredientResponse),
+        readResponse(usageResponse),
+      ]);
+
+      const ingredients = ingredientResult.data?.data;
+      setIngredientOptions(Array.isArray(ingredients) ? ingredients : []);
+      setExistingStockUsage(usageResult.data || null);
+    } catch (err) {
+      setStockUsageError(
+        err instanceof Error ? err.message : "Gagal memuat data bahan."
+      );
+    } finally {
+      setStockUsageLoading(false);
+    }
+  }
+
+  function updateStockUsageRow(
+    index: number,
+    field: "ingredientId" | "quantity",
+    value: string
+  ) {
+    setStockUsageRows((rows) =>
+      rows.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, [field]: value } : row
+      )
+    );
+  }
+
+  async function submitStockUsage() {
+    if (!selectedTransaction || !isOwner || stockUsageSaving) return;
+
+    const items = stockUsageRows.map((row) => ({
+      ingredient_id: Number(row.ingredientId),
+      quantity: row.quantity.trim(),
+    }));
+
+    if (
+      items.length === 0 ||
+      items.some((item) => !Number.isInteger(item.ingredient_id) || item.ingredient_id <= 0 || !item.quantity)
+    ) {
+      setStockUsageError("Pilih bahan dan isi jumlah pemakaian untuk setiap baris.");
+      return;
+    }
+
+    if (new Set(items.map((item) => item.ingredient_id)).size !== items.length) {
+      setStockUsageError("Bahan yang sama tidak boleh dimasukkan lebih dari sekali.");
+      return;
+    }
+
+    setStockUsageSaving(true);
+    setStockUsageError("");
+
+    try {
+      const csrfToken = await getCsrfToken();
+      const response = await fetch(
+        `${API_URL}/transactions/${selectedTransaction.id}/stock-usage`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { ...getHeaders(), "X-XSRF-TOKEN": csrfToken },
+          body: JSON.stringify({ items }),
+        }
+      );
+      const result = await readResponse(response);
+      setExistingStockUsage(result.data);
+      setActionMessage(result.message || "Pemakaian bahan berhasil dicatat.");
+
+      const detailResponse = await fetch(
+        `${API_URL}/transactions/${selectedTransaction.id}`,
+        { credentials: "include", headers: getHeaders(), cache: "no-store" }
+      );
+      const detailResult = await readResponse(detailResponse);
+      setSelectedTransaction(detailResult.data);
+      await fetchTransactions();
+    } catch (err) {
+      setStockUsageError(
+        err instanceof Error ? err.message : "Gagal menyimpan pemakaian bahan."
+      );
+    } finally {
+      setStockUsageSaving(false);
+    }
+  }
+
 async function submitRefund() {
     if (!selectedTransaction || refundLoading) return;
 
@@ -574,7 +715,7 @@ async function updateOrderStatus(
   }
 
 function closeDetail() {
-    if (paymentLoading || orderStatusLoading) return;
+    if (paymentLoading || orderStatusLoading || stockUsageSaving) return;
 
     setSelectedTransaction(null);
     setPaymentOpen(false);
@@ -1197,6 +1338,31 @@ function closeDetail() {
                     </div>
                   )}
 
+                  {isOwner &&
+                    selectedTransaction.order_status === "COMPLETED" &&
+                    selectedTransaction.payment_status === "PAID" && (
+                      <section className="space-y-3 rounded-xl border border-[#d9c7b4] bg-[#f8f1e9] p-4">
+                        <div>
+                          <h3 className="font-bold text-[#543923]">Pemakaian Bahan Baku</h3>
+                          <p className="mt-1 text-xs leading-5 text-[#92775f]">
+                            Catat bahan yang benar-benar digunakan untuk invoice ini. Data yang sudah disimpan tidak dapat diedit.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void openStockUsage()}
+                          className="w-full rounded-xl border border-[#b99b7c] bg-white px-4 py-3 text-sm font-bold text-[#543923] transition hover:bg-[#f5eee6]"
+                        >
+                          {selectedTransaction.stock_usage ? "Lihat Pemakaian Bahan" : "Input Pemakaian Bahan"}
+                        </button>
+                        {selectedTransaction.stock_usage && (
+                          <p className="text-xs font-semibold text-emerald-700">
+                            Pemakaian sudah dicatat pada {formatDate(selectedTransaction.stock_usage.recorded_at)}.
+                          </p>
+                        )}
+                      </section>
+                    )}
+
                   {canRefund &&
                     selectedTransaction.sales_channel === "OFFLINE" &&
                     selectedTransaction.payment_status === "PAID" &&
@@ -1236,6 +1402,148 @@ function closeDetail() {
                 </>
               )}
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* MODAL PEMAKAIAN BAHAN */}
+      {stockUsageOpen && selectedTransaction && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-3">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="stock-usage-title"
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-[#fffaf4] p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="stock-usage-title" className="text-xl font-bold text-[#543923]">
+                  Pemakaian Bahan Baku
+                </h2>
+                <p className="mt-1 text-sm text-[#92775f]">{selectedTransaction.invoice_number}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockUsageOpen(false)}
+                disabled={stockUsageSaving}
+                aria-label="Tutup pemakaian bahan"
+                className="rounded-lg px-3 py-1 text-2xl text-[#92775f] hover:bg-[#f1e6da] disabled:opacity-40"
+              >
+                ×
+              </button>
+            </div>
+
+            {stockUsageLoading ? (
+              <p className="py-10 text-center text-sm text-[#92775f]">Memuat data bahan...</p>
+            ) : existingStockUsage ? (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                  Pemakaian telah dicatat oleh <strong>{existingStockUsage.recorder?.name || "Owner"}</strong> pada {formatDate(existingStockUsage.recorded_at)}.
+                </div>
+                <div className="overflow-hidden rounded-xl border border-[#eadccf]">
+                  {existingStockUsage.items?.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between gap-3 border-b border-[#eadccf] px-4 py-3 last:border-b-0">
+                      <div>
+                        <p className="text-sm font-semibold text-[#543923]">{item.ingredient?.name || "Bahan"}</p>
+                        <p className="text-xs text-[#92775f]">{item.ingredient?.unit || ""}</p>
+                      </div>
+                      <p className="text-sm font-bold tabular-nums text-[#543923]">{item.quantity}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs leading-5 text-[#92775f]">
+                  Catatan bersifat permanen. Koreksi dilakukan melalui pergerakan stok, bukan mengubah catatan invoice.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-5 space-y-4">
+                <p className="text-sm leading-5 text-[#80664e]">
+                  Masukkan jumlah aktual bahan yang digunakan. Stok akan berkurang setelah penyimpanan berhasil.
+                </p>
+
+                {stockUsageError && (
+                  <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                    {stockUsageError}
+                  </div>
+                )}
+
+                {stockUsageRows.map((row, index) => (
+                  <div key={index} className="grid grid-cols-1 gap-2 rounded-xl border border-[#eadccf] bg-white p-3 sm:grid-cols-[1fr_140px_auto]">
+                    <label className="min-w-0">
+                      <span className="mb-1 block text-xs font-semibold text-[#80664e]">Bahan</span>
+                      <select
+                        value={row.ingredientId}
+                        onChange={(event) => updateStockUsageRow(index, "ingredientId", event.target.value)}
+                        className="w-full rounded-lg border border-[#ddc9b5] bg-white px-3 py-2.5 text-sm"
+                        required
+                      >
+                        <option value="">Pilih bahan</option>
+                        {ingredientOptions.map((ingredient) => (
+                          <option key={ingredient.id} value={ingredient.id}>
+                            {ingredient.name} · stok {ingredient.current_stock} {ingredient.unit}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="mb-1 block text-xs font-semibold text-[#80664e]">Jumlah dipakai</span>
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="0.001"
+                        value={row.quantity}
+                        onChange={(event) => updateStockUsageRow(index, "quantity", event.target.value)}
+                        placeholder="0.000"
+                        className="w-full rounded-lg border border-[#ddc9b5] px-3 py-2.5 text-sm"
+                        required
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={stockUsageRows.length === 1}
+                      onClick={() => setStockUsageRows((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
+                      className="self-end rounded-lg border border-red-200 px-3 py-2.5 text-xs font-bold text-red-700 disabled:opacity-30"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                ))}
+
+                {ingredientOptions.length === 0 && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+                    Belum ada bahan aktif. Tambahkan bahan terlebih dahulu melalui menu Inventaris.
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={ingredientOptions.length === 0 || stockUsageRows.length >= 100}
+                  onClick={() => setStockUsageRows((rows) => [...rows, { ingredientId: "", quantity: "" }])}
+                  className="w-full rounded-xl border border-dashed border-[#b99b7c] px-4 py-3 text-sm font-semibold text-[#69452d] disabled:opacity-40"
+                >
+                  + Tambah Bahan
+                </button>
+
+                <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => setStockUsageOpen(false)}
+                    disabled={stockUsageSaving}
+                    className="flex-1 rounded-xl border border-[#ddc9b5] px-4 py-3 text-sm font-semibold text-[#543923] disabled:opacity-40"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void submitStockUsage()}
+                    disabled={stockUsageSaving || ingredientOptions.length === 0}
+                    className="flex-1 rounded-xl bg-[#543923] px-4 py-3 text-sm font-bold text-white hover:bg-[#69452d] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {stockUsageSaving ? "Menyimpan..." : "Simpan Pemakaian"}
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         </div>
       )}
