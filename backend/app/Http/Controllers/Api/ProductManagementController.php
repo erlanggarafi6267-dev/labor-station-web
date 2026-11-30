@@ -75,8 +75,8 @@ class ProductManagementController extends Controller
 
             $query->where(function ($builder) use ($search) {
                 $builder
-                    ->where('name', 'ILIKE', "%{$search}%")
-                    ->orWhere('sku', 'ILIKE', "%{$search}%");
+                    ->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%'])
+                    ->orWhereRaw('LOWER(sku) LIKE ?', ['%' . mb_strtolower($search) . '%']);
             });
         }
 
