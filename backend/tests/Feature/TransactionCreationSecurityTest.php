@@ -421,7 +421,7 @@ class TransactionCreationSecurityTest extends TestCase
             'transaction-create-bypass@example.com'
         );
 
-        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($user, 'sanctum')
             ->postJson('/api/transactions', [
                 'sales_channel' => 'OFFLINE',
@@ -444,7 +444,7 @@ class TransactionCreationSecurityTest extends TestCase
             'transaction-view-bypass@example.com'
         );
 
-        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($user, 'sanctum')
             ->getJson('/api/transactions');
 
