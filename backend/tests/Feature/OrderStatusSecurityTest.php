@@ -281,4 +281,39 @@ class OrderStatusSecurityTest extends TestCase
             'order_status' => 'NEW',
         ]);
     }
+
+    public function test_status_response_excludes_internal_fields(): void
+    {
+        $user = $this->createCashier('status-payload@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.order_status', 'PREPARING')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.payment.verified_by');
+    }
+
+    public function test_status_controller_rechecks_permission_without_permission_middleware(): void
+    {
+        $user = $this->createCashier('status-bypass@example.com', false);
+        $transaction = $this->createTransaction($user);
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+        ]);
+    }
 }
