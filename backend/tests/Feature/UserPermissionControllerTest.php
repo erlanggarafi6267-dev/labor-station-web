@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
