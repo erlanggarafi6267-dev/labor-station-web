@@ -162,13 +162,59 @@ class PaymentController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'payment:id,transaction_id,verified_by,method,amount,cash_received,change_amount,reference_number,paid_at',
+            'user:id,name',
+        ]);
+
         return response()->json([
             'message' => 'Pembayaran berhasil dicatat.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user',
-            ]),
+            'data' => $this->transactionPayload($transaction),
         ], 201);
+    }
+
+    /**
+     * Allowlist response untuk mencegah atribut internal model ikut terekspos.
+     */
+    private function transactionPayload(Transaction $transaction): array
+    {
+        return [
+            'id' => $transaction->id,
+            'invoice_number' => $transaction->invoice_number,
+            'customer_name' => $transaction->customer_name,
+            'sales_channel' => $transaction->sales_channel,
+            'order_status' => $transaction->order_status,
+            'payment_status' => $transaction->payment_status,
+            'subtotal' => $transaction->subtotal,
+            'discount' => $transaction->discount,
+            'total' => $transaction->total,
+            'notes' => $transaction->notes,
+            'created_at' => $transaction->created_at,
+            'updated_at' => $transaction->updated_at,
+            'items' => $transaction->items->map(fn ($item) => [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
+                'item_type' => $item->item_type,
+                'temperature' => $item->temperature,
+                'product_name_snapshot' => $item->product_name_snapshot,
+                'unit_price' => $item->unit_price,
+                'quantity' => $item->quantity,
+                'subtotal' => $item->subtotal,
+            ])->values(),
+            'payment' => $transaction->payment ? [
+                'id' => $transaction->payment->id,
+                'method' => $transaction->payment->method,
+                'amount' => $transaction->payment->amount,
+                'cash_received' => $transaction->payment->cash_received,
+                'change_amount' => $transaction->payment->change_amount,
+                'reference_number' => $transaction->payment->reference_number,
+                'paid_at' => $transaction->payment->paid_at,
+            ] : null,
+            'user' => $transaction->user ? [
+                'id' => $transaction->user->id,
+                'name' => $transaction->user->name,
+            ] : null,
+        ];
     }
 }
