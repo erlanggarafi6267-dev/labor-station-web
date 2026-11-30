@@ -7,7 +7,7 @@ use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductPrice;
 use App\Models\Role;
-use App\Models\User;
+use App\Models\Transaction;\nuse App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -225,4 +225,35 @@ class TransactionHardeningTest extends TestCase
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('transaction_items', 0);
     }
+
+    public function test_transaction_detail_exposes_only_minimum_cashier_identity(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'cashier-private@example.com',
+            ['transaction.view']
+        );
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-PRIVACY-' . uniqid(),
+            'user_id' => $user->id,
+            'customer_name' => 'Pelanggan Uji',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 10000,
+            'discount' => 0,
+            'total' => 10000,
+        ]);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}");
+
+        $response->assertOk()
+            ->assertJsonPath('data.user.name', 'Test User')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id');
+    }
+
+
 }
