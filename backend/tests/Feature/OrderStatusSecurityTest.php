@@ -101,13 +101,40 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
-    public function test_ready_order_can_move_to_completed(): void
+    public function test_ready_unpaid_order_cannot_move_to_completed(): void
     {
-        $user = $this->createCashier('status-completed@example.com');
+        $user = $this->createCashier('status-completed-unpaid@example.com');
 
         $transaction = $this->createTransaction(
             $user,
-            orderStatus: 'READY'
+            orderStatus: 'READY',
+            paymentStatus: 'UNPAID'
+        );
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'COMPLETED',
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'READY',
+            'payment_status' => 'UNPAID',
+            'completed_at' => null,
+        ]);
+    }
+
+    public function test_ready_paid_order_can_move_to_completed(): void
+    {
+        $user = $this->createCashier('status-completed-paid@example.com');
+
+        $transaction = $this->createTransaction(
+            $user,
+            orderStatus: 'READY',
+            paymentStatus: 'PAID'
         );
 
         $response = $this->actingAs($user, 'sanctum')
@@ -120,6 +147,7 @@ class OrderStatusSecurityTest extends TestCase
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
             'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
         ]);
 
         $this->assertNotNull(
