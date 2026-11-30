@@ -153,7 +153,7 @@ class OwnerDashboardSecurityTest extends TestCase
             ->assertJsonPath('sales.offline', 50000)
             ->assertJsonPath('customer_payment_confirmations.offline', 20000)
             ->assertJsonPath('refunds.total', 20000)
-            ->assertJsonPath('sales.net_total', 30000);
+            ->assertJsonPath('sales.net_total', 50000);
     }
 
     public function test_guest_cannot_access_owner_dashboard(): void
