@@ -273,4 +273,21 @@ class PaymentSecurityTest extends TestCase
 
         $this->assertDatabaseCount('payments', 0);
     }
+
+    public function test_payment_response_excludes_internal_transaction_and_user_fields(): void
+    {
+        $user = $this->createCashier('payment-payload@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'QRIS',
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.payment.method', 'QRIS')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.payment.verified_by');
+    }
 }
