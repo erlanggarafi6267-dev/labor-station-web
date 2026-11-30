@@ -121,13 +121,24 @@ class TransactionController extends Controller
             'user:id,name',
         ];
 
-        // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
-        if ($request->user()?->role?->slug === 'owner') {
+        $isOwner = $request->user()?->role?->slug === 'owner';
+
+        // Pemakaian bahan dan informasi payout bersifat internal Owner.
+        if ($isOwner) {
             $relations[] = 'stockUsage.recorder:id,name';
             $relations[] = 'stockUsage.items.ingredient:id,name,unit';
         }
 
         $transaction = Transaction::with($relations)->findOrFail($id);
+
+        if (!$isOwner) {
+            $transaction->makeHidden([
+                'platform_deduction',
+                'net_payout',
+                'payout_status',
+                'payout_date',
+            ]);
+        }
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
