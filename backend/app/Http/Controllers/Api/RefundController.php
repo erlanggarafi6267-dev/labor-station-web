@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Ingredient;
+use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -122,6 +124,82 @@ class RefundController extends Controller
                 'payment_status' => 'REFUNDED',
             ]);
 
+            $usage = $transaction->stockUsage()
+                ->with(['items.stockMovement'])
+                ->first();
+
+            $usageItems = $usage?->items ?? collect();
+            $restoredItemCount = 0;
+
+            if ($usageItems->isNotEmpty()) {
+                $ingredientIds = $usageItems
+                    ->pluck('ingredient_id')
+                    ->unique()
+                    ->sort()
+                    ->values();
+
+                $ingredients = Ingredient::query()
+                    ->whereIn('id', $ingredientIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                foreach ($usageItems->sortBy('ingredient_id') as $usageItem) {
+                    $originalMovement = $usageItem->stockMovement;
+                    $ingredient = $ingredients->get($usageItem->ingredient_id);
+
+                    if (
+                        !$originalMovement ||
+                        $originalMovement->type !== 'OUT' ||
+                        (int) $originalMovement->transaction_id !== (int) $transaction->id ||
+                        !$ingredient
+                    ) {
+                        throw ValidationException::withMessages([
+                            'stock' => [
+                                'Data pemakaian bahan tidak konsisten. Refund dibatalkan agar stok tidak salah.',
+                            ],
+                        ]);
+                    }
+
+                    $before = $this->toMilliUnits($ingredient->current_stock);
+                    $quantity = $this->toMilliUnits($usageItem->quantity);
+
+                    if (
+                        $before === null ||
+                        $quantity === null ||
+                        ($before + $quantity) > 99999999999999
+                    ) {
+                        throw ValidationException::withMessages([
+                            'stock' => [
+                                'Pemulihan stok melebihi kapasitas penyimpanan.',
+                            ],
+                        ]);
+                    }
+
+                    $after = $before + $quantity;
+                    $ingredient->update([
+                        'current_stock' => $this->formatMilliUnits($after),
+                    ]);
+
+                    StockMovement::create([
+                        'ingredient_id' => $ingredient->id,
+                        'transaction_id' => $transaction->id,
+                        'refund_id' => $refund->id,
+                        'reverses_movement_id' => $originalMovement->id,
+                        'user_id' => $actor->id,
+                        'type' => 'IN',
+                        'quantity' => $this->formatMilliUnits($quantity),
+                        'stock_before' => $this->formatMilliUnits($before),
+                        'stock_after' => $this->formatMilliUnits($after),
+                        'reason' => 'Pemulihan stok refund invoice ' . $transaction->invoice_number,
+                        'movement_at' => now(),
+                    ]);
+
+                    $restoredItemCount++;
+                }
+            }
+
             AuditLog::create([
                 'user_id' => $actor->id,
                 'action' => 'TRANSACTION_REFUNDED',
@@ -134,7 +212,8 @@ class RefundController extends Controller
                     'method' => 'CASH',
                     'reason' => $refund->reason,
                     'original_payment_method' => $payment->method,
-                    'stock_restored' => false,
+                    'stock_restored' => $restoredItemCount > 0,
+                    'stock_restored_item_count' => $restoredItemCount,
                 ],
                 'created_at' => now(),
             ]);
@@ -146,5 +225,29 @@ class RefundController extends Controller
             'message' => 'Refund tunai berhasil dicatat.',
             'data' => $refund->load('processor:id,name'),
         ], 201);
+    }
+
+    private function toMilliUnits(mixed $value): ?int
+    {
+        $value = trim((string) $value);
+
+        if (!preg_match('/^(\\d{1,11})(?:\\.(\\d{1,3}))?$/', $value, $matches)) {
+            return null;
+        }
+
+        $whole = (int) $matches[1];
+        $fraction = (int) str_pad($matches[2] ?? '', 3, '0');
+
+        return ($whole * 1000) + $fraction;
+    }
+
+    private function formatMilliUnits(int $value): string
+    {
+        return intdiv($value, 1000) . '.' . str_pad(
+            (string) ($value % 1000),
+            3,
+            '0',
+            STR_PAD_LEFT
+        );
     }
 }
