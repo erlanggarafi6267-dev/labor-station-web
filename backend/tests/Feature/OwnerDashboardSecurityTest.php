@@ -133,6 +133,8 @@ class OwnerDashboardSecurityTest extends TestCase
             'paid_at' => now(),
         ]);
 
+        $olderTransaction->update(['payment_status' => 'PAID']);
+
         Refund::create([
             'transaction_id' => $olderTransaction->id,
             'processed_by' => $owner->id,
