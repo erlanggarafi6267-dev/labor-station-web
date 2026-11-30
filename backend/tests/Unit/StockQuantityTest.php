@@ -23,6 +23,7 @@ class StockQuantityTest extends TestCase
         $this->assertNull(StockQuantity::parse('1.0000'));
         $this->assertNull(StockQuantity::parse('-0.001'));
         $this->assertNull(StockQuantity::parse('1e3'));
+        $this->assertNull(StockQuantity::parse(0.1 + 0.2));
         $this->assertNull(StockQuantity::parse('100000000000.000'));
         $this->assertNull(StockQuantity::parse(''));
     }
