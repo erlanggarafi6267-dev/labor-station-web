@@ -575,12 +575,22 @@ class TransactionController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'items.product:id,name',
+        ]);
+
+        $transaction->makeHidden([
+            'user_id',
+            'platform_deduction',
+            'net_payout',
+            'payout_status',
+            'payout_date',
+        ]);
+
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
-            'data' => $transaction->load([
-                'items.product:id,name',
-                'payment',
-            ]),
+            'data' => $transaction,
         ], 201);
     }
 }
