@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -345,6 +346,16 @@ class GrabFoodPayoutSecurityTest extends TestCase
             ->assertJsonMissingPath('data.user_id')
             ->assertJsonMissingPath('data.user.email')
             ->assertJsonMissingPath('data.payment.verified_by');
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'GRABFOOD_PAYOUT_RECORDED')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+
+        $this->assertSame($owner->id, $auditLog->user_id);
+        $this->assertSame(5000, $auditLog->metadata['platform_deduction']);
+        $this->assertSame(45000, $auditLog->metadata['net_payout']);
+        $this->assertSame('PAID_OUT', $auditLog->metadata['payout_status']);
     }
 
     public function test_payout_controller_rechecks_owner_role_without_role_middleware(): void
