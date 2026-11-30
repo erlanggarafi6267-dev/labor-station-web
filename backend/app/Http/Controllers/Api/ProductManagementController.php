@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\User;
 use App\Models\ProductPrice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -426,11 +427,27 @@ class ProductManagementController extends Controller
             ], 422);
         }
 
+        $actorId = $request->user()->id;
+
         $result = DB::transaction(function () use (
             $id,
             $validated,
-            $request
+            $request,
+            $permissionChecks,
+            $actorId
         ) {
+            // Revalidate actor and permissions while holding a row lock.
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            foreach (array_unique($permissionChecks) as $permission) {
+                if (!$actor->hasPermission($permission)) {
+                    abort(403, 'Required permission is no longer available.');
+                }
+            }
+
             $product = Product::withTrashed()
                 ->lockForUpdate()
                 ->findOrFail($id);
