@@ -258,6 +258,58 @@ class TransactionHardeningTest extends TestCase
 
 
 
+    public function test_transaction_detail_minimizes_payment_and_refund_relations(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'detail-relations-private@example.com',
+            ['transaction.view']
+        );
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-DETAIL-RELATIONS-' . uniqid(),
+            'user_id' => $user->id,
+            'customer_name' => 'Pelanggan Uji',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'REFUNDED',
+            'subtotal' => 15000,
+            'discount' => 0,
+            'total' => 15000,
+        ]);
+
+        $transaction->payment()->create([
+            'verified_by' => $user->id,
+            'method' => 'QRIS',
+            'amount' => 15000,
+            'reference_number' => 'PAYMENT-PRIVATE-001',
+            'paid_at' => now(),
+        ]);
+
+        $transaction->refund()->create([
+            'processed_by' => $user->id,
+            'amount' => 15000,
+            'method' => 'CASH',
+            'reason' => 'Pelanggan membatalkan pesanan.',
+            'refunded_at' => now(),
+        ]);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}");
+
+        $response->assertOk()
+            ->assertJsonPath('data.payment.method', 'QRIS')
+            ->assertJsonPath('data.payment.reference_number', 'PAYMENT-PRIVATE-001')
+            ->assertJsonMissingPath('data.payment.transaction_id')
+            ->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonPath('data.refund.amount', 15000)
+            ->assertJsonPath('data.refund.method', 'CASH')
+            ->assertJsonPath('data.refund.processor.name', 'Test User')
+            ->assertJsonMissingPath('data.refund.transaction_id')
+            ->assertJsonMissingPath('data.refund.processed_by')
+            ->assertJsonMissingPath('data.refund.processor.id');
+    }
+
     public function test_transaction_history_returns_only_list_fields_and_cashier_name(): void
     {
         $user = $this->createUser(
