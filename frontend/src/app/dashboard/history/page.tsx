@@ -76,6 +76,19 @@ type Payment = {
   paid_at?: string | null;
 };
 
+type IngredientOption = {
+  id: number;
+  name: string;
+  unit: string;
+  current_stock: number | string;
+};
+
+type UsageDraft = {
+  transaction_item_id: string;
+  ingredient_id: string;
+  quantity: string;
+};
+
 type Transaction = {
   id: number;
   invoice_number: string;
@@ -222,6 +235,12 @@ export default function TransactionHistoryPage() {
     const [refundReason, setRefundReason] = useState("");
     const [refundLoading, setRefundLoading] = useState(false);
     const [canRefund, setCanRefund] = useState(false);
+    const [isOwner, setIsOwner] = useState(false);
+    const [completionOpen, setCompletionOpen] = useState(false);
+    const [completionLoading, setCompletionLoading] = useState(false);
+    const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
+    const [ingredientsLoading, setIngredientsLoading] = useState(false);
+    const [usageDrafts, setUsageDrafts] = useState<UsageDraft[]>([]);
 
     const getHeaders = useCallback(() => {
     return {
@@ -306,7 +325,9 @@ export default function TransactionHistoryPage() {
       .then((result) => {
         if (!active || !result?.user) return;
         const permissions: string[] = result.user.permissions || [];
-        setCanRefund(result.user.role === "owner" || permissions.includes("transaction.refund"));
+        const owner = result.user.role === "owner";
+        setIsOwner(owner);
+        setCanRefund(owner || permissions.includes("transaction.refund"));
       })
       .catch(() => { if (active) setCanRefund(false); });
     return () => { active = false; };
@@ -489,8 +510,128 @@ async function submitRefund() {
     }
   }
 
+async function openCompletionModal() {
+    if (!selectedTransaction || !isOwner || completionLoading) return;
+
+    setActionMessage("");
+    setUsageDrafts([]);
+    setIngredientsLoading(true);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/inventory?status=active&per_page=100`,
+        {
+          method: "GET",
+          credentials: "include",
+          headers: getHeaders(),
+          cache: "no-store",
+        }
+      );
+      const result = await readResponse(response);
+      const rows = result.data?.data;
+      setIngredients(Array.isArray(rows) ? rows : []);
+      setCompletionOpen(true);
+    } catch (err) {
+      setActionMessage(
+        err instanceof Error ? err.message : "Gagal memuat daftar bahan baku."
+      );
+    } finally {
+      setIngredientsLoading(false);
+    }
+  }
+
+  function addUsageDraft() {
+    const catalogItems = (selectedTransaction?.items || []).filter(
+      (item) => item.item_type === "CATALOG"
+    );
+
+    if (!catalogItems.length) {
+      setActionMessage("Transaksi ini tidak memiliki item katalog.");
+      return;
+    }
+
+    setUsageDrafts((current) => [
+      ...current,
+      {
+        transaction_item_id: String(catalogItems[0].id),
+        ingredient_id: "",
+        quantity: "1.000",
+      },
+    ]);
+  }
+
+  async function submitCompletion() {
+    if (!selectedTransaction || completionLoading || !isOwner) return;
+
+    const usages = usageDrafts.map((draft) => ({
+      transaction_item_id: Number(draft.transaction_item_id),
+      ingredient_id: Number(draft.ingredient_id),
+      quantity: draft.quantity.trim(),
+    }));
+
+    if (
+      usageDrafts.some(
+        (draft) =>
+          !draft.transaction_item_id ||
+          !draft.ingredient_id ||
+          !/^\\d{1,11}(?:\\.\\d{1,3})?$/.test(draft.quantity.trim()) ||
+          Number(draft.quantity) <= 0
+      )
+    ) {
+      setActionMessage(
+        "Lengkapi item, bahan baku, dan jumlah dengan maksimal 3 angka desimal."
+      );
+      return;
+    }
+
+    setCompletionLoading(true);
+    setActionMessage("");
+
+    try {
+      const csrfToken = await getCsrfToken();
+      const response = await fetch(
+        `${API_URL}/transactions/${selectedTransaction.id}/complete`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            ...getHeaders(),
+            "X-XSRF-TOKEN": csrfToken,
+          },
+          body: JSON.stringify({ usages }),
+        }
+      );
+      const result = await readResponse(response);
+
+      setCompletionOpen(false);
+      setUsageDrafts([]);
+      setActionMessage(
+        result.message || "Pesanan berhasil diselesaikan dan stok dicatat."
+      );
+      await fetchTransactions();
+
+      const detailResponse = await fetch(
+        `${API_URL}/transactions/${selectedTransaction.id}`,
+        {
+          method: "GET",
+          credentials: "include",
+          headers: getHeaders(),
+          cache: "no-store",
+        }
+      );
+      const detailResult = await readResponse(detailResponse);
+      setSelectedTransaction(detailResult.data);
+    } catch (err) {
+      setActionMessage(
+        err instanceof Error ? err.message : "Gagal menyelesaikan pesanan."
+      );
+    } finally {
+      setCompletionLoading(false);
+    }
+  }
+
 async function updateOrderStatus(
-    newStatus: "PREPARING" | "READY" | "COMPLETED" | "CANCELLED"
+    newStatus: "PREPARING" | "READY" | "CANCELLED"
 ) {
     if (!selectedTransaction || orderStatusLoading) return;
 
@@ -578,6 +719,8 @@ function closeDetail() {
 
     setSelectedTransaction(null);
     setPaymentOpen(false);
+    setCompletionOpen(false);
+    setUsageDrafts([]);
     setActionMessage("");
 }
 
@@ -1003,15 +1146,32 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "READY" && (
+                    {selectedTransaction.order_status === "READY" &&
+                      selectedTransaction.payment_status === "PAID" &&
+                      isOwner && (
                         <button
-                        type="button"
-                        disabled={orderStatusLoading}
-                        onClick={() => void updateOrderStatus("COMPLETED")}
-                        className="mt-4 w-full rounded-xl bg-green-700 px-5 py-3 text-sm font-bold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+                          type="button"
+                          disabled={ingredientsLoading || completionLoading}
+                          onClick={() => void openCompletionModal()}
+                          className="mt-4 w-full rounded-xl bg-green-700 px-5 py-3 text-sm font-bold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                        {orderStatusLoading ? "Memproses..." : "Selesaikan Pesanan"}
+                          {ingredientsLoading ? "Memuat Bahan Baku..." : "Selesaikan & Catat Pemakaian Stok"}
                         </button>
+                    )}
+
+                    {selectedTransaction.order_status === "READY" &&
+                      selectedTransaction.payment_status === "PAID" &&
+                      !isOwner && (
+                        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-center text-sm font-medium text-amber-800">
+                          Menunggu Owner menyelesaikan pesanan dan mengonfirmasi pemakaian bahan baku.
+                        </p>
+                    )}
+
+                    {selectedTransaction.order_status === "READY" &&
+                      selectedTransaction.payment_status !== "PAID" && (
+                        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-center text-sm font-medium text-amber-800">
+                          Pesanan hanya dapat diselesaikan setelah pembayaran terkonfirmasi.
+                        </p>
                     )}
 
                     {selectedTransaction.order_status === "COMPLETED" && (
@@ -1235,6 +1395,167 @@ function closeDetail() {
                   )}
                 </>
               )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* MODAL PENYELESAIAN DAN PEMAKAIAN STOK */}
+      {completionOpen && selectedTransaction && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-3">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="completion-title"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-[#fffaf4] p-5 shadow-2xl"
+          >
+            <h2 id="completion-title" className="text-xl font-bold text-[#543923]">
+              Selesaikan Pesanan
+            </h2>
+            <p className="mt-1 text-sm text-[#92775f]">
+              {selectedTransaction.invoice_number}
+            </p>
+            <div className="mt-4 rounded-xl border border-[#eadccf] bg-[#f5eee6] p-4 text-sm">
+              <p className="font-semibold text-[#543923]">
+                Konfirmasi pemakaian bahan baku aktual
+              </p>
+              <p className="mt-1 text-[#80664e]">
+                Tambahkan bahan baku yang benar-benar dipakai untuk setiap item katalog. Sistem akan mengurangi stok dan menyimpan snapshot item, temperatur, jumlah, serta satuannya dalam satu transaksi database.
+              </p>
+              <p className="mt-2 text-xs text-[#80664e]">
+                Jika pesanan tidak menggunakan bahan baku inventaris, biarkan daftar kosong lalu konfirmasi nol pemakaian.
+              </p>
+            </div>
+
+            <div className="mt-5 space-y-3">
+              {usageDrafts.map((draft, index) => (
+                <div
+                  key={index}
+                  className="grid grid-cols-1 gap-3 rounded-xl border border-[#eadccf] bg-white p-3 sm:grid-cols-[1.2fr_1.2fr_0.7fr_auto]"
+                >
+                  <label className="text-xs font-semibold text-[#765b43]">
+                    Item transaksi
+                    <select
+                      value={draft.transaction_item_id}
+                      onChange={(event) =>
+                        setUsageDrafts((current) =>
+                          current.map((entry, rowIndex) =>
+                            rowIndex === index
+                              ? { ...entry, transaction_item_id: event.target.value }
+                              : entry
+                          )
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-[#eadccf] bg-white px-2 py-2.5 text-sm font-normal text-[#392619]"
+                    >
+                      {(selectedTransaction.items || [])
+                        .filter((item) => item.item_type === "CATALOG")
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.product_name_snapshot || item.product?.name || `Item #${item.id}`}
+                            {item.temperature ? ` · ${item.temperature}` : ""}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+
+                  <label className="text-xs font-semibold text-[#765b43]">
+                    Bahan baku
+                    <select
+                      value={draft.ingredient_id}
+                      onChange={(event) =>
+                        setUsageDrafts((current) =>
+                          current.map((entry, rowIndex) =>
+                            rowIndex === index
+                              ? { ...entry, ingredient_id: event.target.value }
+                              : entry
+                          )
+                        )
+                      }
+                      className="mt-1 w-full rounded-lg border border-[#eadccf] bg-white px-2 py-2.5 text-sm font-normal text-[#392619]"
+                    >
+                      <option value="">Pilih bahan baku</option>
+                      {ingredients.map((ingredient) => (
+                        <option key={ingredient.id} value={ingredient.id}>
+                          {ingredient.name} ({ingredient.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="text-xs font-semibold text-[#765b43]">
+                    Jumlah
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={draft.quantity}
+                      onChange={(event) =>
+                        setUsageDrafts((current) =>
+                          current.map((entry, rowIndex) =>
+                            rowIndex === index
+                              ? { ...entry, quantity: event.target.value }
+                              : entry
+                          )
+                        )
+                      }
+                      placeholder="0.000"
+                      className="mt-1 w-full rounded-lg border border-[#eadccf] bg-white px-2 py-2.5 text-sm font-normal text-[#392619]"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={completionLoading}
+                    onClick={() =>
+                      setUsageDrafts((current) =>
+                        current.filter((_, rowIndex) => rowIndex !== index)
+                      )
+                    }
+                    aria-label={`Hapus baris bahan baku ${index + 1}`}
+                    className="self-end rounded-lg border border-red-200 px-3 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    Hapus
+                  </button>
+                </div>
+              ))}
+
+              {ingredients.length === 0 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                  Belum ada bahan baku aktif. Kamu masih dapat mengonfirmasi nol pemakaian untuk pesanan ini.
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  completionLoading ||
+                  ingredients.length === 0 ||
+                  !(selectedTransaction.items || []).some((item) => item.item_type === "CATALOG")
+                }
+                onClick={addUsageDraft}
+                className="w-full rounded-xl border border-dashed border-[#b99b7d] px-4 py-3 text-sm font-semibold text-[#69452d] transition hover:bg-[#f5eee6] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                + Tambah bahan baku
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row">
+              <button
+                type="button"
+                disabled={completionLoading}
+                onClick={() => setCompletionOpen(false)}
+                className="flex-1 rounded-xl border border-[#eadccf] px-4 py-3 text-sm font-semibold text-[#543923] disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={completionLoading || ingredientsLoading}
+                onClick={() => void submitCompletion()}
+                className="flex-1 rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {completionLoading ? "Menyimpan..." : "Konfirmasi & Selesaikan"}
+              </button>
             </div>
           </section>
         </div>
