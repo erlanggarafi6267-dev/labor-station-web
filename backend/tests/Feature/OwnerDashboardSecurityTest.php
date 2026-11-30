@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Refund;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class OwnerDashboardSecurityTest extends TestCase
@@ -106,6 +108,40 @@ class OwnerDashboardSecurityTest extends TestCase
             'transactions.order_statuses.CANCELLED',
             1
         );
+    }
+
+    public function test_refunds_are_attributed_to_the_period_they_are_processed(): void
+    {
+        $owner = $this->createOwner();
+
+        $olderTransaction = $this->createTransaction(
+            $owner,
+            'COMPLETED',
+            20000
+        );
+
+        DB::table('transactions')
+            ->where('id', $olderTransaction->id)
+            ->update(['created_at' => now()->subDays(2)]);
+
+        Refund::create([
+            'transaction_id' => $olderTransaction->id,
+            'processed_by' => $owner->id,
+            'amount' => 20000,
+            'method' => 'CASH',
+            'reason' => 'Refund diproses pada periode sekarang.',
+            'refunded_at' => now(),
+        ]);
+
+        $this->createTransaction($owner, 'COMPLETED', 50000);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today');
+
+        $response->assertOk()
+            ->assertJsonPath('sales.offline', 50000)
+            ->assertJsonPath('refunds.total', 20000)
+            ->assertJsonPath('sales.net_total', 30000);
     }
 
     public function test_guest_cannot_access_owner_dashboard(): void
