@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TransactionStockUsageSecurityTest extends TestCase
@@ -260,7 +261,7 @@ class TransactionStockUsageSecurityTest extends TestCase
             ->items()
             ->value('stock_movement_id');
 
-        Illuminate\Support\Facades\DB::table('stock_movements')
+        DB::table('stock_movements')
             ->where('id', $movementId)
             ->update(['quantity' => '3.000']);
 
