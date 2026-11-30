@@ -39,7 +39,10 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 - [ ] Uji akses horizontal dan vertical (BOLA/IDOR), termasuk record milik user lain dan role yang lebih rendah.
 - [ ] Pastikan perubahan permission, role, pembayaran, refund, dan status transaksi tercatat pada audit trail yang sesuai.
 - [ ] Tetapkan masa berlaku token dan proses pencabutan token untuk akun yang dinonaktifkan atau credential yang terkompromi.
-- [ ] Terapkan rate limiting untuk login dan endpoint sensitif; tinjau limit berdasarkan pola trafik nyata.
+- [ ] Pastikan kegagalan login tidak mengungkap apakah email terdaftar, password salah, atau akun belum memiliki role.
+- [ ] Verifikasi rate limit login per akun dan per IP, termasuk respons 429 dan observabilitas percobaan gagal.
+- [ ] Uji siklus session SPA: CSRF bootstrap, login dengan session ID yang diregenerasi, akses `/api/me`, dan logout yang mengakhiri session.
+- [ ] Terapkan rate limiting untuk endpoint sensitif lain; tinjau limit berdasarkan pola trafik nyata.
 
 ## 5. Data protection, backup, and recovery
 
@@ -75,6 +78,7 @@ Yang telah diperiksa pada branch security hardening:
 - Laravel CORS menggunakan daftar origin eksplisit dari environment.
 - Session cookie default menjadi Secure ketika `APP_ENV=production`.
 - Sanctum token expiration memiliki default 60 menit.
+- Endpoint login menerapkan batas 5 percobaan per akun dan 30 per IP per menit; kegagalan kredensial dan akun tanpa role memakai respons generik.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
 - CI memeriksa test suite backend, syntax PHP, audit dependency production, lint, TypeScript, dan build frontend.
 
