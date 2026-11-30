@@ -327,6 +327,32 @@ class UserPermissionControllerTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_controller_rechecks_owner_role_when_role_middleware_is_bypassed(): void
+    {
+        $adminRole = $this->createRole('admin');
+        $staffRole = $this->createRole('staff');
+
+        $admin = $this->createUser($adminRole, 'admin-bypass@example.com');
+        $staff = $this->createUser($staffRole, 'staff-bypass@example.com');
+        $permission = $this->createPermission('product.view');
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->putJson("/api/owner/users/{$staff->id}/permissions", [
+                'permissions' => ['product.view'],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $staff->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
     public function test_staff_cannot_access_user_permission_management(): void
     {
         $staffRole = $this->createRole('staff');
