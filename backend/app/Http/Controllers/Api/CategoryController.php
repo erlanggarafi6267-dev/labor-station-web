@@ -60,8 +60,8 @@ class CategoryController extends Controller
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('slug', 'ILIKE', "%{$search}%");
+                            ->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%'])
+                            ->orWhereRaw('LOWER(slug) LIKE ?', ['%' . mb_strtolower($search) . '%']);
                     });
                 }
             )
