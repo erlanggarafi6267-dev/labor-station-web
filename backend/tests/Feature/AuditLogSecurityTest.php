@@ -52,7 +52,11 @@ class AuditLogSecurityTest extends TestCase
             'action' => 'TEST_ACTION',
             'entity_type' => 'TEST',
             'entity_id' => 10,
-            'metadata' => ['source' => 'security-test'],
+            'metadata' => [
+                'source' => 'security-test',
+                'access_token' => 'must-not-leak',
+                'nested' => ['password' => 'must-not-leak'],
+            ],
             'created_at' => now(),
         ]);
 
@@ -61,7 +65,9 @@ class AuditLogSecurityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.data.0.action', 'TEST_ACTION')
             ->assertJsonPath('data.data.0.user.name', 'Audit Test User')
-            ->assertJsonMissingPath('data.data.0.user.email');
+            ->assertJsonMissingPath('data.data.0.user.email')
+            ->assertJsonMissingPath('data.data.0.metadata.access_token')
+            ->assertJsonMissingPath('data.data.0.metadata.nested.password');
 
         $this->actingAs($owner, 'sanctum')
             ->getJson('/api/owner/audit-logs/' . $log->id)
