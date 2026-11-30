@@ -40,6 +40,9 @@ jobs:
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
+      - name: Prepare empty test environment file
+        run: touch .env
+
       - name: Run backend test suite
         run: php artisan test
         env:
