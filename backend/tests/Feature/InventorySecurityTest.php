@@ -430,7 +430,7 @@ class InventorySecurityTest extends TestCase
         );
         $ingredient = $this->createIngredient('8.000');
 
-        $response = $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($staff, 'sanctum')
             ->postJson("/api/inventory/{$ingredient->id}/movements", [
                 'type' => 'OUT',
