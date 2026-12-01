@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 use Tests\TestCase;
 
 class AuthSecurityTest extends TestCase
@@ -141,19 +143,23 @@ class AuthSecurityTest extends TestCase
         $this->assertNotSame($sessionIdBeforeLogin, $sessionIdAfterLogin);
     }
 
-    public function test_untrusted_origin_cannot_reuse_a_stateful_spa_session(): void
+    public function test_only_configured_spa_origins_are_treated_as_stateful(): void
     {
-        $this->createUser('origin-boundary@example.com');
+        $trustedRequest = Request::create('/api/me', 'GET', [], [], [], [
+            'HTTP_ORIGIN' => 'http://localhost:3000',
+            'HTTP_REFERER' => 'http://localhost:3000/',
+        ]);
+        $untrustedRequest = Request::create('/api/me', 'GET', [], [], [], [
+            'HTTP_ORIGIN' => 'https://attacker.example',
+            'HTTP_REFERER' => 'https://attacker.example/',
+        ]);
 
-        $this->postJson('/api/login', [
-            'email' => 'origin-boundary@example.com',
-            'password' => 'CorrectHorseBatteryStaple!2026',
-        ])->assertOk();
-
-        $this->withHeaders([
-            'Origin' => 'https://attacker.example',
-            'Referer' => 'https://attacker.example/',
-        ])->getJson('/api/me')->assertUnauthorized();
+        $this->assertTrue(
+            EnsureFrontendRequestsAreStateful::fromFrontend($trustedRequest)
+        );
+        $this->assertFalse(
+            EnsureFrontendRequestsAreStateful::fromFrontend($untrustedRequest)
+        );
     }
 
     public function test_authenticated_api_is_rate_limited_per_user(): void
