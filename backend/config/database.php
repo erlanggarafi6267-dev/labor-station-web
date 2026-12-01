@@ -39,7 +39,7 @@ if (
         || !is_file($mysqlSslCaPath)
         || !is_readable($mysqlSslCaPath)
     ) {
-        throw new \\RuntimeException(
+        throw new \RuntimeException(
             'Production MySQL/MariaDB requires pdo_mysql and a readable MYSQL_ATTR_SSL_CA certificate file.'
         );
     }
