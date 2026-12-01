@@ -164,6 +164,28 @@ class RefundController extends Controller
 
                     $before = $this->toMilliUnits($ingredient->current_stock);
                     $quantity = $this->toMilliUnits($usageItem->quantity);
+                    $movementQuantity = $this->toMilliUnits(
+                        $originalMovement->quantity
+                    );
+
+                    /*
+                     * Treat the usage record and its source OUT movement as
+                     * one immutable accounting fact. Never restore stock from
+                     * mismatched or already-reversed ledger data.
+                     */
+                    if (
+                        (int) $originalMovement->ingredient_id !== (int) $usageItem->ingredient_id ||
+                        $originalMovement->refund_id !== null ||
+                        $originalMovement->reverses_movement_id !== null ||
+                        $movementQuantity === null ||
+                        $movementQuantity !== $quantity
+                    ) {
+                        throw ValidationException::withMessages([
+                            'stock' => [
+                                'Catatan pergerakan stok tidak cocok dengan pemakaian bahan. Refund dibatalkan.',
+                            ],
+                        ]);
+                    }
 
                     if (
                         $before === null ||
