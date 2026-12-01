@@ -280,4 +280,26 @@ class PaymentSecurityTest extends TestCase
 
         $this->assertDatabaseCount('payments', 0);
     }
+
+    public function test_cash_payment_rejects_amount_above_postgresql_bigint_limit(): void
+    {
+        $user = $this->createCashier('cash-overflow@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'CASH',
+                'cash_received' => '9223372036854775808',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_received');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
+
 }
