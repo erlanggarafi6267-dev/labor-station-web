@@ -319,7 +319,7 @@ class TransactionStockUsageSecurityTest extends TestCase
                 'reason' => 'Percobaan refund duplikat.',
             ])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('refund');
+            ->assertJsonValidationErrors('transaction');
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
