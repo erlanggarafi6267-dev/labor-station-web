@@ -23,6 +23,7 @@ class GrabFoodPayoutController extends Controller
                 'required',
                 'integer',
                 'min:0',
+                'max:9223372036854775807',
             ],
             'payout_date' => [
                 'nullable',
