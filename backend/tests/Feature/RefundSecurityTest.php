@@ -207,6 +207,44 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseCount('refunds', 0);
     }
 
+    public function test_revoked_refund_permission_blocks_subsequent_refund(): void
+    {
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Test Owner',
+            'email' => 'refund-revoke-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $cashier = $this->createCashier('refund-revoked-cashier@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $permission = Permission::where('slug', 'transaction.refund')->firstOrFail();
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/owner/users/{$cashier->id}/permissions", [
+                'permissions' => [],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $cashier->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Percobaan setelah permission dicabut.',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+    }
+
     public function test_guest_cannot_refund_transaction(): void
     {
         $cashier = $this->createCashier('refund-guest@example.com');
