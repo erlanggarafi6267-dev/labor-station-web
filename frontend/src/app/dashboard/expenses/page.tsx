@@ -119,7 +119,7 @@ function createEmptyForm(): ExpenseForm {
     expense_category_id: "",
     description: "",
     amount: "",
-    expense_date: todayDate(),
+    expense_date: "",
     notes: "",
   };
 }
@@ -375,6 +375,7 @@ export default function ExpensesPage() {
     setForm({
       ...createEmptyForm(),
       expense_category_id: categories[0] ? String(categories[0].id) : "",
+      expense_date: todayDate(),
     });
     setError("");
     setSuccess("");
