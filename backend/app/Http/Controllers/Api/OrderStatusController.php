@@ -133,7 +133,7 @@ class OrderStatusController extends Controller
             'data' => $transaction->load([
                 'items',
                 'payment',
-                'user',
+                'user:id,name',
             ]),
         ]);
     }
