@@ -70,6 +70,22 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
+            // A PAID flag alone is not an accounting proof. Require the
+            // recorded platform payment and exact transaction amount.
+            $payment = $transaction->payment()->first();
+
+            if (
+                !$payment ||
+                $payment->method !== 'GRAB_PLATFORM' ||
+                (int) $payment->amount !== (int) $transaction->total
+            ) {
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'Catatan pembayaran GrabFood tidak cocok dengan total transaksi.',
+                    ],
+                ]);
+            }
+
             if ($transaction->payout_status !== 'PENDING') {
                 throw ValidationException::withMessages([
                     'payout' => [
