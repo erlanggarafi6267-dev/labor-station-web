@@ -7,6 +7,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Payment extends Model
 {
+    /**
+     * Cash tender and internal verifier identifiers are private by default.
+     * Owner-facing transaction responses explicitly reveal these attributes.
+     */
+    protected $hidden = [
+        'cash_received',
+        'change_amount',
+        'verified_by',
+    ];
+
     protected $fillable = [
         'transaction_id',
         'verified_by',
