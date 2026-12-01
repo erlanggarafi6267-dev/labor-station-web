@@ -13,9 +13,9 @@ Dokumentasi teknis LABOR_STATION.
 | 5 | [Transaction Flow](TRANSACTION_FLOW.md) | Alur transaksi POS |
 | 6 | [Security Deployment Checklist](SECURITY_DEPLOYMENT_CHECKLIST.md) | Checklist keamanan dan release gate production |
 | 7 | [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md) | Desain snapshot pemakaian bahan baku dan restore refund; status implementasi dan release blocker |
-| 8 | [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) | Skenario penerimaan end-to-end POS, concurrency staging, bukti, dan sign-off release |
+| 8 | [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) | Skenario penerimaan end-to-end POS, penerimaan stok, concurrency staging, bukti, dan sign-off release |
 
-## Project Components
+| 9 | [Inventory Receipt API](API_DOCUMENTATION.md) | Endpoint penerimaan stok, idempotensi faktur, snapshot biaya, dan audit |\n\n## Project Components
 
 - `../frontend/` — Next.js frontend.
 - `../backend/` — Laravel REST API.
