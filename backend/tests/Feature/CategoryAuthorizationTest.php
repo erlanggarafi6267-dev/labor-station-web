@@ -121,4 +121,27 @@ class CategoryAuthorizationTest extends TestCase
             'entity_type' => 'CATEGORY',
         ]);
     }
+
+    public function test_category_description_is_bounded(): void
+    {
+        $staff = $this->createUser(
+            'category-long-description@example.com',
+            ['category.manage']
+        );
+
+        $response = $this->actingAs($staff, 'sanctum')
+            ->postJson('/api/owner/categories', [
+                'name' => 'Kategori Dengan Deskripsi Panjang',
+                'description' => str_repeat('A', 5001),
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['description']);
+
+        $this->assertDatabaseMissing('categories', [
+            'name' => 'Kategori Dengan Deskripsi Panjang',
+        ]);
+    }
+
+
 }
