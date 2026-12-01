@@ -5,6 +5,39 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 use Laravel\Sanctum\Sanctum;
 
+$statefulDomains = array_values(array_filter(array_map(
+    'trim',
+    explode(',', (string) env('SANCTUM_STATEFUL_DOMAINS', sprintf(
+        '%s%s',
+        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
+        Sanctum::currentApplicationUrlWithPort(),
+        // Sanctum::currentRequestHost(),
+    )))
+)));
+
+if (env('APP_ENV', 'production') === 'production') {
+    $configuredStatefulDomains = env('SANCTUM_STATEFUL_DOMAINS');
+
+    if (!is_string($configuredStatefulDomains) || trim($configuredStatefulDomains) === '') {
+        throw new \RuntimeException(
+            'SANCTUM_STATEFUL_DOMAINS wajib diatur eksplisit pada production.'
+        );
+    }
+
+    foreach ($statefulDomains as $domain) {
+        if (
+            str_contains($domain, '://')
+            || str_contains($domain, '/')
+            || str_contains($domain, '*')
+            || preg_match('/^(localhost|127(?:\.\d{1,3}){3}|::1|\[::1\])(?::\d+)?$/i', $domain)
+        ) {
+            throw new \RuntimeException(
+                'SANCTUM_STATEFUL_DOMAINS production hanya boleh berisi hostname frontend production tanpa skema, path, wildcard, atau loopback.'
+            );
+        }
+    }
+}
+
 return [
 
     /*
@@ -18,12 +51,7 @@ return [
     |
     */
 
-    'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
-        '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
-        Sanctum::currentApplicationUrlWithPort(),
-        // Sanctum::currentRequestHost(),
-    ))),
+    'stateful' => $statefulDomains,
 
     /*
     |--------------------------------------------------------------------------
