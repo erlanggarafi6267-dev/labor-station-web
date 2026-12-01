@@ -4,17 +4,37 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 
 
 class AuditLogController extends Controller
 {
     /**
+     * Recheck owner role from the current database state.
+     */
+    private function authorizeCurrentOwner(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat mengakses audit log.'
+            );
+        }
+    }
+
+    /**
      * Menampilkan riwayat aktivitas.
      * Hanya dapat diakses oleh Owner melalui middleware.
      */
     public function index(Request $request)
     {
+        $this->authorizeCurrentOwner($request);
+
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
@@ -108,8 +128,10 @@ class AuditLogController extends Controller
     /**
      * Menampilkan detail satu aktivitas.
      */
-    public function show(int $id)
+    public function show(Request $request, int $id)
     {
+        $this->authorizeCurrentOwner($request);
+
         $log = AuditLog::with([
             'user:id,name,email,role_id',
             'user.role:id,name,slug',
