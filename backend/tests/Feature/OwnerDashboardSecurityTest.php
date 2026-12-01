@@ -188,4 +188,52 @@ class OwnerDashboardSecurityTest extends TestCase
 
         $response->assertForbidden();
     }
+
+    public function test_grabfood_payout_report_uses_payout_date_and_excludes_pending_payouts(): void
+    {
+        $owner = $this->createOwner();
+
+        Transaction::create([
+            'invoice_number' => 'LS-PAYOUT-SETTLED-BY-DATE',
+            'user_id' => $owner->id,
+            'customer_name' => 'Pelanggan GrabFood',
+            'sales_channel' => 'GRABFOOD',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 40000,
+            'discount' => 0,
+            'total' => 40000,
+            'platform_deduction' => 5000,
+            'net_payout' => 35000,
+            'payout_status' => 'PAID_OUT',
+            'payout_date' => now(),
+            'created_at' => now()->subDay(),
+            'updated_at' => now()->subDay(),
+        ]);
+
+        Transaction::create([
+            'invoice_number' => 'LS-PAYOUT-STILL-PENDING',
+            'user_id' => $owner->id,
+            'customer_name' => 'Pelanggan GrabFood',
+            'sales_channel' => 'GRABFOOD',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 30000,
+            'discount' => 0,
+            'total' => 30000,
+            'platform_deduction' => null,
+            'net_payout' => null,
+            'payout_status' => 'PENDING',
+            'payout_date' => now(),
+        ]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today');
+
+        $response->assertOk()
+            ->assertJsonPath('grabfood_payout.total_transactions', 1)
+            ->assertJsonPath('grabfood_payout.platform_deduction', 5000)
+            ->assertJsonPath('grabfood_payout.net_payout_received', 35000);
+    }
+
 }
