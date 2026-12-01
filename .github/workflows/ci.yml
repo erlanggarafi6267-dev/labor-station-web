@@ -135,6 +135,20 @@ jobs:
 
           grep -q "Audit logs are immutable" /tmp/audit-delete-check.log
 
+      - name: Verify PostgreSQL financial and stock check constraints
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at) VALUES ('CI_NEGATIVE_STOCK_VERIFY', 'unit', -1, 0, true, NOW(), NOW());" > /tmp/stock-check.log 2>&1; then
+            echo "Negative ingredient stock unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "ingredients_stock_non_negative_check" /tmp/stock-check.log
+
   frontend:
     name: Frontend lint, typecheck and build
     runs-on: ubuntu-latest
