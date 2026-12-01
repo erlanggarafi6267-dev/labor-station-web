@@ -371,6 +371,64 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
+    public function test_revoked_status_permission_blocks_subsequent_order_update(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Test Owner',
+            'email' => 'status-revoke-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $staff = $this->createCashier('status-revoked-staff@example.com');
+        $transaction = $this->createTransaction($staff);
+
+        $permission = Permission::firstOrCreate(
+            ['slug' => 'transaction.status.update'],
+            ['name' => 'Transaction Status Update']
+        );
+
+        $this->assertDatabaseHas('user_permissions', [
+            'user_id' => $staff->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/owner/users/{$staff->id}/permissions", [
+                'permissions' => [],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $staff->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $response = $this->actingAs($staff, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+        ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'REVOKE_USER_PERMISSIONS',
+            'entity_type' => 'USER',
+            'entity_id' => $staff->id,
+        ]);
+    }
+
     public function test_guest_cannot_update_order_status(): void
     {
         $user = $this->createCashier('status-guest@example.com');
