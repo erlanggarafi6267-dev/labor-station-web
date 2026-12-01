@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -179,6 +180,8 @@ class ProductManagementController extends Controller
             $validated,
             $request
         ) {
+            $this->lockAuthorizedActor($request, ['product.create']);
+
             $category = Category::query()
                 ->lockForUpdate()
                 ->findOrFail($validated['category_id']);
@@ -429,8 +432,11 @@ class ProductManagementController extends Controller
         $result = DB::transaction(function () use (
             $id,
             $validated,
-            $request
+            $request,
+            $permissionChecks
         ) {
+            $this->lockAuthorizedActor($request, $permissionChecks);
+
             $product = Product::withTrashed()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -596,6 +602,8 @@ class ProductManagementController extends Controller
     public function destroy(Request $request, int $id): JsonResponse
     {
         DB::transaction(function () use ($id, $request) {
+            $this->lockAuthorizedActor($request, ['product.delete']);
+
             $product = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -631,6 +639,30 @@ class ProductManagementController extends Controller
         return response()->json([
             'message' => 'Produk berhasil diarsipkan.',
         ]);
+    }
+
+    /**
+     * Lock actor and re-check permissions inside the same transaction as
+     * the product mutation. This serializes writes against permission revocation.
+     *
+     * @param array<int, string> $permissions
+     */
+    private function lockAuthorizedActor(
+        Request $request,
+        array $permissions
+    ): User {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        foreach (array_unique($permissions) as $permission) {
+            if (!$actor->hasPermission($permission)) {
+                abort(403, 'Kamu tidak memiliki izin untuk melakukan perubahan ini.');
+            }
+        }
+
+        return $actor;
     }
 
     /**
