@@ -134,6 +134,21 @@ Expected:
 - Failed operations do not change stock, create snapshots, or complete the order.
 - Repeated completion is rejected and cannot deduct stock twice.
 
+### UAT-STOCK-03 — Supplier stock receipt and purchase cost
+1. Sign in as a user with `inventory.view` and `inventory.stock.manage`.
+2. Record a receiving document with a supplier name, supplier invoice number, received timestamp, and at least two distinct ingredients.
+3. Verify the unit cost, line total, document total, ingredient stock balances, stock movement IN references, and audit event.
+4. Submit the same supplier invoice again with different letter casing in the supplier name.
+5. Repeat with an inactive ingredient, duplicate ingredient line, quantity precision above 3 decimals, and a receipt that would exceed the DECIMAL(14,3) stock capacity.
+
+Expected:
+- The server derives the actor from the authenticated session and rechecks `inventory.stock.manage` under a user row lock.
+- The backend recalculates monetary totals using integer minor units; browser-supplied totals or stock-before/after values are never trusted.
+- Supplier invoice duplicates are rejected even when supplier-name casing differs.
+- Receipt header, item snapshots, stock IN movements, ingredient balances, and audit log commit atomically.
+- Invalid or over-capacity receipts leave no receipt, item, movement, audit, or partial stock write.
+- Receipt details expose only allowlisted fields and preserve the name/unit/price snapshot at the time of purchase.
+
 ## 6. Refund and restoration
 
 ### UAT-REFUND-01 — Valid OFFLINE full refund
@@ -233,6 +248,7 @@ Run only on an isolated PostgreSQL staging database with synthetic records. Use 
 | Offline POS and payment | Not run | |
 | Kitchen order lifecycle | Not run | |
 | Owner inventory completion | Not run | |
+| Supplier stock receipt and cost snapshots | Not run | |
 | Refund and stock restoration | Not run | |
 | GrabFood payout | Not run | |
 | Expenses and reports | Not run | |
