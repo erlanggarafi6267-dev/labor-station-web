@@ -77,6 +77,13 @@ class OrderStatusSecurityTest extends TestCase
             'id' => $transaction->id,
             'order_status' => 'PREPARING',
         ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'UPDATE_TRANSACTION_STATUS',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+        ]);
     }
 
     public function test_preparing_order_can_move_to_ready(): void
