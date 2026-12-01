@@ -162,7 +162,11 @@ class AuthController extends Controller
      */
     public function me(Request $request)
     {
-        $user = $request->user()->load('role');
+        // Re-read persisted identity and role so the SPA never receives
+        // stale authorization metadata from a previously loaded model.
+        $user = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->getAuthIdentifier());
 
         return response()->json([
             'user' => [
