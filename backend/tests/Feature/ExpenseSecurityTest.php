@@ -476,6 +476,33 @@ class ExpenseSecurityTest extends TestCase
             ->assertJsonCount(1, 'data.data');
     }
 
+    public function test_expense_search_is_case_insensitive_and_sqlite_compatible(): void
+    {
+        $owner = $this->createUser(
+            'expense-search@example.com'
+        );
+
+        $category = $this->createCategory();
+
+        $matchingExpense = $this->createExpense($owner, $category);
+        $matchingExpense->update([
+            'description' => 'Pembelian Susu Oat',
+            'notes' => 'Stok untuk menu kopi.',
+        ]);
+
+        $this->createExpense($owner, $category);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?search=SUSU');
+
+        $response->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath(
+                'data.data.0.description',
+                'Pembelian Susu Oat'
+            );
+    }
+
     public function test_guest_cannot_access_expenses(): void
     {
         $response = $this->getJson('/api/expenses');
