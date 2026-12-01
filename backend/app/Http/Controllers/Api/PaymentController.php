@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -145,7 +146,7 @@ class PaymentController extends Controller
                 $changeAmount = $cashReceived - $total;
             }
 
-            $transaction->payment()->create([
+            $payment = $transaction->payment()->create([
                 'verified_by' => $actor->id,
                 'method' => $validated['method'],
                 'amount' => $total,
@@ -157,6 +158,22 @@ class PaymentController extends Controller
 
             $transaction->update([
                 'payment_status' => 'PAID',
+            ]);
+
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'TRANSACTION_PAYMENT_RECORDED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'payment_id' => $payment->id,
+                    'method' => $payment->method,
+                    'amount' => $payment->amount,
+                    'cash_received' => $payment->cash_received,
+                    'change_amount' => $payment->change_amount,
+                ],
+                'created_at' => now(),
             ]);
 
             return $transaction;
