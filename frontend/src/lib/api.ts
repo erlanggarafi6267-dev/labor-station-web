@@ -1,7 +1,27 @@
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+const isProduction = process.env.NODE_ENV === "production";
+
+if (isProduction && !configuredApiUrl) {
+  throw new Error("NEXT_PUBLIC_API_URL must be configured for production builds.");
+}
+
 const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:8000/api"
+  configuredApiUrl || "http://localhost:8000/api"
 ).replace(/\/$/, "");
+
+if (isProduction) {
+  let parsedApiUrl: URL;
+
+  try {
+    parsedApiUrl = new URL(API_URL);
+  } catch {
+    throw new Error("NEXT_PUBLIC_API_URL must be a valid absolute URL.");
+  }
+
+  if (parsedApiUrl.protocol !== "https:") {
+    throw new Error("NEXT_PUBLIC_API_URL must use HTTPS in production.");
+  }
+}
 
 function getCookie(name: string): string | null {
   if (typeof document === "undefined") {
