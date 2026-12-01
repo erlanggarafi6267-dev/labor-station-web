@@ -40,4 +40,14 @@ class ApiSecurityHeadersTest extends TestCase
                 'max-age=31536000'
             );
     }
+
+    public function test_cors_configuration_uses_explicit_origins_with_credentials(): void
+    {
+        $this->assertTrue(config('cors.supports_credentials'));
+        $this->assertNotEmpty(config('cors.allowed_origins'));
+        $this->assertNotContains('*', config('cors.allowed_origins'));
+        $this->assertSame([], config('cors.allowed_origins_patterns'));
+    }
+
+
 }
