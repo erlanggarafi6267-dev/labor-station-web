@@ -69,6 +69,7 @@ Release is blocked until all applicable items are evidenced:
 - [ ] Database migrations have been rehearsed against a production-equivalent PostgreSQL version and a recent sanitized backup.
 - [ ] Backup completion and a successful restore drill are evidenced.
 - [ ] Owner/cashier authorization, object-level access, payment, refund, payout, and stock ledger regression tests pass.
+- [ ] PostgreSQL audit-log append-only trigger migration is applied and verified with a controlled UPDATE/DELETE rejection test using the production application database role.
 - [ ] HTTPS, trusted proxy behavior, CORS, CSRF, secure cookies, HSTS, and database network restrictions are verified in the target environment.
 - [ ] Centralized logs, alert routing, retention, access control, and incident ownership are configured.
 - [ ] Rollback procedure and responsible operator are identified.
