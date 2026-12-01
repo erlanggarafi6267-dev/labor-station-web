@@ -92,7 +92,7 @@ class OwnerDashboardSecurityTest extends TestCase
     {
         $owner = $this->createOwner();
 
-        $this->createTransaction($owner, 'NEW', 15000);
+        $this->createTransaction($owner, 'NEW', 15000, 'PAID');
         $this->createTransaction($owner, 'CANCELLED', 10000);
 
         $response = $this->actingAs($owner, 'sanctum')
