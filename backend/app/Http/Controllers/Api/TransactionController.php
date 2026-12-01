@@ -108,7 +108,7 @@ class TransactionController extends Controller
             'items.product',
             'payment',
             'refund.processor:id,name',
-            'user',
+            'user:id,name',
         ];
 
         // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
