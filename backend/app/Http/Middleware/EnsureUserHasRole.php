@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -13,17 +14,21 @@ class EnsureUserHasRole
         Closure $next,
         string ...$roles
     ): Response {
-        $user = $request->user();
+        $authenticatedUser = $request->user();
 
-        if (!$user) {
+        if (!$authenticatedUser) {
             return response()->json([
                 'message' => 'Akses ditolak.',
             ], 403);
         }
 
-        // Resolve the role from the database for every authorization decision.
-        // Do not trust an eager-loaded role relation that may have gone stale.
-        $roleSlug = $user->role()->value('slug');
+        // Reload both the user row and role from persistent storage. A loaded
+        // session/token model can otherwise retain a stale role_id or relation.
+        $actor = User::query()
+            ->with('role')
+            ->find($authenticatedUser->getAuthIdentifier());
+
+        $roleSlug = $actor?->role?->slug;
 
         if (!$roleSlug || !in_array($roleSlug, $roles, true)) {
             return response()->json([
