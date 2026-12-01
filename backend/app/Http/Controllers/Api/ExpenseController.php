@@ -78,18 +78,12 @@ class ExpenseController extends Controller
                 function ($query) use ($validated) {
                     $search = $validated['search'];
 
-                    $query->where(function ($subQuery) use ($search) {
+                    $pattern = '%' . mb_strtolower($search) . '%';
+
+                    $query->where(function ($subQuery) use ($pattern) {
                         $subQuery
-                            ->where(
-                                'description',
-                                'ILIKE',
-                                "%{$search}%"
-                            )
-                            ->orWhere(
-                                'notes',
-                                'ILIKE',
-                                "%{$search}%"
-                            );
+                            ->whereRaw('LOWER(description) LIKE ?', [$pattern])
+                            ->orWhereRaw('LOWER(notes) LIKE ?', [$pattern]);
                     });
                 }
             )
