@@ -243,7 +243,9 @@ class OrderStatusSecurityTest extends TestCase
             ->assertJsonMissingPath('data.net_payout')
             ->assertJsonMissingPath('data.payout_status')
             ->assertJsonMissingPath('data.payout_date')
-            ->assertJsonMissingPath('data.payment.verified_by'); 
+            ->assertJsonMissingPath('data.payment.cash_received')
+            ->assertJsonMissingPath('data.payment.change_amount')
+            ->assertJsonMissingPath('data.payment.verified_by');
     }
 
     public function test_new_order_can_be_cancelled(): void
