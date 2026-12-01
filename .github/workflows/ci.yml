@@ -205,6 +205,13 @@ jobs:
 
           grep -q "transactions_order_status_check" /tmp/order-status-check.log
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET sales_channel = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/sales-channel-check.log 2>&1; then
+            echo "Invalid sales channel unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_sales_channel_check" /tmp/sales-channel-check.log
+
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET payment_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/payment-status-check.log 2>&1; then
             echo "Invalid payment status unexpectedly persisted."
             exit 1
@@ -229,6 +236,13 @@ jobs:
           fi
 
           grep -q "products_offline_status_check" /tmp/product-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE products SET grabfood_status = 'INVALID' WHERE id = ${PRODUCT_ID};" > /tmp/product-grabfood-status-check.log 2>&1; then
+            echo "Invalid GrabFood product availability unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "products_grabfood_status_check" /tmp/product-grabfood-status-check.log
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO product_prices (product_id, sales_channel, price, is_active, created_at, updated_at) VALUES (${PRODUCT_ID}, 'INVALID', 1000, true, NOW(), NOW());" > /tmp/product-price-channel-check.log 2>&1; then
             echo "Invalid product price channel unexpectedly persisted."
