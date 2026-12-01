@@ -168,6 +168,22 @@ jobs:
 
           grep -q "transactions_payout_amounts_consistent_check" /tmp/payout-check.log
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (\${TRANSACTION_ID}, 'CASH', 50000, NULL, NULL, NOW(), NOW(), NOW());" > /tmp/cash-missing-check.log 2>&1; then
+            echo "CASH payment without received/change amounts unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "payments_amount_and_cash_consistent_check" /tmp/cash-missing-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (\${TRANSACTION_ID}, 'CASH', 50000, 60000, 999, NOW(), NOW(), NOW());" > /tmp/cash-change-check.log 2>&1; then
+            echo "CASH payment with an inconsistent change amount unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "payments_amount_and_cash_consistent_check" /tmp/cash-change-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (\${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
+
   frontend:
     name: Frontend lint, typecheck and build
     runs-on: ubuntu-latest
