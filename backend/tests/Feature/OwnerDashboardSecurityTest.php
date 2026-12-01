@@ -213,6 +213,40 @@ class OwnerDashboardSecurityTest extends TestCase
     }
 
 
+
+    public function test_sales_reject_payment_methods_that_do_not_match_the_sales_channel(): void
+    {
+        $owner = $this->createOwner();
+
+        $transaction = $this->createTransaction(
+            $owner,
+            'COMPLETED',
+            18000,
+            'PAID'
+        );
+
+        $transaction->items()->create([
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'product_name_snapshot' => 'Metode Pembayaran Salah Kanal',
+            'unit_price' => 18000,
+            'quantity' => 1,
+            'subtotal' => 18000,
+        ]);
+
+        // A GrabFood payment method must never validate an OFFLINE sale.
+        $transaction->payment()->update(['method' => 'GRAB_PLATFORM']);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today');
+
+        $response->assertOk()
+            ->assertJsonPath('sales.offline', 0)
+            ->assertJsonPath('customer_payment_confirmations.offline', 0)
+            ->assertJsonCount(0, 'best_sellers');
+    }
+
+
     public function test_dashboard_controller_rechecks_owner_role_without_role_middleware(): void
     {
         $role = Role::create([
