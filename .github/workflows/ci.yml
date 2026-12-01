@@ -47,11 +47,11 @@ jobs:
 
       - name: Validate production security configuration
         run: |
-          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan config:cache
-          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php -r '
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= DB_SSLMODE=disable SESSION_SECURE_COOKIE=false SESSION_HTTP_ONLY=false SESSION_ENCRYPT=false php artisan config:cache
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= DB_SSLMODE=disable SESSION_SECURE_COOKIE=false SESSION_HTTP_ONLY=false SESSION_ENCRYPT=false php -r '
             require "vendor/autoload.php";
             $app = require "bootstrap/app.php";
-            $app->make("Illuminate\Contracts\Console\Kernel")->bootstrap();
+            $app->make("Illuminate\\Contracts\\Console\\Kernel")->bootstrap();
 
             $checks = [
                 config("session.secure") === true,
@@ -67,6 +67,18 @@ jobs:
                 exit(1);
             }
           '
+          php artisan config:clear
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS='*' SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan config:cache >/dev/null 2>&1; then
+            echo "Production CORS unexpectedly accepted a wildcard origin."
+            exit 1
+          fi
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=localhost DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan config:cache >/dev/null 2>&1; then
+            echo "Production Sanctum unexpectedly accepted a loopback stateful domain."
+            exit 1
+          fi
+
           php artisan config:clear
 
       - name: Prepare empty test environment file
