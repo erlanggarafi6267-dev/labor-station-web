@@ -104,7 +104,47 @@ Refund OFFLINE mengembalikan jumlah dan satuan dari snapshot pemakaian asli. Ref
 
 Item transaksi menyimpan snapshot nama produk, harga, kuantitas, subtotal, serta pilihan temperatur apabila tersedia. Pilihan temperatur seperti Hot atau Iced disimpan pada item transaksi, bukan sebagai produk dan harga yang berbeda.
 
-## 7. Inventory Receipt API
+## 7. Product Recipe API
+
+Resep bersifat opsional dan dikelola Owner. Template menyimpan kuantitas bahan per satu produk, termasuk varian temperatur bila produk menyediakan HOT/ICED. Perubahan resep tidak mengubah saldo stok maupun transaksi historis.
+
+| Method | Endpoint | Middleware / Authorization | Keterangan |
+|---|---|---|---|
+| GET | `/owner/products/{id}/recipe` | `auth:sanctum`, `role:owner` | Mengambil resep aktif produk |
+| PUT | `/owner/products/{id}/recipe` | `auth:sanctum`, `role:owner` | Mengganti seluruh baris resep; array kosong menghapus template |
+
+Contoh payload produk minuman:
+
+```json
+{
+  "recipes": [
+    {
+      "ingredient_id": 8,
+      "temperature_key": "HOT",
+      "quantity_per_unit": "1.250"
+    },
+    {
+      "ingredient_id": 8,
+      "temperature_key": "ICED",
+      "quantity_per_unit": "1.750"
+    }
+  ]
+}
+```
+
+Untuk produk tanpa opsi temperatur, gunakan `temperature_key: "ALL"`. Untuk produk dengan opsi temperatur, tiap baris harus mengikuti salah satu opsi produk. Kombinasi ingredient dan varian temperatur unik. Kuantitas disimpan sebagai DECIMAL(14,3), berupa string dan lebih besar dari nol. Hanya bahan baku aktif yang dapat dipilih.
+
+## 8. Recipe-based Inventory Suggestions
+
+| Method | Endpoint | Middleware / Authorization | Keterangan |
+|---|---|---|---|
+| GET | `/transactions/{id}/inventory-suggestions` | `auth:sanctum`, `role:owner` | Menghitung saran pemakaian per item transaksi dari recipe template |
+
+Endpoint saran hanya tersedia untuk transaksi READY + PAID dengan pembayaran yang cocok dan belum memiliki keputusan pemakaian inventaris. Nilai saran dihitung dari `quantity_per_unit × transaction_item.quantity` menggunakan integer milli-units. Endpoint ini read-only: tidak membuat stock movement, consumption snapshot, audit event, pengurangan stok, atau perubahan status pesanan.
+
+Saran hanya mengisi draft di UI. Owner wajib meninjau, mengubah bila pemakaian aktual berbeda, lalu mengonfirmasi melalui `POST /transactions/{id}/complete`. Endpoint completion tetap memvalidasi setiap item, ingredient, stok tersedia, dan status transaksi; tidak mempercayai payload saran dari browser. Produk tanpa resep tetap dapat dicatat manual atau dikonfirmasi nol pemakaian.
+
+## 9. Inventory Receipt API
 
 Penerimaan stok mencatat pembelian bahan baku dari pemasok. Dokumen penerimaan, detail harga, saldo bahan baku, stock movement IN, dan audit log disimpan atomik.
 
@@ -145,7 +185,7 @@ Aturan integritas:
 - Dokumen penerimaan bersifat immutable melalui API; koreksi dilakukan melalui proses adjustment stok yang tercatat, bukan mengedit histori pembelian.
 - `request_hash` disimpan untuk mengikat idempotency key ke payload bisnis yang sudah dinormalisasi; hash tidak dikirim kembali ke client.
 
-## 8. Expense API
+## 10. Expense API
 
 | Method | Endpoint | Middleware / Authorization | Keterangan |
 |---|---|---|---|
@@ -160,7 +200,7 @@ The category endpoint returns only `id`, `name`, and `slug` for active categorie
 
 The expense list supports optional `category_id`, `date_from`, `date_to`, and `search` query parameters. Search is parameterized and case-insensitive across description and notes. Create and update payloads accept `expense_category_id`, `description`, integer `amount` (Rupiah), `expense_date`, and optional `notes`. The actor's user ID is always taken from the authenticated server-side session, not from the request body.
 
-## 9. Owner API
+## 11. Owner API
 
 Endpoint berikut menggunakan autentikasi dan pembatasan role `owner`.
 
