@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -91,6 +92,8 @@ class GrabFoodPayoutController extends Controller
             $netPayout = $transaction->total
                 - $validated['platform_deduction'];
 
+            $payoutDate = $validated['payout_date'] ?? now();
+
             $transaction->update([
                 'platform_deduction' =>
                     $validated['platform_deduction'],
@@ -99,8 +102,21 @@ class GrabFoodPayoutController extends Controller
 
                 'payout_status' => 'PAID_OUT',
 
-                'payout_date' =>
-                    $validated['payout_date'] ?? now(),
+                'payout_date' => $payoutDate,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'GRABFOOD_PAYOUT_RECORDED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'platform_deduction' => $validated['platform_deduction'],
+                    'net_payout' => $netPayout,
+                    'payout_date' => $payoutDate,
+                ],
+                'created_at' => now(),
             ]);
 
             return $transaction;
