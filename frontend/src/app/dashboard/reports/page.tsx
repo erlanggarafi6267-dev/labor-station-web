@@ -180,11 +180,7 @@ export default function ReportsPage() {
   }, [period]);
 
   useEffect(() => {
-    if (isOwner !== true) {
-      setLoading(false);
-      return;
-    }
-
+    if (isOwner !== true) return;
     void loadReport();
   }, [isOwner, loadReport]);
 
