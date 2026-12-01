@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,10 +29,26 @@ class GrabFoodPayoutController extends Controller
             ],
         ]);
 
+        $actorId = (int) $request->user()->id;
+
         $transaction = DB::transaction(function () use (
             $id,
-            $validated
+            $validated,
+            $actorId
         ) {
+            /*
+             * Recheck role under a user-row lock. The route middleware
+             * remains the first authorization layer, not the only one.
+             */
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                abort(403, 'Hanya Owner yang dapat mencatat pencairan GrabFood.');
+            }
+
             $transaction = Transaction::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
