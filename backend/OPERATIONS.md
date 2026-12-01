@@ -68,6 +68,26 @@ FROM transaction_items
 WHERE item_type NOT IN ('CATALOG', 'MANUAL')
    OR (temperature IS NOT NULL AND temperature NOT IN ('HOT', 'ICED'));
 
+-- Canonical transaction lifecycle states and sales channels.
+SELECT id, invoice_number, sales_channel, order_status, payment_status, payout_status
+FROM transactions
+WHERE sales_channel NOT IN ('OFFLINE', 'GRABFOOD')
+   OR order_status NOT IN ('NEW', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED')
+   OR payment_status NOT IN ('UNPAID', 'PAID', 'REFUNDED')
+   OR (payout_status IS NOT NULL AND payout_status NOT IN ('PENDING', 'PAID_OUT'));
+
+-- Canonical payment methods and product channel configuration.
+SELECT id, transaction_id, method FROM payments
+WHERE method NOT IN ('CASH', 'QRIS', 'TRANSFER', 'GRAB_PLATFORM');
+
+SELECT id, product_id, sales_channel FROM product_prices
+WHERE sales_channel NOT IN ('OFFLINE', 'GRABFOOD');
+
+SELECT id, name, offline_status, grabfood_status
+FROM products
+WHERE offline_status NOT IN ('AVAILABLE', 'UNAVAILABLE')
+   OR grabfood_status NOT IN ('AVAILABLE', 'UNAVAILABLE');
+
 -- Payment amounts must be positive; populated cash details must reconcile.
 -- Legacy cash rows with both cash fields NULL are retained because their
 -- original tender details may predate the cash-detail columns.
