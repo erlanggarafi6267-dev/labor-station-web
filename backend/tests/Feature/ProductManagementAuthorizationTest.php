@@ -669,4 +669,30 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
     }
 
 
+
+    public function test_product_description_is_bounded_on_update(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-long-description@example.com'
+        );
+
+        $this->grantPermission($user, 'product.update');
+        $product = $this->createProduct();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'description' => str_repeat('A', 5001),
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['description']);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'description' => 'Produk untuk pengujian',
+        ]);
+    }
+
+
 }
