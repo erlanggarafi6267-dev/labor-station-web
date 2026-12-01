@@ -27,6 +27,12 @@ if (config('app.env') === 'production') {
         $parts = parse_url('http://'.$domain);
         $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
         $normalizedHost = trim($host, '[]');
+        $isIpAddress = $normalizedHost !== ''
+            && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false;
+        $isDnsHost = (bool) preg_match(
+            '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
+            $normalizedHost
+        );
 
         $isLocalHost = in_array(
             $normalizedHost,
@@ -38,6 +44,7 @@ if (config('app.env') === 'production') {
 
         if (
             !is_array($parts)
+            || (!$isIpAddress && !$isDnsHost)
             || $host === ''
             || preg_match('/[\s\/@?#]/', $domain)
             || str_contains($domain, '://')
