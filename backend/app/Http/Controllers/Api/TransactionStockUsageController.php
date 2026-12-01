@@ -107,7 +107,20 @@ class TransactionStockUsageController extends Controller
 
             $payment = $transaction->payment()->first();
 
-            if (!$payment || (int) $payment->amount !== (int) $transaction->total) {
+            $expectedMethod = $transaction->sales_channel === 'GRABFOOD'
+                ? 'GRAB_PLATFORM'
+                : null;
+
+            if (
+                !$payment ||
+                (int) $payment->amount !== (int) $transaction->total ||
+                ($expectedMethod !== null && $payment->method !== $expectedMethod) ||
+                ($expectedMethod === null && !in_array(
+                    $payment->method,
+                    ['CASH', 'QRIS', 'TRANSFER'],
+                    true
+                ))
+            ) {
                 throw ValidationException::withMessages([
                     'payment' => [
                         'Catatan pembayaran yang valid tidak ditemukan.',
