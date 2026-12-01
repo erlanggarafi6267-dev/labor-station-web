@@ -184,6 +184,20 @@ jobs:
 
           psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, NULL, 'INVALID', NULL, 'CI invalid item type', 1000, 1, 1000, NOW(), NOW());" > /tmp/item-type-check.log 2>&1; then
+            echo "Invalid transaction item type unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transaction_items_item_type_check" /tmp/item-type-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, NULL, 'MANUAL', 'WARM', 'CI invalid item temperature', 1000, 1, 1000, NOW(), NOW());" > /tmp/item-temperature-check.log 2>&1; then
+            echo "Invalid transaction item temperature unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transaction_items_temperature_check" /tmp/item-temperature-check.log
+
   frontend:
     name: Frontend lint, typecheck and build
     runs-on: ubuntu-latest
