@@ -2,42 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-
-const API_URL = (
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8000/api"
-).replace(/\/$/, "");
-
-function getCookie(name: string): string | null {
-    const cookie = document.cookie
-        .split("; ")
-        .find((item) => item.startsWith(`${name}=`));
-
-    return cookie
-        ? decodeURIComponent(cookie.substring(name.length + 1))
-        : null;
-    }
-
-    async function getCsrfToken(): Promise<string> {
-    let token = getCookie("XSRF-TOKEN");
-
-    if (!token) {
-        const csrfUrl = API_URL.replace(/\/api$/, "");
-
-        const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
-        method: "GET",
-        credentials: "include",
-        headers: {
-            Accept: "application/json",
-        },
-        });
-
-        if (!response.ok) {
-        throw new Error("Gagal mengambil CSRF token.");
-        }
-
-        token = getCookie("XSRF-TOKEN");
-    }
+import { apiRequest } from "@/lib/api";
 
     if (!token) {
         throw new Error("CSRF token tidak ditemukan.");
@@ -255,13 +220,6 @@ export default function TransactionHistoryPage() {
     ]);
     const [existingStockUsage, setExistingStockUsage] = useState<StockUsage | null>(null);
 
-    const getHeaders = useCallback(() => {
-    return {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-    };
-    }, []);
-
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -283,14 +241,8 @@ export default function TransactionHistoryPage() {
         params.set("sales_channel", channelFilter);
       }
 
-      const response = await fetch(
-        `${API_URL}/transactions?${params.toString()}`,
-        {
-          method: "GET",
-          credentials: "include",
-          headers: getHeaders(),
-          cache: "no-store",
-        }
+      const response = await apiRequest(
+        `/transactions?${params.toString()}`
       );
 
       const result = await readResponse(response);
@@ -319,7 +271,6 @@ export default function TransactionHistoryPage() {
   }, [
     channelFilter,
     currentPage,
-    getHeaders,
     paymentFilter,
     search,
   ]);
@@ -333,7 +284,7 @@ export default function TransactionHistoryPage() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_URL}/me`, { credentials: "include", headers: { Accept: "application/json" }, cache: "no-store" })
+    apiRequest("/me")
       .then((response) => response.ok ? response.json() : null)
       .then((result) => {
         if (!active || !result?.user) return;
@@ -376,14 +327,8 @@ export default function TransactionHistoryPage() {
     setDetailLoading(true);
 
     try {
-      const response = await fetch(
-        `${API_URL}/transactions/${transaction.id}`,
-        {
-          method: "GET",
-          headers: getHeaders(),
-          credentials: "include",
-          cache: "no-store",
-        }
+      const response = await apiRequest(
+        `/transactions/${transaction.id}`
       );
 
       const result = await readResponse(response);
@@ -424,17 +369,10 @@ async function submitPayment() {
 
     try {
         // Ambil CSRF token sebelum mengirim request POST.
-        const csrfToken = await getCsrfToken();
-
-        const response = await fetch(
-            `${API_URL}/transactions/${selectedTransaction.id}/payment`,
+        const response = await apiRequest(
+            `/transactions/${selectedTransaction.id}/payment`,
             {
                 method: "POST",
-                credentials: "include",
-                headers: {
-                    ...getHeaders(),
-                    "X-XSRF-TOKEN": csrfToken,
-                },
                 body: JSON.stringify({
                     method:
                         selectedTransaction.sales_channel === "GRABFOOD"
@@ -457,14 +395,8 @@ async function submitPayment() {
         await fetchTransactions();
 
         // Ambil detail transaksi terbaru.
-        const detailResponse = await fetch(
-            `${API_URL}/transactions/${selectedTransaction.id}`,
-            {
-                method: "GET",
-                credentials: "include",
-                headers: getHeaders(),
-                cache: "no-store",
-            }
+        const detailResponse = await apiRequest(
+            `/transactions/${selectedTransaction.id}`
         );
 
         const detailResult = await readResponse(detailResponse);
@@ -492,16 +424,8 @@ async function openStockUsage() {
 
     try {
       const [ingredientResponse, usageResponse] = await Promise.all([
-        fetch(`${API_URL}/inventory?status=active&per_page=100`, {
-          credentials: "include",
-          headers: getHeaders(),
-          cache: "no-store",
-        }),
-        fetch(`${API_URL}/transactions/${selectedTransaction.id}/stock-usage`, {
-          credentials: "include",
-          headers: getHeaders(),
-          cache: "no-store",
-        }),
+        apiRequest("/inventory?status=active&per_page=100"),
+        apiRequest(`/transactions/${selectedTransaction.id}/stock-usage`),
       ]);
 
       const [ingredientResult, usageResult] = await Promise.all([
@@ -558,13 +482,10 @@ async function openStockUsage() {
     setStockUsageError("");
 
     try {
-      const csrfToken = await getCsrfToken();
-      const response = await fetch(
-        `${API_URL}/transactions/${selectedTransaction.id}/stock-usage`,
+      const response = await apiRequest(
+        `/transactions/${selectedTransaction.id}/stock-usage`,
         {
           method: "POST",
-          credentials: "include",
-          headers: { ...getHeaders(), "X-XSRF-TOKEN": csrfToken },
           body: JSON.stringify({ items }),
         }
       );
@@ -572,9 +493,8 @@ async function openStockUsage() {
       setExistingStockUsage(result.data);
       setActionMessage(result.message || "Pemakaian bahan berhasil dicatat.");
 
-      const detailResponse = await fetch(
-        `${API_URL}/transactions/${selectedTransaction.id}`,
-        { credentials: "include", headers: getHeaders(), cache: "no-store" }
+      const detailResponse = await apiRequest(
+        `/transactions/${selectedTransaction.id}`
       );
       const detailResult = await readResponse(detailResponse);
       setSelectedTransaction(detailResult.data);
@@ -601,13 +521,10 @@ async function submitRefund() {
     setActionMessage("");
 
     try {
-      const csrfToken = await getCsrfToken();
-      const response = await fetch(
-        API_URL + "/transactions/" + selectedTransaction.id + "/refund",
+      const response = await apiRequest(
+        `/transactions/${selectedTransaction.id}/refund`,
         {
           method: "POST",
-          credentials: "include",
-          headers: { ...getHeaders(), "X-XSRF-TOKEN": csrfToken },
           body: JSON.stringify({ reason }),
         }
       );
@@ -617,9 +534,8 @@ async function submitRefund() {
       setActionMessage(result.message || "Refund tunai berhasil dicatat.");
       await fetchTransactions();
 
-      const detailResponse = await fetch(
-        API_URL + "/transactions/" + selectedTransaction.id,
-        { credentials: "include", headers: getHeaders(), cache: "no-store" }
+      const detailResponse = await apiRequest(
+        `/transactions/${selectedTransaction.id}`
       );
       const detailResult = await readResponse(detailResponse);
       setSelectedTransaction(detailResult.data);
@@ -658,17 +574,10 @@ async function updateOrderStatus(
 
     try {
         // Ambil CSRF token sebelum mengirim request PATCH.
-        const csrfToken = await getCsrfToken();
-
-        const response = await fetch(
-            `${API_URL}/transactions/${selectedTransaction.id}/status`,
+        const response = await apiRequest(
+            `/transactions/${selectedTransaction.id}/status`,
             {
                 method: "PATCH",
-                credentials: "include",
-                headers: {
-                    ...getHeaders(),
-                    "X-XSRF-TOKEN": csrfToken,
-                },
                 body: JSON.stringify({
                     order_status: newStatus,
                 }),
@@ -684,14 +593,8 @@ async function updateOrderStatus(
         await fetchTransactions();
 
         // Ambil detail transaksi terbaru.
-        const detailResponse = await fetch(
-            `${API_URL}/transactions/${selectedTransaction.id}`,
-            {
-                method: "GET",
-                credentials: "include",
-                headers: getHeaders(),
-                cache: "no-store",
-            }
+        const detailResponse = await apiRequest(
+            `/transactions/${selectedTransaction.id}`
         );
 
         const detailResult = await readResponse(detailResponse);
