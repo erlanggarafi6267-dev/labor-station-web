@@ -302,4 +302,25 @@ class PaymentSecurityTest extends TestCase
     }
 
 
+
+    public function test_cash_payment_requires_cash_received_amount(): void
+    {
+        $user = $this->createCashier('cash-missing-received@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'CASH',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_received');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
+
 }
