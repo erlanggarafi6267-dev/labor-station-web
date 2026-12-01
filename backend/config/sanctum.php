@@ -5,6 +5,57 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 use Laravel\Sanctum\Sanctum;
 
+$defaultStatefulDomains = sprintf(
+    '%s%s',
+    'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
+    Sanctum::currentApplicationUrlWithPort(),
+);
+
+$statefulDomains = array_values(array_filter(array_map(
+    'trim',
+    explode(',', (string) env('SANCTUM_STATEFUL_DOMAINS', $defaultStatefulDomains))
+)));
+
+if (config('app.env') === 'production') {
+    if (trim((string) env('SANCTUM_STATEFUL_DOMAINS', '')) === '' || $statefulDomains === []) {
+        throw new \RuntimeException(
+            'SANCTUM_STATEFUL_DOMAINS must explicitly list trusted SPA hosts in production.'
+        );
+    }
+
+    foreach ($statefulDomains as $domain) {
+        $parts = parse_url('http://'.$domain);
+        $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+        $normalizedHost = trim($host, '[]');
+
+        $isLocalHost = in_array(
+            $normalizedHost,
+            ['localhost', '127.0.0.1', '::1'],
+            true
+        ) || str_ends_with($normalizedHost, '.localhost')
+            || str_ends_with($normalizedHost, '.local')
+            || str_ends_with($normalizedHost, '.test');
+
+        if (
+            !is_array($parts)
+            || $host === ''
+            || preg_match('/[\s\/@?#]/', $domain)
+            || str_contains($domain, '://')
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || ($parts['path'] ?? '') !== ''
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+            || (isset($parts['port']) && ($parts['port'] < 1 || $parts['port'] > 65535))
+            || $isLocalHost
+        ) {
+            throw new \RuntimeException(
+                'Production SANCTUM_STATEFUL_DOMAINS must contain exact host[:port] entries and no local development hosts.'
+            );
+        }
+    }
+}
+
 return [
 
     /*
@@ -18,12 +69,7 @@ return [
     |
     */
 
-    'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
-        '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
-        Sanctum::currentApplicationUrlWithPort(),
-        // Sanctum::currentRequestHost(),
-    ))),
+    'stateful' => $statefulDomains,
 
     /*
     |--------------------------------------------------------------------------
