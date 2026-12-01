@@ -160,13 +160,29 @@ class OrderStatusController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items',
+            'payment',
+            'user:id,name',
+        ]);
+
+        $isOwner = User::query()
+            ->whereKey($actorId)
+            ->whereHas('role', fn ($query) => $query->where('slug', 'owner'))
+            ->exists();
+
+        if (!$isOwner) {
+            $transaction->makeHidden([
+                'platform_deduction',
+                'net_payout',
+                'payout_status',
+                'payout_date',
+            ]);
+        }
+
         return response()->json([
             'message' => 'Status pesanan berhasil diperbarui.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user:id,name',
-            ]),
+            'data' => $transaction,
         ]);
     }
 }
