@@ -210,26 +210,6 @@ export default function ExpensesPage() {
     };
   }, []);
 
-  const loadCategories = useCallback(async () => {
-    try {
-      const response = await apiRequest("/expense-categories");
-      const result = await readResponse(response);
-      setCategories(
-        Array.isArray(result.data)
-          ? (result.data as ExpenseCategory[])
-          : []
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal mengambil kategori pengeluaran."
-      );
-    } finally {
-      setCategoriesLoading(false);
-    }
-  }, []);
-
   const loadExpenses = useCallback(async () => {
     setLoading(true);
     setError("");
