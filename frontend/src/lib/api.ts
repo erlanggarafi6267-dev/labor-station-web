@@ -21,6 +21,18 @@ if (isProduction) {
   if (parsedApiUrl.protocol !== "https:") {
     throw new Error("NEXT_PUBLIC_API_URL must use HTTPS in production.");
   }
+
+  if (
+    parsedApiUrl.username ||
+    parsedApiUrl.password ||
+    parsedApiUrl.search ||
+    parsedApiUrl.hash ||
+    !parsedApiUrl.pathname.replace(/\/$/, "").endsWith("/api")
+  ) {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL must be an HTTPS API base URL ending in /api without credentials, query, or fragment."
+    );
+  }
 }
 
 function getCookie(name: string): string | null {
