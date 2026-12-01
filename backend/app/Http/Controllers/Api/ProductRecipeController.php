@@ -59,6 +59,9 @@ class ProductRecipeController extends Controller
 
     public function update(Request $request, int $productId): JsonResponse
     {
+        // Reject non-Owners before validation can reveal ingredient existence.
+        $this->authorizeOwnerRequest($request);
+
         $validated = $request->validate([
             'recipes' => ['present', 'array', 'max:200'],
             'recipes.*.ingredient_id' => [
@@ -270,6 +273,15 @@ class ProductRecipeController extends Controller
             'message' => 'Resep produk berhasil disimpan. Stok bahan baku tidak berubah.',
             'data' => $result,
         ]);
+    }
+
+    private function authorizeOwnerRequest(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        $this->assertOwner($actor);
     }
 
     private function assertOwner(User $actor): void
