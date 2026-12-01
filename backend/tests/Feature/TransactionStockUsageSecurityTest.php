@@ -105,6 +105,37 @@ class TransactionStockUsageSecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_stock_usage_rejects_payment_method_incompatible_with_offline_channel(): void
+    {
+        $owner = $this->createUser('usage-wrong-payment-method@example.com');
+        $transaction = $this->createPaidCompletedTransaction($owner);
+        $ingredient = $this->createIngredient('Method Check Ingredient');
+
+        $transaction->payment()->update(['method' => 'GRAB_PLATFORM']);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
+                'items' => [
+                    [
+                        'ingredient_id' => $ingredient->id,
+                        'quantity' => '2.500',
+                    ],
+                ],
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '100.000',
+        ]);
+        $this->assertDatabaseCount('transaction_stock_usages', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+
     public function test_non_owner_cannot_record_or_view_stock_usage(): void
     {
         $staff = $this->createUser('usage-staff@example.com', 'staff');
