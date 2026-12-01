@@ -75,6 +75,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Read patched cross-spawn registry integrity
+        run: npm view cross-spawn@7.1.0 dist.integrity
+
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
 
