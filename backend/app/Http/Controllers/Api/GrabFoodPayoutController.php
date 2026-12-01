@@ -139,13 +139,21 @@ class GrabFoodPayoutController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items',
+            'payment',
+            'user:id,name',
+        ]);
+
+        $transaction->getRelation('payment')?->makeVisible([
+            'cash_received',
+            'change_amount',
+            'verified_by',
+        ]);
+
         return response()->json([
             'message' => 'Pencairan GrabFood berhasil dicatat.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user:id,name',
-            ]),
+            'data' => $transaction,
         ]);
     }
 }
