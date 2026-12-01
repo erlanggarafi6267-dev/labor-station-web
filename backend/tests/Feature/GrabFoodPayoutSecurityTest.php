@@ -38,7 +38,7 @@ class GrabFoodPayoutSecurityTest extends TestCase
         ?string $payoutStatus = 'PENDING',
         int $total = 50000
     ): Transaction {
-        return Transaction::create([
+        $transaction = Transaction::create([
             'invoice_number' => 'LS-PAYOUT-' . uniqid(),
             'user_id' => $user->id,
             'customer_name' => 'Pelanggan GrabFood',
@@ -53,6 +53,17 @@ class GrabFoodPayoutSecurityTest extends TestCase
             'payout_status' => $payoutStatus,
             'payout_date' => null,
         ]);
+
+        if ($paymentStatus === 'PAID') {
+            $transaction->payment()->create([
+                'verified_by' => $user->id,
+                'method' => 'GRAB_PLATFORM',
+                'amount' => $total,
+                'paid_at' => now(),
+            ]);
+        }
+
+        return $transaction;
     }
 
     public function test_owner_can_record_grabfood_payout(): void
@@ -94,6 +105,71 @@ class GrabFoodPayoutSecurityTest extends TestCase
             'entity_id' => $transaction->id,
         ]);
     }
+
+
+    public function test_payout_rejects_paid_status_without_matching_platform_payment(): void
+    {
+        $owner = $this->createUser(
+            'payout-ledger-missing@example.com',
+            'owner'
+        );
+
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        DB::table('payments')
+            ->where('transaction_id', $transaction->id)
+            ->delete();
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson(
+                "/api/transactions/{$transaction->id}/payout",
+                ['platform_deduction' => 5000]
+            );
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'GRABFOOD_PAYOUT_RECORDED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_payout_rejects_offline_payment_method_for_grabfood(): void
+    {
+        $owner = $this->createUser(
+            'payout-wrong-method@example.com',
+            'owner'
+        );
+
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        DB::table('payments')
+            ->where('transaction_id', $transaction->id)
+            ->update(['method' => 'CASH']);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson(
+                "/api/transactions/{$transaction->id}/payout",
+                ['platform_deduction' => 5000]
+            );
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+        ]);
+    }
+
 
     public function test_non_grabfood_transaction_cannot_be_paid_out(): void
     {
