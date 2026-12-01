@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Ingredient;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -129,6 +130,23 @@ class TransactionStockUsageSecurityTest extends TestCase
             'id' => $ingredient->id,
             'current_stock' => '100.000',
         ]);
+    }
+
+    public function test_stock_usage_show_rechecks_owner_role_without_role_middleware(): void
+    {
+        $staff = $this->createUser(
+            'usage-controller-staff@example.com',
+            'staff'
+        );
+
+        $transaction = $this->createPaidCompletedTransaction($staff);
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}/stock-usage");
+
+        $response->assertForbidden();
     }
 
     public function test_unpaid_or_incomplete_invoice_cannot_record_stock_usage(): void
