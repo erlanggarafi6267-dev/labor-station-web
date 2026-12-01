@@ -91,6 +91,13 @@ class PaymentSecurityTest extends TestCase
             'id' => $transaction->id,
             'payment_status' => 'PAID',
         ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'TRANSACTION_PAYMENT_RECORDED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+        ]);
     }
 
     public function test_cash_payment_rejects_insufficient_cash(): void
