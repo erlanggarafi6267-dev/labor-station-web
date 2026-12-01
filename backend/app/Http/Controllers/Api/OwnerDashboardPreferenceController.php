@@ -21,7 +21,11 @@ class OwnerDashboardPreferenceController extends Controller
 
     public function show(Request $request): JsonResponse
     {
-        $actor = $request->user()->loadMissing('role');
+        // Read the current role from the database, not a relation cached
+        // by route middleware earlier in this request.
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
 
         if ($actor->role?->slug !== 'owner') {
             throw new AuthorizationException(
