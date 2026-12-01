@@ -45,20 +45,22 @@ class User extends Authenticatable
      */
     public function hasPermission(string $permission): bool
     {
-        $role = $this->role;
+        // Always read the persisted role; a previously eager-loaded relation
+        // may be stale after an administrator changes this account's role.
+        $roleSlug = $this->role()->value('slug');
 
         // User tanpa role tidak memiliki akses.
-        if (!$role) {
+        if (!$roleSlug) {
             return false;
         }
 
         // Owner memiliki akses penuh.
-        if ($role->slug === 'owner') {
+        if ($roleSlug === 'owner') {
             return true;
         }
 
         // Hanya Admin dan Staff yang menggunakan permission.
-        if (!in_array($role->slug, ['admin', 'staff'], true)) {
+        if (!in_array($roleSlug, ['admin', 'staff'], true)) {
             return false;
         }
 
