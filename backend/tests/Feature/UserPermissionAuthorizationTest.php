@@ -246,4 +246,25 @@ class UserPermissionAuthorizationTest extends TestCase
             ->assertJsonPath('user.permissions.0', 'product.view');
     }
 
+
+    public function test_permission_update_rejects_oversized_permission_arrays(): void
+    {
+        $ownerRole = $this->createRole('owner');
+        $staffRole = $this->createRole('staff');
+        $owner = $this->createUser($ownerRole, 'owner-large-permissions@example.com');
+        $staff = $this->createUser($staffRole, 'staff-large-permissions@example.com');
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/owner/users/{$staff->id}/permissions", [
+                'permissions' => array_fill(0, 101, 'product.view'),
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['permissions']);
+
+        $this->assertDatabaseCount('user_permissions', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
 }
