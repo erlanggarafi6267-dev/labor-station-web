@@ -89,6 +89,9 @@ class StockReceiptController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // Reject before request validation can reveal ingredient IDs or state.
+        $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
             'supplier_name' => ['required', 'string', 'max:150'],
