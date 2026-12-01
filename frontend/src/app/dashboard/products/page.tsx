@@ -677,6 +677,7 @@ export default function ProductsPage() {
             ["Riwayat Transaksi", "/dashboard/history"],
             ["Produk", "/dashboard/products"],
             ["Inventori", "/dashboard/inventory"],
+            ["Resep Produk", "/dashboard/recipes"],
             ["Pengeluaran", "/dashboard/expenses"],
             ["Laporan", "/dashboard/reports"],
             ["Audit Log", "/dashboard/activity"],
