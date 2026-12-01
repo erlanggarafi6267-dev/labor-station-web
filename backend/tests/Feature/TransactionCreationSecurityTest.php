@@ -382,6 +382,7 @@ class TransactionCreationSecurityTest extends TestCase
         $response = $this->actingAs($user, 'sanctum')
             ->postJson('/api/transactions', [
                 'sales_channel' => 'OFFLINE',
+                'user_id' => 999999, // Untrusted caller-supplied identity must be ignored.
                 'items' => [
                     [
                         'item_type' => 'MANUAL',
@@ -577,6 +578,28 @@ class TransactionCreationSecurityTest extends TestCase
             ->assertJsonMissingPath('data.products.0.deleted_at')
             ->assertJsonMissingPath('data.products.0.created_at')
             ->assertJsonMissingPath('data.products.0.updated_at');
+    }
+
+
+    public function test_user_without_view_permission_cannot_read_another_cashiers_transaction(): void
+    {
+        $cashier = $this->createUser('staff', 'bola-transaction-owner@example.com');
+        $reader = $this->createUser('staff', 'bola-transaction-reader@example.com');
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-BOLA-' . bin2hex(random_bytes(6)),
+            'user_id' => $cashier->id,
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 12000,
+            'discount' => 0,
+            'total' => 12000,
+        ]);
+
+        $this->actingAs($reader, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}")
+            ->assertForbidden();
     }
 
 }
