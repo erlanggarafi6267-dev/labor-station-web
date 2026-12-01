@@ -62,12 +62,13 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Dibatalkan",
 };
 
-function formatRupiah(value: number): string {
+function formatRupiah(value: number | string): string {
+  const amount = Number(value);
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     maximumFractionDigits: 0,
-  }).format(Number.isFinite(value) ? value : 0);
+  }).format(Number.isFinite(amount) ? amount : 0);
 }
 
 function formatDate(value: string): string {
@@ -469,7 +470,7 @@ export default function ReportsPage() {
                         {report.best_sellers.map((item, index) => (
                           <tr key={`${item.product_name_snapshot}-${index}`}>
                             <td className="py-3 pr-3 font-semibold">{item.product_name_snapshot}</td>
-                            <td className="px-3 py-3 text-right tabular-nums">{item.total_quantity.toLocaleString("id-ID")}</td>
+                            <td className="px-3 py-3 text-right tabular-nums">{Number(item.total_quantity).toLocaleString("id-ID")}</td>
                             <td className="py-3 pl-3 text-right font-semibold tabular-nums">{formatRupiah(item.total_sales)}</td>
                           </tr>
                         ))}
@@ -563,8 +564,10 @@ function BreakdownRow({
   total: number;
   numberFormat?: boolean;
 }) {
-  const percentage = total > 0
-    ? Math.min(100, Math.max(0, (value / total) * 100))
+  const numericValue = Number(value) || 0;
+  const numericTotal = Number(total) || 0;
+  const percentage = numericTotal > 0
+    ? Math.min(100, Math.max(0, (numericValue / numericTotal) * 100))
     : 0;
 
   return (
@@ -572,7 +575,7 @@ function BreakdownRow({
       <div className="mb-2 flex items-center justify-between gap-4 text-sm">
         <span className="font-semibold text-[#69452d]">{label}</span>
         <span className="font-bold tabular-nums text-[#392619]">
-          {numberFormat ? value.toLocaleString("id-ID") : formatRupiah(value)}
+          {numberFormat ? numericValue.toLocaleString("id-ID") : formatRupiah(numericValue)}
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-[#efe3d7]">
