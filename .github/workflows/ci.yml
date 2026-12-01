@@ -49,7 +49,7 @@ jobs:
         run: composer audit --locked
 
       - name: Run backend test suite
-        run: php artisan test
+        run: php artisan test --display-warnings
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
