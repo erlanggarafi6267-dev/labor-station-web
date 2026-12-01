@@ -112,10 +112,8 @@ class OwnerDashboardController extends Controller
          * Berdasarkan tanggal pengeluaran.
          */
         $totalRefunds = DB::table('refunds')
-            ->join('transactions', 'refunds.transaction_id', '=', 'transactions.id')
-            ->where('transactions.sales_channel', 'OFFLINE')
-            ->whereBetween('transactions.created_at', [$start, $end])
-            ->sum('refunds.amount');
+            ->whereBetween('refunded_at', [$start, $end])
+            ->sum('amount');
 
         $totalExpenses = Expense::query()
             ->whereBetween('expense_date', [
