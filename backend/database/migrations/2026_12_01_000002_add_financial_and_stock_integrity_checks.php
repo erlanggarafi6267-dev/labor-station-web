@@ -25,6 +25,18 @@ return new class extends Migration
             'transactions' => [
                 'transactions_totals_consistent_check' =>
                     'CHECK (subtotal >= 0 AND discount >= 0 AND discount <= subtotal AND total = subtotal - discount)',
+                'transactions_payout_amounts_consistent_check' =>
+                    "CHECK (
+                        (platform_deduction IS NULL AND net_payout IS NULL)
+                        OR (
+                            platform_deduction IS NOT NULL
+                            AND net_payout IS NOT NULL
+                            AND platform_deduction >= 0
+                            AND platform_deduction <= total
+                            AND net_payout >= 0
+                            AND net_payout = total - platform_deduction
+                        )
+                    )",
             ],
             'transaction_items' => [
                 'transaction_items_subtotal_consistent_check' =>
@@ -83,7 +95,7 @@ return new class extends Migration
         $constraints = [
             'ingredients' => ['ingredients_stock_non_negative_check'],
             'product_prices' => ['product_prices_price_positive_check'],
-            'transactions' => ['transactions_totals_consistent_check'],
+            'transactions' => ['transactions_payout_amounts_consistent_check', 'transactions_totals_consistent_check'],
             'transaction_items' => ['transaction_items_subtotal_consistent_check'],
             'payments' => ['payments_amount_and_cash_consistent_check'],
             'expenses' => ['expenses_amount_positive_check'],
