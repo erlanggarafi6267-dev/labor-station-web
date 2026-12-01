@@ -93,6 +93,6 @@ Yang belum dapat dibuktikan hanya dari repository:
 - CSP final yang aman dan kompatibel dengan seluruh fitur aplikasi.
 - Backup, restore drill, monitoring, alert routing, dan incident response production.
 - Row-level tenant isolation. Model saat ini single-business/single-tenant; multi-outlet atau multi-tenant memerlukan model kepemilikan dan query scoping tersendiri.
-- Recipe-backed stock consumption at COMPLETED + PAID, immutable ingredient usage snapshots, and idempotent OFFLINE refund stock restoration; see [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md).
+- Owner-confirmed recipe-backed stock consumption on READY + PAID orders (atomically transitioning to COMPLETED), immutable ingredient usage snapshots, and idempotent OFFLINE refund stock restoration; see [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md).
 
 Jangan menandai checklist sebagai lulus sebelum bukti konfigurasi dan pengujian lingkungan production tersedia.
