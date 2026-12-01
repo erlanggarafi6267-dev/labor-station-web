@@ -79,7 +79,7 @@ labor-station/
 | Preparation Options | Support Hot and Iced options for eligible drinks |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
-| Stock Receiving | Record supplier invoices, ingredient purchase costs, stock IN movements, and immutable receiving history |
+| Stock Receiving | Record supplier invoices, ingredient purchase costs, stock IN movements, idempotent retries, and immutable receiving history |
 | Expense Management | Record, filter, update, and audit operational expenses |
 | Financial Reports | Review sales, payment confirmations, refunds, payouts, and expenses by event date |
 
