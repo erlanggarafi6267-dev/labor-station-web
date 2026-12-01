@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Refund;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -137,6 +138,28 @@ class OwnerDashboardSecurityTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('refunds.total', 50000)
             ->assertJsonPath('sales.net_total', -50000);
+    }
+
+    public function test_dashboard_controller_rechecks_owner_role_without_role_middleware(): void
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $staff = User::create([
+            'name' => 'Test Staff',
+            'email' => 'staff-dashboard-controller@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/dashboard');
+
+        $response->assertForbidden();
     }
 
     public function test_guest_cannot_access_owner_dashboard(): void
