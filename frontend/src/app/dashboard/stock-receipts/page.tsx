@@ -64,19 +64,6 @@ const emptyItem = (): ReceiptItemInput => ({
   unit_cost: "",
 });
 
-function localDateTimeValue(): string {
-  const date = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-
-  return (
-    date.getFullYear() + "-" +
-    pad(date.getMonth() + 1) + "-" +
-    pad(date.getDate()) + "T" +
-    pad(date.getHours()) + ":" +
-    pad(date.getMinutes())
-  );
-}
-
 function formatRupiah(value: number | string): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -129,7 +116,7 @@ export default function StockReceiptsPage() {
 
   const [supplierName, setSupplierName] = useState("");
   const [supplierInvoice, setSupplierInvoice] = useState("");
-  const [receivedAt, setReceivedAt] = useState(localDateTimeValue);
+  const [receivedAt, setReceivedAt] = useState("");
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<ReceiptItemInput[]>([emptyItem()]);
 
