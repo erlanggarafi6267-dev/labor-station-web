@@ -36,17 +36,27 @@ if (isProduction) {
 }
 
 function getCookie(name: string): string | null {
-  if (typeof document === "undefined") {
+  if (typeof document === "undefined" || !name) {
     return null;
   }
 
+  const prefix = `${name}=`;
   const cookie = document.cookie
-    .split("; ")
-    .find((item) => item.startsWith(`${name}=`));
+    .split(";")
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(prefix));
 
-  return cookie
-    ? decodeURIComponent(cookie.substring(name.length + 1))
-    : null;
+  if (!cookie) {
+    return null;
+  }
+
+  try {
+    return decodeURIComponent(cookie.slice(prefix.length));
+  } catch {
+    // A malformed cookie must not crash every API request. Treat it as
+    // unavailable so the CSRF bootstrap can refresh the session cookie.
+    return null;
+  }
 }
 
 async function getCsrfToken(): Promise<string> {
