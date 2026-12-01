@@ -47,6 +47,14 @@ class ApiSecurityHeadersTest extends TestCase
         $this->assertNotEmpty(config('cors.allowed_origins'));
         $this->assertNotContains('*', config('cors.allowed_origins'));
         $this->assertSame([], config('cors.allowed_origins_patterns'));
+        $this->assertSame(
+            ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+            config('cors.allowed_methods')
+        );
+        $this->assertSame(
+            ['Accept', 'Content-Type', 'X-XSRF-TOKEN'],
+            config('cors.allowed_headers')
+        );
     }
 
 
