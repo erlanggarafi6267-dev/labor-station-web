@@ -28,7 +28,7 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 
 - [ ] Tempatkan database pada private network; jangan expose port database ke internet publik.
 - [ ] Buat database account khusus aplikasi dengan hak minimum yang dibutuhkan runtime. Pisahkan account migrasi/administrasi dari account runtime bila platform memungkinkan.
-- [ ] Untuk PostgreSQL production, set `DB_SSLMODE=verify-full` dan sediakan CA trust yang valid melalui mekanisme TLS/libpq pada host aplikasi. Jangan menurunkan ke `prefer` atau `require` untuk mengatasi kegagalan validasi sertifikat.
+- [ ] Untuk PostgreSQL production, set `DB_SSLMODE=verify-full` dan sediakan CA trust yang valid melalui mekanisme TLS/libpq pada host aplikasi. Jangan menurunkan ke `prefer` atau `require` untuk mengatasi kegagalan validasi sertifikat. Konfigurasi Laravel kini memakai `verify-full` secara default ketika `APP_ENV=production`; override hanya boleh dilakukan melalui keputusan risiko yang terdokumentasi.
 - [ ] Untuk MySQL/MariaDB production, sediakan CA certificate dan aktifkan verifikasi sertifikat serta hostname sesuai dukungan driver/PDO dan penyedia database.
 - [ ] Verifikasi TLS dari host aplikasi ke database dengan koneksi nyata; konfigurasi environment saja bukan bukti bahwa TLS aktif.
 - [ ] Batasi inbound database hanya dari workload aplikasi, job worker, dan operator yang memang memerlukan akses.
