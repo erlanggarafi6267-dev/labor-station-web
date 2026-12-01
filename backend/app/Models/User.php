@@ -45,9 +45,12 @@ class User extends Authenticatable
      */
     public function hasPermission(string $permission): bool
     {
-        // Always read the persisted role; a previously eager-loaded relation
-        // may be stale after an administrator changes this account's role.
-        $roleSlug = $this->role()->value('slug');
+        // Reload the user row as well as its role. Refreshing only the relation
+        // would still use a potentially stale role_id from this model instance.
+        $currentUser = $this->exists
+            ? static::query()->with('role')->find($this->getKey())
+            : null;
+        $roleSlug = $currentUser?->role?->slug;
 
         // User tanpa role tidak memiliki akses.
         if (!$roleSlug) {
