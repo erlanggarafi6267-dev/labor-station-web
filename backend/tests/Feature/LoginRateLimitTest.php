@@ -141,4 +141,32 @@ class LoginRateLimitTest extends TestCase
         );
     }
 
+
+    public function test_logout_revokes_the_exact_sanctum_personal_access_token(): void
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $user = User::create([
+            'name' => 'Token Logout User',
+            'email' => 'token-logout@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $plainTextToken = $user->createToken('test-session')->plainTextToken;
+        $tokenId = $user->tokens()->where('name', 'test-session')->value('id');
+
+        $this->withToken($plainTextToken)
+            ->postJson('/api/logout')
+            ->assertOk();
+
+        $this->assertDatabaseMissing('personal_access_tokens', [
+            'id' => $tokenId,
+        ]);
+    }
+
+
 }
