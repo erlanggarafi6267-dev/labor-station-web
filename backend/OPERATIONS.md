@@ -14,7 +14,7 @@ Before exposing the application:
 - Use a dedicated database principal with only the privileges required by the application. Run schema migrations using a separate deployment principal where operationally possible.
 - For PostgreSQL production, use TLS with certificate verification (`DB_SSLMODE=verify-full`) and a trusted CA. Do not expose the database listener publicly; restrict ingress to application and operations networks.
 - Keep owner bootstrap credentials in a secret manager. Run the owner seeder only as a deliberate one-time operation; remove the bootstrap secret from the runtime environment afterward.
-- Set `LOG_LEVEL=info` or stricter for production and ship logs to access-controlled centralized storage. Never log passwords, bearer tokens, session cookies, OTPs, payment secrets, or full sensitive request bodies.
+- Use `LOG_CHANNEL=stderr` for container log collection or `daily` with a defined retention period; production defaults to `stderr` and `LOG_LEVEL=info` unless explicitly overridden. Ship logs to access-controlled centralized storage. Never log passwords, bearer tokens, session cookies, OTPs, payment secrets, or full sensitive request bodies.
 
 ## 2. Database backup procedure (PostgreSQL)
 
