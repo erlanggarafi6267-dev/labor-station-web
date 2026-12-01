@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
@@ -234,10 +235,25 @@ class TransactionController extends Controller
          * Seluruh proses transaksi berada di dalam database
          * transaction agar data tidak tersimpan setengah jalan.
          */
+        $actorId = (int) $request->user()->id;
+
         $transaction = DB::transaction(function () use (
             $validated,
-            $request
+            $actorId
         ) {
+            /*
+             * Lock actor sebelum row produk untuk menyamakan urutan lock
+             * dengan jalur RBAC lain dan mencegah permission stale.
+             */
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if (!$actor->hasPermission('transaction.create')) {
+                abort(403, 'Kamu tidak memiliki izin untuk membuat transaksi.');
+            }
+
             $subtotal = 0;
             $preparedItems = [];
 
@@ -450,7 +466,7 @@ class TransactionController extends Controller
                  * Identitas kasir diambil dari autentikasi.
                  * Tidak menerima user_id dari request.
                  */
-                'user_id' => $request->user()->id,
+                'user_id' => $actor->id,
 
                 'customer_name' =>
                     $validated['customer_name'] ?? null,
