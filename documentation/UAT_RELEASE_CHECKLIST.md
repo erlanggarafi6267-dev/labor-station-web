@@ -134,6 +134,26 @@ Expected:
 - Failed operations do not change stock, create snapshots, or complete the order.
 - Repeated completion is rejected and cannot deduct stock twice.
 
+### UAT-STOCK-04 — Optional product recipe and temperature-specific suggestions
+1. As Owner, configure a recipe for a catalog drink with HOT and ICED options. Use the same ingredient in both variants with different quantities.
+2. Configure a recipe for a product without temperature options using the ALL variant.
+3. Try a temperature key that does not belong to the product, a duplicate ingredient/temperature row, an inactive ingredient, and a quantity with more than 3 decimal places.
+4. Confirm that saving, changing, or clearing a recipe does not change ingredient balances or create stock movements.
+5. Create a READY + PAID transaction with multiple quantities of a recipe-enabled product and open the Owner completion workflow.
+6. Verify the selected HOT/ICED variant is used and the per-unit recipe quantity is multiplied by the transaction item quantity.
+7. Change a suggested amount, remove a suggestion, add a manual ingredient line, and confirm actual consumption. Repeat with a product that has no recipe and confirm manual entry or zero usage.
+
+Expected:
+- Only Owner can read/write recipes, including when route middleware is bypassed; the controller rechecks the persisted Owner role while holding the actor row lock.
+- Recipe rows are unique per product, ingredient, and temperature key; variant keys must match product configuration.
+- Only active ingredients and positive decimal quantities with at most 3 fractional digits can be configured.
+- Recipe CRUD is audit logged and does not change inventory balances.
+- Suggestions are read-only and use quantity_per_unit multiplied by transaction item quantity without floating-point arithmetic.
+- Suggestions remain editable drafts; no stock is deducted until Owner submits completion.
+- Completion revalidates transaction ownership, ingredient status, stock balance, and actual quantities on the server.
+- Products without recipe templates remain valid and preserve manual/zero-usage workflows.
+- Changing a recipe after a completed transaction never rewrites usage snapshots or refund restoration quantities.
+
 ### UAT-STOCK-03 — Supplier stock receipt and purchase cost
 1. Sign in as a user with `inventory.view` and `inventory.stock.manage`.
 2. Record a receiving document with a supplier name, supplier invoice number, received timestamp, and at least two distinct ingredients.
@@ -250,6 +270,7 @@ Run only on an isolated PostgreSQL staging database with synthetic records. Use 
 | Offline POS and payment | Not run | |
 | Kitchen order lifecycle | Not run | |
 | Owner inventory completion | Not run | |
+| Product recipe configuration and suggestions | Not run | |
 | Supplier stock receipt and cost snapshots | Not run | |
 | Refund and stock restoration | Not run | |
 | GrabFood payout | Not run | |
