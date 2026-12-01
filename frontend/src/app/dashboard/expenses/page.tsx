@@ -87,8 +87,19 @@ function formatDate(value: string): string {
   }).format(date);
 }
 
-async function readResponse(response: Response): Promise<any> {
-  const result = await response.json().catch(() => ({}));
+type ApiPayload = {
+  message?: string;
+  data?: unknown;
+  user?: unknown;
+  [key: string]: unknown;
+};
+
+async function readResponse(response: Response): Promise<ApiPayload> {
+  const raw: unknown = await response.json().catch(() => ({}));
+  const result =
+    typeof raw === "object" && raw !== null
+      ? (raw as ApiPayload)
+      : {};
 
   if (!response.ok) {
     if (response.status === 401) {
@@ -156,9 +167,13 @@ export default function ExpensesPage() {
       try {
         const response = await apiRequest("/me");
         const result = await readResponse(response);
-        const currentUser = result.user ?? result;
+        const currentUserValue = result.user ?? result;
+        const currentUser =
+          typeof currentUserValue === "object" && currentUserValue !== null
+            ? (currentUserValue as Record<string, unknown>)
+            : {};
 
-        if (!currentUser?.id) {
+        if (!currentUser.id) {
           window.location.replace("/");
           return;
         }
@@ -170,7 +185,10 @@ export default function ExpensesPage() {
           name: String(currentUser.name || "Pengguna"),
           role: String(currentUser.role || ""),
           permissions: Array.isArray(currentUser.permissions)
-            ? currentUser.permissions
+            ? currentUser.permissions.filter(
+                (permission): permission is string =>
+                  typeof permission === "string"
+              )
             : [],
         });
       } catch (err) {
@@ -197,7 +215,11 @@ export default function ExpensesPage() {
     try {
       const response = await apiRequest("/expense-categories");
       const result = await readResponse(response);
-      setCategories(Array.isArray(result.data) ? result.data : []);
+      setCategories(
+        Array.isArray(result.data)
+          ? (result.data as ExpenseCategory[])
+          : []
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -226,14 +248,27 @@ export default function ExpensesPage() {
 
       const response = await apiRequest(`/expenses?${params.toString()}`);
       const result = await readResponse(response);
-      const payload = result.data;
+      const payload =
+        typeof result.data === "object" && result.data !== null
+          ? (result.data as {
+              data?: unknown;
+              current_page?: number;
+              last_page?: number;
+              total?: number;
+              per_page?: number;
+            })
+          : {};
 
-      setExpenses(Array.isArray(payload?.data) ? payload.data : []);
+      setExpenses(
+        Array.isArray(payload.data)
+          ? (payload.data as Expense[])
+          : []
+      );
       setPagination({
-        current_page: Number(payload?.current_page || 1),
-        last_page: Number(payload?.last_page || 1),
-        total: Number(payload?.total || 0),
-        per_page: Number(payload?.per_page || 15),
+        current_page: Number(payload.current_page || 1),
+        last_page: Number(payload.last_page || 1),
+        total: Number(payload.total || 0),
+        per_page: Number(payload.per_page || 15),
       });
     } catch (err) {
       setError(
