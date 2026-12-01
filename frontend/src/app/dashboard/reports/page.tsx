@@ -103,8 +103,13 @@ async function readResponse(response: Response): Promise<unknown> {
 function csvCell(value: string | number): string {
   let text = String(value);
 
-  // Prevent spreadsheet formula injection from user-controlled labels.
-  if (/^[=+@\-\t\r]/.test(text)) {
+  // Numeric values are trusted numbers; only untrusted text needs formula
+  // neutralization. Ignore leading control/whitespace characters because
+  // spreadsheet applications may trim them before evaluating a cell.
+  if (
+    typeof value === "string" &&
+    /^[\u0000-\u0020\uFEFF]*[=+\-@]/.test(text)
+  ) {
     text = `'${text}`;
   }
 
