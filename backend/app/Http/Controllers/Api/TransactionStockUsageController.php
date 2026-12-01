@@ -21,7 +21,11 @@ class TransactionStockUsageController extends Controller
 
     public function show(Request $request, string $id): JsonResponse
     {
-        $actor = $request->user()->loadMissing('role');
+        // Re-read the actor so a stale role relation cannot expose
+        // internal stock usage after an owner role change.
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
 
         if ($actor->role?->slug !== 'owner') {
             throw new AuthorizationException(
