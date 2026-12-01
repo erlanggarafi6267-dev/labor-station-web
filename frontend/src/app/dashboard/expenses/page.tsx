@@ -198,6 +198,7 @@ export default function ExpensesPage() {
               ? err.message
               : "Gagal memverifikasi sesi pengguna."
           );
+          setLoading(false);
         }
       }
     }
@@ -210,8 +211,6 @@ export default function ExpensesPage() {
   }, []);
 
   const loadCategories = useCallback(async () => {
-    setCategoriesLoading(true);
-
     try {
       const response = await apiRequest("/expense-categories");
       const result = await readResponse(response);
@@ -288,11 +287,7 @@ export default function ExpensesPage() {
   }, [user, canView, loadCategories]);
 
   useEffect(() => {
-    if (!user || !canView) {
-      setLoading(false);
-      return;
-    }
-
+    if (!user || !canView) return;
     void loadExpenses();
   }, [user, canView, loadExpenses]);
 
