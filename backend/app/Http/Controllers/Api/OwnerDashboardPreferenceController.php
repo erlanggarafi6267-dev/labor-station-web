@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
@@ -90,21 +91,46 @@ class OwnerDashboardPreferenceController extends Controller
 
             $existing = DB::table('owner_dashboard_preferences')
                 ->where('user_id', $actor->id)
-                ->exists();
+                ->lockForUpdate()
+                ->first();
+
+            $stored = $existing
+                ? json_decode($existing->preferences, true)
+                : [];
+            $stored = is_array($stored)
+                ? array_intersect_key($stored, self::DEFAULT_PREFERENCES)
+                : [];
+            $before = array_merge(self::DEFAULT_PREFERENCES, $stored);
 
             if ($existing) {
+                $preferenceId = $existing->id;
+
                 DB::table('owner_dashboard_preferences')
-                    ->where('user_id', $actor->id)
+                    ->where('id', $preferenceId)
                     ->update([
                         'preferences' => $preferencesJson,
                         'updated_at' => $now,
                     ]);
             } else {
-                DB::table('owner_dashboard_preferences')->insert([
+                $preferenceId = DB::table('owner_dashboard_preferences')->insertGetId([
                     'user_id' => $actor->id,
                     'preferences' => $preferencesJson,
                     'created_at' => $now,
                     'updated_at' => $now,
+                ]);
+            }
+
+            if ($before !== $preferences) {
+                AuditLog::create([
+                    'user_id' => $actor->id,
+                    'action' => 'UPDATE_OWNER_DASHBOARD_PREFERENCES',
+                    'entity_type' => 'OWNER_DASHBOARD_PREFERENCES',
+                    'entity_id' => $preferenceId,
+                    'metadata' => [
+                        'before' => $before,
+                        'after' => $preferences,
+                    ],
+                    'created_at' => $now,
                 ]);
             }
         });
