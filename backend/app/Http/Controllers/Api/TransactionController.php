@@ -75,18 +75,12 @@ class TransactionController extends Controller
                 function ($query) use ($validated) {
                     $search = $validated['search'];
 
-                    $query->where(function ($subQuery) use ($search) {
+                    $pattern = '%' . mb_strtolower($search) . '%';
+
+                    $query->where(function ($subQuery) use ($pattern) {
                         $subQuery
-                            ->where(
-                                'invoice_number',
-                                'ILIKE',
-                                "%{$search}%"
-                            )
-                            ->orWhere(
-                                'customer_name',
-                                'ILIKE',
-                                "%{$search}%"
-                            );
+                            ->whereRaw('LOWER(invoice_number) LIKE ?', [$pattern])
+                            ->orWhereRaw('LOWER(customer_name) LIKE ?', [$pattern]);
                     });
                 }
             )
