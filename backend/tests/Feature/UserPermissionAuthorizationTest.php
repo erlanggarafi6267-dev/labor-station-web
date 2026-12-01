@@ -103,6 +103,43 @@ class UserPermissionAuthorizationTest extends TestCase
         );
     }
 
+    public function test_controller_rechecks_owner_role_before_changing_permissions(): void
+    {
+        $adminRole = $this->createRole('admin');
+        $staffRole = $this->createRole('staff');
+
+        $admin = $this->createUser(
+            $adminRole,
+            'permission-controller-admin@example.com'
+        );
+        $staff = $this->createUser(
+            $staffRole,
+            'permission-controller-staff@example.com'
+        );
+        $permission = $this->createPermission();
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->putJson(
+                "/api/owner/users/{$staff->id}/permissions",
+                ['permissions' => [$permission->slug]]
+            );
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $staff->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_USER_PERMISSIONS',
+            'entity_type' => 'USER',
+            'entity_id' => $staff->id,
+        ]);
+    }
+
     public function test_owner_has_full_permission_access(): void
     {
         $role = $this->createRole('owner');
