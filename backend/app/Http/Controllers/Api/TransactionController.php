@@ -106,8 +106,14 @@ class TransactionController extends Controller
             'user:id,name',
         ];
 
+        // Resolve the current database role; do not trust a cached auth relation
+        // for deciding whether internal stock-usage data may leave the API.
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
         // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
-        if ($request->user()?->role?->slug === 'owner') {
+        if ($actor->role?->slug === 'owner') {
             $relations[] = 'stockUsage.recorder:id,name';
             $relations[] = 'stockUsage.items.ingredient:id,name,unit';
         }
