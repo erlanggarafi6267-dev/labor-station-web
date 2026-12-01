@@ -29,7 +29,7 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 - [ ] Tempatkan database pada private network; jangan expose port database ke internet publik.
 - [ ] Buat database account khusus aplikasi dengan hak minimum yang dibutuhkan runtime. Pisahkan account migrasi/administrasi dari account runtime bila platform memungkinkan.
 - [ ] Untuk PostgreSQL production, set `DB_SSLMODE=verify-full` dan sediakan CA trust yang valid melalui mekanisme TLS/libpq pada host aplikasi. Jangan menurunkan ke `prefer` atau `require` untuk mengatasi kegagalan validasi sertifikat. Konfigurasi Laravel memaksa `verify-full` ketika `APP_ENV=production`, tidak dapat diturunkan melalui `DB_SSLMODE`; sediakan CA trust yang benar.
-- [ ] Untuk MySQL/MariaDB production, sediakan CA certificate dan aktifkan verifikasi sertifikat serta hostname sesuai dukungan driver/PDO dan penyedia database.
+- [ ] Untuk MySQL/MariaDB production, set `MYSQL_ATTR_SSL_CA` ke file CA yang readable dan mount dari secret/config store. Config Laravel menolak boot production bila driver `pdo_mysql`, constant verifikasi server, atau file CA tidak tersedia; verifikasi sertifikat server dipaksa aktif. Jangan menyimpan CA private key atau credential di repository.
 - [ ] Verifikasi TLS dari host aplikasi ke database dengan koneksi nyata; konfigurasi environment saja bukan bukti bahwa TLS aktif.
 - [ ] Batasi inbound database hanya dari workload aplikasi, job worker, dan operator yang memang memerlukan akses.
 
@@ -68,7 +68,7 @@ Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 
 - Critical/High security finding masih terbuka.
 - Branch protection dan required status checks belum dapat diverifikasi; jangan merge sebelum admin repository membuktikan proteksi branch target dan kewajiban CI.
-- TLS database production belum diverifikasi.
+- TLS database production belum diverifikasi melalui koneksi nyata (PostgreSQL `verify-full` atau MySQL/MariaDB dengan CA terpasang dan verifikasi sertifikat aktif).
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
 - Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). CI memverifikasi row locking dua koneksi PostgreSQL, serialisasi critical section pembayaran, dan unique payment guard; pengujian request HTTP API simultan untuk payment/refund/stock tetap menjadi release gate.
@@ -91,7 +91,7 @@ Yang telah diperiksa pada branch security hardening:
 - Authenticated API memakai throttle 120 request/menit per user dan 600 request/menit per IP.
 - PostgreSQL integration test menggunakan dua koneksi untuk membuktikan blocking `FOR UPDATE`, pembacaan state setelah commit, serta unique guard untuk payment, refund, consumption, dan restoration header; ini bukan simulasi dua HTTP request simultan.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
-- CI memeriksa test suite backend, syntax PHP, audit dependency production, fail-closed production security configuration (termasuk negative test wildcard CORS/loopback Sanctum), lint, TypeScript, dan build frontend.
+- CI memeriksa test suite backend pada PHP 8.3 dan 8.5 dengan `pdo_mysql` aktif, syntax PHP, audit dependency production, fail-closed production security configuration (termasuk negative test wildcard CORS/loopback Sanctum dan MySQL tanpa CA), lint, TypeScript, dan build frontend.
 - [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) menyediakan skenario acceptance test POS end-to-end; seluruh skenario masih berstatus Not run sampai dieksekusi pada staging.
 
 Yang belum dapat dibuktikan hanya dari repository:
