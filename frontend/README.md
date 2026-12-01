@@ -219,6 +219,14 @@ Backend Laravel secara default dapat diakses melalui:
 http://localhost:8000
 ```
 
+Buat file `.env.local` di folder `frontend` dan atur URL API:
+
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:8000/api
+```
+
+Untuk production, variabel ini wajib berisi URL HTTPS backend dengan path `/api` dan harus tersedia saat proses build Next.js.
+
 Pastikan konfigurasi URL API frontend sesuai dengan alamat backend yang digunakan.
 
 ## 📚 Documentation
