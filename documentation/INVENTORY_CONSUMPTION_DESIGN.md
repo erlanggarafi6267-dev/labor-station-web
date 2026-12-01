@@ -6,7 +6,7 @@ The branch now contains the schema, Owner completion API, history-page workflow,
 
 ## 1. Agreed business rules
 
-- Ingredient consumption is recorded only when a transaction is both `COMPLETED` and `PAID`.
+- Ingredient consumption is recorded by the Owner only for a transaction that is `READY` and `PAID`; the same atomic operation records the usage snapshots and changes the order status to `COMPLETED`.
 - Recipe/ingredient usage is entered manually by an Owner when completing an eligible paid order. Do not assume a universal recipe master exists.
 - HOT and ICED variants may have different ingredient usage; the actual selected temperature and the Owner-entered usage must be preserved in the transaction snapshot.
 - Manual transaction items and catalog products without a recipe/usage entry do not change ingredient stock.
