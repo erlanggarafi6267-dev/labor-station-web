@@ -104,7 +104,45 @@ Refund OFFLINE mengembalikan jumlah dan satuan dari snapshot pemakaian asli. Ref
 
 Item transaksi menyimpan snapshot nama produk, harga, kuantitas, subtotal, serta pilihan temperatur apabila tersedia. Pilihan temperatur seperti Hot atau Iced disimpan pada item transaksi, bukan sebagai produk dan harga yang berbeda.
 
-## 7. Expense API
+## 7. Inventory Receipt API
+
+Penerimaan stok mencatat pembelian bahan baku dari pemasok. Dokumen penerimaan, detail harga, saldo bahan baku, stock movement IN, dan audit log disimpan atomik.
+
+| Method | Endpoint | Middleware / Authorization | Keterangan |
+|---|---|---|---|
+| GET | `/inventory/receipts` | `auth:sanctum`, `inventory.view` | Riwayat penerimaan stok dengan pagination dan pencarian |
+| GET | `/inventory/receipts/{id}` | `auth:sanctum`, `inventory.view` | Detail dokumen dan snapshot pergerakan stok |
+| POST | `/inventory/receipts` | `auth:sanctum`, `inventory.stock.manage` | Mencatat penerimaan dan menambah saldo stok atomik |
+
+Contoh payload:
+
+```json
+{
+  "supplier_name": "Supplier Kopi Nusantara",
+  "supplier_invoice_number": "INV-2026-001",
+  "received_at": "2026-12-01T09:30:00+07:00",
+  "notes": "Pembelian bahan baku mingguan",
+  "items": [
+    {
+      "ingredient_id": 8,
+      "quantity": "2.500",
+      "unit_cost": "12000.00"
+    }
+  ]
+}
+```
+
+Aturan integritas:
+
+- Kuantitas harus berupa string desimal non-negatif dengan maksimal 3 angka pecahan dan lebih besar dari nol.
+- Harga satuan Rupiah dikirim sebagai string dengan maksimal 2 angka pecahan; nilai total dihitung ulang oleh backend dengan aritmetika integer, bukan harga total dari browser.
+- Satu ingredient hanya boleh muncul sekali pada satu dokumen penerimaan.
+- Nomor faktur yang sama untuk nama pemasok yang sama dinormalisasi huruf kecil dan ditolak oleh pemeriksaan aplikasi serta unique constraint database.
+- Ingredient dikunci berdasarkan urutan ID; actor dan permission diperiksa kembali dalam transaksi database yang sama.
+- Penerimaan menambah saldo, membuat stock movement IN, menyimpan snapshot nama/unit/harga/kuantitas, dan membuat audit log dalam satu transaksi.
+- Dokumen penerimaan bersifat immutable melalui API; koreksi dilakukan melalui proses adjustment stok yang tercatat, bukan mengedit histori pembelian.
+
+## 8. Expense API
 
 | Method | Endpoint | Middleware / Authorization | Keterangan |
 |---|---|---|---|
@@ -119,7 +157,7 @@ The category endpoint returns only `id`, `name`, and `slug` for active categorie
 
 The expense list supports optional `category_id`, `date_from`, `date_to`, and `search` query parameters. Search is parameterized and case-insensitive across description and notes. Create and update payloads accept `expense_category_id`, `description`, integer `amount` (Rupiah), `expense_date`, and optional `notes`. The actor's user ID is always taken from the authenticated server-side session, not from the request body.
 
-## 8. Owner API
+## 9. Owner API
 
 Endpoint berikut menggunakan autentikasi dan pembatasan role `owner`.
 
