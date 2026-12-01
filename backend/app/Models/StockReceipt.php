@@ -10,6 +10,8 @@ class StockReceipt extends Model
 {
     protected $fillable = [
         'receipt_number',
+        'idempotency_key',
+        'request_hash',
         'supplier_name',
         'supplier_key',
         'supplier_invoice_number',
