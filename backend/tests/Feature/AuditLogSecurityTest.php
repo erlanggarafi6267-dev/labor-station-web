@@ -94,4 +94,43 @@ class AuditLogSecurityTest extends TestCase
         $this->getJson('/api/owner/audit-logs')
             ->assertUnauthorized();
     }
+
+    public function test_audit_logs_cannot_be_updated_or_deleted_through_eloquent(): void
+    {
+        $user = $this->createUser(
+            'owner',
+            'audit-immutable-owner@example.com'
+        );
+
+        $log = AuditLog::create([
+            'user_id' => $user->id,
+            'action' => 'IMMUTABLE_TEST',
+            'entity_type' => 'TEST',
+            'entity_id' => 99,
+            'metadata' => ['safe' => true],
+            'created_at' => now(),
+        ]);
+
+        try {
+            $log->update(['action' => 'ALTERED']);
+            $this->fail('Audit log update should be rejected.');
+        } catch (\LogicException $exception) {
+            $this->assertSame('Audit logs are immutable.', $exception->getMessage());
+        }
+
+        try {
+            $log->delete();
+            $this->fail('Audit log deletion should be rejected.');
+        } catch (\LogicException $exception) {
+            $this->assertSame('Audit logs are immutable.', $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('audit_logs', [
+            'id' => $log->id,
+            'action' => 'IMMUTABLE_TEST',
+            'entity_type' => 'TEST',
+            'entity_id' => 99,
+        ]);
+    }
+
 }
