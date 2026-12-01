@@ -148,6 +148,7 @@ class CategoryController extends Controller
                 'sometimes',
                 'nullable',
                 'string',
+                'max:5000',
             ],
             'is_active' => [
                 'sometimes',
