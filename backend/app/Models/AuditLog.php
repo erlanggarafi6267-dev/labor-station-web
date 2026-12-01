@@ -9,6 +9,21 @@ class AuditLog extends Model
 {
     public $timestamps = false;
 
+    /**
+     * Audit entries are append-only. PostgreSQL also enforces this at the
+     * database layer; these model events protect normal Eloquent writes.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (AuditLog $auditLog): void {
+            throw new \LogicException('Audit logs are immutable.');
+        });
+
+        static::deleting(static function (AuditLog $auditLog): void {
+            throw new \LogicException('Audit logs are immutable.');
+        });
+    }
+
     protected $fillable = [
         'user_id',
         'action',
