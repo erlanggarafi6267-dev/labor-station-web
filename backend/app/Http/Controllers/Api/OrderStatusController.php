@@ -178,6 +178,12 @@ class OrderStatusController extends Controller
                 'payout_status',
                 'payout_date',
             ]);
+
+            $transaction->getRelation('payment')?->makeHidden([
+                'cash_received',
+                'change_amount',
+                'verified_by',
+            ]);
         }
 
         return response()->json([
