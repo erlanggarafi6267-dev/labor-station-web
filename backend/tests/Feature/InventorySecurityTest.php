@@ -64,6 +64,50 @@ class InventorySecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_ingredient_name_is_trimmed_before_create_and_update_unique_validation(): void
+    {
+        $user = $this->createStaff(
+            'inventory-trim-name@example.com',
+            ['inventory.manage']
+        );
+
+        $existing = $this->createIngredient();
+        $second = $this->createIngredient();
+
+        $createResponse = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => "  {$existing->name}  ",
+                'unit' => 'gram',
+                'current_stock' => '0.000',
+                'minimum_stock' => '1.000',
+            ]);
+
+        $createResponse->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+
+        $updateResponse = $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$second->id}", [
+                'name' => "  {$existing->name}  ",
+                'unit' => 'gram',
+                'minimum_stock' => '2.000',
+                'is_active' => true,
+            ]);
+
+        $updateResponse->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+
+        $this->assertDatabaseCount('ingredients', 2);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $second->id,
+            'name' => $second->name,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'CREATE_INGREDIENT',
+            'user_id' => $user->id,
+        ]);
+    }
+
     public function test_staff_with_permission_can_create_ingredient_and_initial_stock_movement(): void
     {
         $user = $this->createStaff(
