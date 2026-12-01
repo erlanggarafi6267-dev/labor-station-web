@@ -65,7 +65,7 @@ class GrabFoodPayoutLifecycleFeatureTest extends TestCase
         $createResponse->assertCreated()
             ->assertJsonPath('data.total', 50000)
             ->assertJsonPath('data.payment_status', 'UNPAID')
-            ->assertJsonPath('data.payout_status', null)
+            ->assertJsonMissingPath('data.payout_status')
             ->assertJsonMissingPath('data.platform_deduction')
             ->assertJsonMissingPath('data.net_payout');
 
