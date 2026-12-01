@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -85,6 +86,13 @@ class GrabFoodPayoutSecurityTest extends TestCase
                 ->where('id', $transaction->id)
                 ->value('payout_date')
         );
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'GRABFOOD_PAYOUT_RECORDED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+        ]);
     }
 
     public function test_non_grabfood_transaction_cannot_be_paid_out(): void
