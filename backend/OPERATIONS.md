@@ -16,7 +16,23 @@ Before exposing the application:
 - Keep owner bootstrap credentials in a secret manager. Run the owner seeder only as a deliberate one-time operation; remove the bootstrap secret from the runtime environment afterward.
 - Use `LOG_CHANNEL=stderr` for container log collection or `daily` with a defined retention period; production defaults to `stderr` and `LOG_LEVEL=info` unless explicitly overridden. Ship logs to access-controlled centralized storage. Never log passwords, bearer tokens, session cookies, OTPs, payment secrets, or full sensitive request bodies.
 
-## 2. PostgreSQL financial and stock constraint preflight
+## 2. Initial database seeding
+
+After migrations, seed only canonical RBAC records:
+
+\`\`\`bash
+php artisan db:seed --class=DatabaseSeeder --force
+\`\`\`
+
+Create the initial Owner only when the one-time bootstrap values are present in the deployment secret store:
+
+\`\`\`bash
+php artisan db:seed --class=OwnerSeeder --force
+\`\`\`
+
+The generic DatabaseSeeder creates no demo/test accounts. Do not use \`User::factory()\` or a shared/default password in production. Bootstrap the first Owner deliberately, then remove the bootstrap secret from the runtime environment. Optional catalog/category seeders contain business sample data and should be reviewed and run only for an intentionally empty initial catalog; they are not part of routine production reseeding.
+
+## 3. PostgreSQL financial and stock constraint preflight
 
 Before applying the financial/stock integrity migration to an existing database, run read-only checks and resolve every returned row through an approved reconciliation process. Do not silently rewrite financial or stock history.
 
