@@ -75,7 +75,7 @@ class OwnerSeederSecurityTest extends TestCase
 
         $originalHash = $owner->password;
         $this->configureOwnerSeed(
-            'bootstrap-owner@example.test',
+            'BOOTSTRAP-OWNER@EXAMPLE.TEST',
             'Different-Configured-Secret-2026!'
         );
 
