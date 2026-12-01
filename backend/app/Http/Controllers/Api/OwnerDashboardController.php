@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Expense;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,18 @@ class OwnerDashboardController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        // Recheck current role from the database instead of trusting
+        // the role relation already loaded by route middleware.
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        abort_unless(
+            $actor->role?->slug === 'owner',
+            403,
+            'Hanya Owner yang dapat mengakses dashboard.'
+        );
+
         $validated = $request->validate([
             'period' => ['nullable', 'in:today,week,month'],
         ]);
