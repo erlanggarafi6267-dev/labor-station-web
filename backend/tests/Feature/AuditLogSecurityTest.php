@@ -57,6 +57,38 @@ class AuditLogSecurityTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_owner_can_search_audit_logs_case_insensitively_on_sqlite(): void
+    {
+        $owner = $this->createUser(
+            'owner',
+            'audit-search-owner@example.com'
+        );
+
+        AuditLog::create([
+            'user_id' => $owner->id,
+            'action' => 'EXPENSE_CREATED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => 10,
+            'metadata' => ['description' => 'Milk purchase'],
+            'created_at' => now(),
+        ]);
+
+        AuditLog::create([
+            'user_id' => $owner->id,
+            'action' => 'LOGIN_SUCCESS',
+            'entity_type' => 'AUTH',
+            'entity_id' => null,
+            'metadata' => [],
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/audit-logs?search=expense')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.action', 'EXPENSE_CREATED');
+    }
+
     public function test_guest_cannot_access_audit_logs(): void
     {
         $this->getJson('/api/owner/audit-logs')
