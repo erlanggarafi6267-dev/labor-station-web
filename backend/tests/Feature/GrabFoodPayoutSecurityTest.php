@@ -472,4 +472,30 @@ class GrabFoodPayoutSecurityTest extends TestCase
             'net_payout' => null,
         ]);
     }
+
+    public function test_platform_deduction_rejects_value_above_postgresql_bigint_limit(): void
+    {
+        $owner = $this->createUser(
+            'payout-bigint-overflow@example.com',
+            'owner'
+        );
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson(
+                "/api/transactions/{$transaction->id}/payout",
+                ['platform_deduction' => '9223372036854775808']
+            )
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('platform_deduction');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+    }
+
+
 }
