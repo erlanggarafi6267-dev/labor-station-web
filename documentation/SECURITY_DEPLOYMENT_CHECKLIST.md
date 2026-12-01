@@ -44,7 +44,7 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 - [ ] Pastikan kegagalan login tidak mengungkap apakah email terdaftar, password salah, atau akun belum memiliki role.
 - [ ] Verifikasi rate limit login per akun dan per IP, termasuk respons 429 dan observabilitas percobaan gagal.
 - [ ] Uji siklus session SPA: CSRF bootstrap, login dengan session ID yang diregenerasi, akses `/api/me`, dan logout yang mengakhiri session.
-- [ ] Terapkan rate limiting untuk endpoint sensitif lain; tinjau limit berdasarkan pola trafik nyata.
+- [ ] Endpoint authenticated API dibatasi 120 request/menit per user dan 600 request/menit per IP; tinjau limit berdasarkan pola trafik nyata dan kapasitas server.
 
 ## 5. Data protection, backup, and recovery
 
@@ -70,7 +70,7 @@ Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 - TLS database production belum diverifikasi.
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
-- Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). CI branch ini menjalankan suite pada SQLite dan PostgreSQL 16 serta memverifikasi row lock lintas dua koneksi PostgreSQL; pengujian request API simultan tetap menjadi release gate.
+- Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). CI memverifikasi row locking dua koneksi PostgreSQL, serialisasi critical section pembayaran, dan unique payment guard; pengujian request HTTP API simultan untuk payment/refund/stock tetap menjadi release gate.
 - Secret atau debug detail terekspos.
 - Monitoring dan jalur respons insiden belum siap.
 
@@ -81,7 +81,8 @@ Yang telah diperiksa pada branch security hardening:
 - Laravel CORS menggunakan daftar origin eksplisit dari environment.
 - Session cookie default menjadi Secure ketika `APP_ENV=production`.
 - Sanctum Personal Access Token expiration memiliki default 60 menit; session SPA memiliki masa idle terpisah dari `SESSION_LIFETIME` (default repository 120 menit).
-- Endpoint login menerapkan batas 5 percobaan per akun dan 30 per IP per menit; kegagalan kredensial dan akun tanpa role memakai respons generik.
+- Endpoint login menerapkan batas 5 percobaan per akun dan 30 per IP per menit; endpoint authenticated API menerapkan batas 120 request per user dan 600 per IP per menit.
+- Session SPA diregenerasi saat login, ditolak untuk origin yang tidak termasuk Sanctum stateful domains, dan diinvalidasi saat logout; cookie production Secure/HttpOnly dan session payload terenkripsi secara default.
 - Verifikasi password tetap menjalankan bcrypt untuk email yang tidak ditemukan guna mengurangi perbedaan waktu respons saat enumerasi akun.
 - Logout session menginvalidasi session, merotasi CSRF token, dan membersihkan cached auth guards.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
@@ -94,6 +95,7 @@ Yang belum dapat dibuktikan hanya dari repository:
 - CSP final yang aman dan kompatibel dengan seluruh fitur aplikasi.
 - Backup, restore drill, monitoring, alert routing, dan incident response production.
 - Row-level tenant isolation. Model saat ini single-business/single-tenant; multi-outlet atau multi-tenant memerlukan model kepemilikan dan query scoping tersendiri.
+- GitHub branch protection dan required status checks belum dapat diverifikasi dengan akses repository saat audit; admin repository harus mengaktifkan dan membuktikan pengaturan tersebut sebelum merge.
 - Owner-confirmed recipe-backed stock consumption on READY + PAID orders (atomically transitioning to COMPLETED), immutable ingredient usage snapshots, and idempotent OFFLINE refund stock restoration; see [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md).
 
 Jangan menandai checklist sebagai lulus sebelum bukti konfigurasi dan pengujian lingkungan production tersedia.
