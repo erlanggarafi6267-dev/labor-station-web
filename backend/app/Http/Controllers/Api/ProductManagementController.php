@@ -60,10 +60,12 @@ class ProductManagementController extends Controller
         if (!empty($validated['search'])) {
             $search = $validated['search'];
 
-            $query->where(function ($builder) use ($search) {
+            $pattern = '%' . mb_strtolower($search) . '%';
+
+            $query->where(function ($builder) use ($pattern) {
                 $builder
-                    ->where('name', 'ILIKE', "%{$search}%")
-                    ->orWhere('sku', 'ILIKE', "%{$search}%");
+                    ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                    ->orWhereRaw('LOWER(sku) LIKE ?', [$pattern]);
             });
         }
 
