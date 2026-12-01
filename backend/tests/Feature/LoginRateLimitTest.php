@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -102,6 +103,42 @@ class LoginRateLimitTest extends TestCase
             ->assertJsonValidationErrors('password');
 
         $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
+    public function test_failed_login_audit_stores_hmac_fingerprint_not_raw_email(): void
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        User::create([
+            'name' => 'Privacy Test User',
+            'email' => 'privacy-login@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => ' Privacy-Login@Example.com ',
+            'password' => 'WrongPassword2026!',
+        ])->assertUnprocessable();
+
+        $log = AuditLog::query()
+            ->where('action', 'LOGIN_FAILED')
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertArrayNotHasKey('email', $log->metadata);
+        $this->assertSame(
+            hash_hmac(
+                'sha256',
+                'privacy-login@example.com',
+                (string) config('app.key')
+            ),
+            $log->metadata['email_fingerprint']
+        );
     }
 
 }
