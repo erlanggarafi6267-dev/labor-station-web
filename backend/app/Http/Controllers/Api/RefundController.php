@@ -96,7 +96,11 @@ class RefundController extends Controller
 
             $amount = (int) $payment->amount;
 
-            if ($amount <= 0 || $amount !== (int) $transaction->total) {
+            if (
+                $amount <= 0 ||
+                $amount !== (int) $transaction->total ||
+                !in_array($payment->method, ['CASH', 'QRIS', 'TRANSFER'], true)
+            ) {
                 throw ValidationException::withMessages([
                     'payment' => [
                         'Nominal pembayaran tidak valid untuk full refund.',
