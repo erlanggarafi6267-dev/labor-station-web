@@ -71,6 +71,7 @@ Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 - TLS database production belum diverifikasi melalui koneksi nyata (PostgreSQL `verify-full` atau MySQL/MariaDB dengan CA terpasang dan verifikasi sertifikat aktif).
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
+- Supplier stock receipt duplicate submission, invoice uniqueness, atomic stock movement, and rollback tests fail.
 - Inventory sale-consumption snapshots dan OFFLINE refund restoration harus lulus exact-head regression tests serta concurrency/idempotency tests pada production database engine sesuai [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md). CI memverifikasi row locking dua koneksi PostgreSQL, serialisasi critical section pembayaran, dan unique payment guard; pengujian request HTTP API simultan untuk payment/refund/stock tetap menjadi release gate.
 - Secret atau debug detail terekspos.
 - Monitoring dan jalur respons insiden belum siap.
