@@ -48,7 +48,7 @@ class OrderStatusSecurityTest extends TestCase
         string $orderStatus = 'NEW',
         string $paymentStatus = 'UNPAID'
     ): Transaction {
-        return Transaction::create([
+        $transaction = Transaction::create([
             'invoice_number' => 'LS-STATUS-' . uniqid(),
             'user_id' => $user->id,
             'customer_name' => 'Pelanggan Test',
@@ -59,6 +59,17 @@ class OrderStatusSecurityTest extends TestCase
             'discount' => 0,
             'total' => 15000,
         ]);
+
+        if ($paymentStatus === 'PAID') {
+            $transaction->payment()->create([
+                'verified_by' => $user->id,
+                'method' => 'CASH',
+                'amount' => 15000,
+                'paid_at' => now(),
+            ]);
+        }
+
+        return $transaction;
     }
 
     public function test_new_order_can_move_to_preparing(): void
@@ -163,6 +174,43 @@ class OrderStatusSecurityTest extends TestCase
                 ->value('completed_at')
         );
     }
+
+
+    public function test_ready_paid_order_without_payment_record_cannot_be_completed(): void
+    {
+        $user = $this->createCashier('status-completed-missing-ledger@example.com');
+
+        $transaction = $this->createTransaction(
+            $user,
+            orderStatus: 'READY',
+            paymentStatus: 'PAID'
+        );
+
+        DB::table('payments')
+            ->where('transaction_id', $transaction->id)
+            ->delete();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'COMPLETED',
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'READY',
+            'payment_status' => 'PAID',
+            'completed_at' => null,
+        ]);
+
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_TRANSACTION_STATUS',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
 
     public function test_new_order_can_be_cancelled(): void
     {
