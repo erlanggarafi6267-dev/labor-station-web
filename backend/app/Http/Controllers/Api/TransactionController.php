@@ -109,13 +109,12 @@ class TransactionController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
-        if (!$isOwner) {
-            $transactions->getCollection()->each(
-                fn (Transaction $transaction) => $this->hideOwnerOnlyFinancialFields(
-                    $transaction
-                )
-            );
-        }
+        $transactions->getCollection()->each(
+            fn (Transaction $transaction) => $this->applyFinancialVisibility(
+                $transaction,
+                $isOwner
+            )
+        );
 
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
@@ -154,9 +153,7 @@ class TransactionController extends Controller
 
         $transaction = Transaction::with($relations)->findOrFail($id);
 
-        if (!$isOwner) {
-            $this->hideOwnerOnlyFinancialFields($transaction);
-        }
+        $this->applyFinancialVisibility($transaction, $isOwner);
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
@@ -549,9 +546,10 @@ class TransactionController extends Controller
             'payment',
         ]);
 
-        $this->hideOwnerOnlyPayoutFieldsForNonOwner(
+        $actor = User::query()->with('role')->findOrFail($actorId);
+        $this->applyFinancialVisibility(
             $transaction,
-            $actorId
+            $actor->role?->slug === 'owner'
         );
 
         return response()->json([
@@ -564,35 +562,32 @@ class TransactionController extends Controller
      * Keep internal GrabFood payout accounting fields Owner-only on every
      * transaction response path, including create responses.
      */
-    private function hideOwnerOnlyPayoutFieldsForNonOwner(
-        Transaction $transaction,
-        int $actorId
-    ): void {
-        $isOwner = User::query()
-            ->whereKey($actorId)
-            ->whereHas('role', fn ($query) => $query->where('slug', 'owner'))
-            ->exists();
-
-        if (!$isOwner) {
-            $this->hideOwnerOnlyFinancialFields($transaction);
-        }
-    }
-
     /**
-     * Restrict internal payout and cash-handling details to Owners.
+     * Apply response-level financial property authorization.
+     * Payment model attributes are private by default and only revealed to Owners.
      */
-    private function hideOwnerOnlyFinancialFields(Transaction $transaction): void
-    {
-        $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
-
+    private function applyFinancialVisibility(
+        Transaction $transaction,
+        bool $isOwner
+    ): void {
         $payment = $transaction->getRelation('payment');
 
-        if ($payment) {
-            $payment->makeHidden([
+        if ($isOwner) {
+            $payment?->makeVisible([
                 'cash_received',
                 'change_amount',
                 'verified_by',
             ]);
+
+            return;
         }
+
+        $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
+
+        $payment?->makeHidden([
+            'cash_received',
+            'change_amount',
+            'verified_by',
+        ]);
     }
 }
