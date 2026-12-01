@@ -1,49 +1,7 @@
     "use client";
 
     import { FormEvent, useCallback, useEffect, useState } from "react";
-
-const API_URL = (
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8000/api"
-).replace(/\/$/, "");
-
-function getCookie(name: string): string | null {
-  const cookie = document.cookie
-    .split("; ")
-    .find((item) => item.startsWith(`${name}=`));
-
-  return cookie
-    ? decodeURIComponent(cookie.substring(name.length + 1))
-    : null;
-}
-
-async function getCsrfToken(): Promise<string> {
-  let token = getCookie("XSRF-TOKEN");
-
-  if (!token) {
-    const csrfUrl = API_URL.replace(/\/api$/, "");
-
-    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
-      method: "GET",
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error("Gagal mengambil CSRF token.");
-    }
-
-    token = getCookie("XSRF-TOKEN");
-  }
-
-  if (!token) {
-    throw new Error("CSRF token tidak ditemukan.");
-  }
-
-  return token;
-}
+    import { apiRequest } from "@/lib/api";
 
     type User = {
     id: number;
@@ -178,14 +136,7 @@ async function getCsrfToken(): Promise<string> {
 
     async function checkSession() {
         try {
-        const response = await fetch(`${API_URL}/me`, {
-            method: "GET",
-            credentials: "include",
-            headers: {
-            Accept: "application/json",
-            },
-            cache: "no-store",
-        });
+        const response = await apiRequest("/me");
 
         if (!response.ok) {
             window.location.replace("/");
@@ -243,16 +194,8 @@ async function getCsrfToken(): Promise<string> {
         params.set("action", action);
         }
 
-        const response = await fetch(
-        `${API_URL}/owner/audit-logs?${params.toString()}`,
-        {
-            method: "GET",
-            credentials: "include",
-            headers: {
-            Accept: "application/json",
-            },
-            cache: "no-store",
-        }
+        const response = await apiRequest(
+            `/owner/audit-logs?${params.toString()}`
         );
 
         if (response.status === 401) {
@@ -332,15 +275,8 @@ async function getCsrfToken(): Promise<string> {
     setLoggingOut(true);
 
     try {
-        const csrfToken = await getCsrfToken();
-
-        const response = await fetch(`${API_URL}/logout`, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-            Accept: "application/json",
-            "X-XSRF-TOKEN": csrfToken,
-        },
+        const response = await apiRequest("/logout", {
+            method: "POST",
         });
 
         if (!response.ok) {
