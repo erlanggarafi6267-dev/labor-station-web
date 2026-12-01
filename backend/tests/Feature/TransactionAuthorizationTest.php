@@ -124,7 +124,10 @@ class TransactionAuthorizationTest extends TestCase
             ->assertJsonMissingPath('data.platform_deduction')
             ->assertJsonMissingPath('data.net_payout')
             ->assertJsonMissingPath('data.payout_status')
-            ->assertJsonMissingPath('data.payout_date');
+            ->assertJsonMissingPath('data.payout_date')
+            ->assertJsonMissingPath('data.payment.cash_received')
+            ->assertJsonMissingPath('data.payment.change_amount')
+            ->assertJsonMissingPath('data.payment.verified_by');
     }
 
     public function test_staff_transaction_list_and_detail_do_not_expose_owner_payout_fields(): void
@@ -149,13 +152,26 @@ class TransactionAuthorizationTest extends TestCase
             'payout_date' => now(),
         ]);
 
+        $transaction->payment()->create([
+            'verified_by' => $staff->id,
+            'method' => 'CASH',
+            'amount' => 50000,
+            'cash_received' => 60000,
+            'change_amount' => 10000,
+            'reference_number' => null,
+            'paid_at' => now(),
+        ]);
+
         $this->actingAs($staff, 'sanctum')
             ->getJson('/api/transactions')
             ->assertOk()
             ->assertJsonMissingPath('data.data.0.platform_deduction')
             ->assertJsonMissingPath('data.data.0.net_payout')
             ->assertJsonMissingPath('data.data.0.payout_status')
-            ->assertJsonMissingPath('data.data.0.payout_date');
+            ->assertJsonMissingPath('data.data.0.payout_date')
+            ->assertJsonMissingPath('data.data.0.payment.cash_received')
+            ->assertJsonMissingPath('data.data.0.payment.change_amount')
+            ->assertJsonMissingPath('data.data.0.payment.verified_by');
 
         $this->actingAs($staff, 'sanctum')
             ->getJson("/api/transactions/{$transaction->id}")
@@ -194,19 +210,35 @@ class TransactionAuthorizationTest extends TestCase
             'payout_date' => now(),
         ]);
 
+        $transaction->payment()->create([
+            'verified_by' => $owner->id,
+            'method' => 'CASH',
+            'amount' => 50000,
+            'cash_received' => 60000,
+            'change_amount' => 10000,
+            'reference_number' => null,
+            'paid_at' => now(),
+        ]);
+
         $this->actingAs($owner, 'sanctum')
             ->getJson('/api/transactions')
             ->assertOk()
             ->assertJsonPath('data.data.0.platform_deduction', 5000)
             ->assertJsonPath('data.data.0.net_payout', 45000)
-            ->assertJsonPath('data.data.0.payout_status', 'PAID_OUT');
+            ->assertJsonPath('data.data.0.payout_status', 'PAID_OUT')
+            ->assertJsonPath('data.data.0.payment.cash_received', 60000)
+            ->assertJsonPath('data.data.0.payment.change_amount', 10000)
+            ->assertJsonPath('data.data.0.payment.verified_by', $owner->id);
 
         $this->actingAs($owner, 'sanctum')
             ->getJson("/api/transactions/{$transaction->id}")
             ->assertOk()
             ->assertJsonPath('data.platform_deduction', 5000)
             ->assertJsonPath('data.net_payout', 45000)
-            ->assertJsonPath('data.payout_status', 'PAID_OUT');
+            ->assertJsonPath('data.payout_status', 'PAID_OUT')
+            ->assertJsonPath('data.payment.cash_received', 60000)
+            ->assertJsonPath('data.payment.change_amount', 10000)
+            ->assertJsonPath('data.payment.verified_by', $owner->id);
     }
 
 
