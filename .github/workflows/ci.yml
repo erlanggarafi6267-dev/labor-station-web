@@ -164,25 +164,25 @@ jobs:
 
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -At -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Payout Integrity', 'ci-payout-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
 
-          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -At -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, payout_status, created_at, updated_at) VALUES ('CI-PAYOUT-INTEGRITY', \${USER_ID}, 'GRABFOOD', 'COMPLETED', 'PAID', 50000, 0, 50000, 'PENDING', NOW(), NOW()) RETURNING id;")
+          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -At -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, payout_status, created_at, updated_at) VALUES ('CI-PAYOUT-INTEGRITY', ${USER_ID}, 'GRABFOOD', 'COMPLETED', 'PAID', 50000, 0, 50000, 'PENDING', NOW(), NOW()) RETURNING id;")
 
-          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 5000, net_payout = 45000, payout_status = 'PAID_OUT' WHERE id = \${TRANSACTION_ID};"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 5000, net_payout = 45000, payout_status = 'PAID_OUT' WHERE id = ${TRANSACTION_ID};"
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 50001, net_payout = -1 WHERE id = \${TRANSACTION_ID};" > /tmp/payout-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 50001, net_payout = -1 WHERE id = ${TRANSACTION_ID};" > /tmp/payout-check.log 2>&1; then
             echo "Inconsistent payout amounts unexpectedly persisted."
             exit 1
           fi
 
           grep -q "transactions_payout_amounts_consistent_check" /tmp/payout-check.log
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (\${TRANSACTION_ID}, 'CASH', 50000, 60000, 999, NOW(), NOW(), NOW());" > /tmp/cash-change-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 999, NOW(), NOW(), NOW());" > /tmp/cash-change-check.log 2>&1; then
             echo "CASH payment with an inconsistent change amount unexpectedly persisted."
             exit 1
           fi
 
           grep -q "payments_amount_and_cash_consistent_check" /tmp/cash-change-check.log
 
-          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (\${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
 
   frontend:
     name: Frontend lint, typecheck and build
