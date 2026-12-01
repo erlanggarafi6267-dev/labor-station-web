@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
+use App\Models\User;
+use App\Support\StockQuantity;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,16 +18,12 @@ use Illuminate\Validation\ValidationException;
 class InventoryController extends Controller
 {
     /**
-     * DECIMAL(14,3):
-     * 11 digit sebelum koma dan 3 digit sesudah koma.
-     */
-    private const MAX_STOCK_MILLI = 99999999999999;
-
-    /**
      * Menampilkan ringkasan dan daftar bahan baku.
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'status' => [
@@ -46,10 +45,9 @@ class InventoryController extends Controller
         $query = Ingredient::query()
             ->when(
                 !empty($validated['search']),
-                fn ($builder) => $builder->where(
-                    'name',
-                    'ILIKE',
-                    '%' . $validated['search'] . '%'
+                fn ($builder) => $builder->whereRaw(
+                    'LOWER(name) LIKE ?',
+                    ['%' . mb_strtolower($validated['search']) . '%']
                 )
             )
             ->when(
@@ -81,6 +79,12 @@ class InventoryController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $ingredients->setCollection(
+            $ingredients->getCollection()->map(
+                fn (Ingredient $ingredient) => $this->ingredientPayload($ingredient)
+            )
+        );
+
         $summary = [
             'total' => Ingredient::where('is_active', true)->count(),
 
@@ -107,6 +111,8 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -151,6 +157,8 @@ class InventoryController extends Controller
             $validated,
             $request
         ) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.manage');
+
             $initialStock = $this->toMilliUnits(
                 $validated['current_stock'] ?? '0'
             );
@@ -194,7 +202,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Bahan baku berhasil ditambahkan.',
-            'data' => $ingredient->refresh(),
+            'data' => $this->ingredientPayload($ingredient->refresh()),
         ], 201);
     }
 
@@ -204,6 +212,8 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -240,15 +250,30 @@ class InventoryController extends Controller
             $request,
             $id
         ) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.manage');
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
+
+            $requestedUnit = trim($validated['unit']);
+            $hasStockHistory = $ingredient->stockMovements()->exists()
+                || $this->toMilliUnits($ingredient->current_stock) > 0
+                || $this->toMilliUnits($ingredient->minimum_stock) > 0;
+
+            if ($requestedUnit !== $ingredient->unit && $hasStockHistory) {
+                throw ValidationException::withMessages([
+                    'unit' => [
+                        'Satuan tidak dapat diubah setelah stok, batas minimum, atau riwayat pergerakan dikonfigurasi. Buat bahan baku baru untuk satuan berbeda.',
+                    ],
+                ]);
+            }
 
             $before = $this->ingredientSnapshot($ingredient);
 
             $ingredient->update([
                 'name' => trim($validated['name']),
-                'unit' => trim($validated['unit']),
+                'unit' => $requestedUnit,
                 'minimum_stock' => $this->formatMilliUnits(
                     $this->toMilliUnits($validated['minimum_stock'])
                 ),
@@ -272,7 +297,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
-            'data' => $ingredient,
+            'data' => $this->ingredientPayload($ingredient),
         ]);
     }
 
@@ -281,7 +306,11 @@ class InventoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         DB::transaction(function () use ($request, $id) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.manage');
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -323,6 +352,8 @@ class InventoryController extends Controller
      */
     public function move(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
         $validated = $request->validate([
             'type' => [
                 'required',
@@ -364,6 +395,8 @@ class InventoryController extends Controller
             $id,
             $request
         ) {
+            $this->assertInventoryPermissionInTransaction($request, 'inventory.stock.manage');
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -387,7 +420,7 @@ class InventoryController extends Controller
             if ($validated['type'] === 'IN') {
                 if (
                     $quantity >
-                    self::MAX_STOCK_MILLI - $before
+                    StockQuantity::MAX_MILLI - $before
                 ) {
                     throw ValidationException::withMessages([
                         'quantity' => [
@@ -414,7 +447,7 @@ class InventoryController extends Controller
 
             if (
                 $after < 0 ||
-                $after > self::MAX_STOCK_MILLI
+                $after > StockQuantity::MAX_MILLI
             ) {
                 throw ValidationException::withMessages([
                     'quantity' => [
@@ -445,10 +478,10 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
-            'data' => $movement->load([
-                'ingredient',
-                'user:id,name,email',
-            ]),
+            'data' => $this->movementPayload($movement->load([
+                'ingredient:id,name,unit',
+                'user:id,name',
+            ])),
         ], 201);
     }
 
@@ -457,6 +490,8 @@ class InventoryController extends Controller
      */
     public function movements(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
         $validated = $request->validate([
             'ingredient_id' => [
                 'nullable',
@@ -492,7 +527,7 @@ class InventoryController extends Controller
         $movements = StockMovement::query()
             ->with([
                 'ingredient:id,name,unit',
-                'user:id,name,email',
+                'user:id,name',
             ])
             ->when(
                 !empty($validated['ingredient_id']),
@@ -515,10 +550,9 @@ class InventoryController extends Controller
 
                     $query->whereHas(
                         'ingredient',
-                        fn ($ingredientQuery) => $ingredientQuery->where(
-                            'name',
-                            'ILIKE',
-                            '%' . $search . '%'
+                        fn ($ingredientQuery) => $ingredientQuery->whereRaw(
+                            'LOWER(name) LIKE ?',
+                            ['%' . mb_strtolower($search) . '%']
                         )
                     );
                 }
@@ -543,6 +577,12 @@ class InventoryController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $movements->setCollection(
+            $movements->getCollection()->map(
+                fn (StockMovement $movement) => $this->movementPayload($movement)
+            )
+        );
+
         return response()->json([
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
             'data' => $movements,
@@ -554,30 +594,17 @@ class InventoryController extends Controller
      */
     private function isValidStockValue(mixed $value): bool
     {
-        if (!is_string($value) && !is_int($value) && !is_float($value)) {
-            return false;
-        }
-
-        $value = trim((string) $value);
-
-        if (!preg_match('/^\d{1,11}(?:\.\d{1,3})?$/D', $value)) {
-            return false;
-        }
-
-        return $this->toMilliUnits($value) <= self::MAX_STOCK_MILLI;
+        return StockQuantity::parse($value) !== null;
     }
 
     /**
      * Mengubah angka desimal menjadi satuan 0,001.
-     *
-     * Contoh:
-     * 12.345 menjadi 12345.
      */
     private function toMilliUnits(mixed $value): int
     {
-        $value = trim((string) $value);
+        $parsed = StockQuantity::parse($value);
 
-        if (!preg_match('/^(\d{1,11})(?:\.(\d{1,3}))?$/D', $value, $matches)) {
+        if ($parsed === null) {
             throw ValidationException::withMessages([
                 'quantity' => [
                     'Format angka stok tidak valid.',
@@ -585,10 +612,7 @@ class InventoryController extends Controller
             ]);
         }
 
-        $whole = (int) $matches[1];
-        $fraction = str_pad($matches[2] ?? '', 3, '0');
-
-        return ($whole * 1000) + (int) $fraction;
+        return $parsed;
     }
 
     /**
@@ -596,15 +620,7 @@ class InventoryController extends Controller
      */
     private function formatMilliUnits(int $value): string
     {
-        $whole = intdiv($value, 1000);
-        $fraction = $value % 1000;
-
-        return $whole . '.' . str_pad(
-            (string) $fraction,
-            3,
-            '0',
-            STR_PAD_LEFT
-        );
+        return StockQuantity::format($value);
     }
 
     /**
@@ -640,4 +656,94 @@ class InventoryController extends Controller
             'created_at' => now(),
         ]);
     }
+
+    /**
+     * Memastikan permission tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertInventoryPermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses inventaris.'
+            );
+        }
+    }
+
+    /**
+     * Revalidasi permission inventaris dari identitas user di database.
+     */
+    private function authorizeInventoryPermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use (
+            $actorId,
+            $permission
+        ): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses inventaris.'
+            );
+        }
+    }
+
+    /**
+     * Stable API contract for ingredient records.
+     */
+    private function ingredientPayload(Ingredient $ingredient): array
+    {
+        return [
+            'id' => $ingredient->id,
+            'name' => $ingredient->name,
+            'unit' => $ingredient->unit,
+            'current_stock' => $ingredient->current_stock,
+            'minimum_stock' => $ingredient->minimum_stock,
+            'is_active' => (bool) $ingredient->is_active,
+        ];
+    }
+
+    /**
+     * Stable API contract for stock movement history.
+     */
+    private function movementPayload(StockMovement $movement): array
+    {
+        return [
+            'id' => $movement->id,
+            'type' => $movement->type,
+            'quantity' => $movement->quantity,
+            'stock_before' => $movement->stock_before,
+            'stock_after' => $movement->stock_after,
+            'reason' => $movement->reason,
+            'movement_at' => $movement->movement_at,
+            'ingredient' => $movement->relationLoaded('ingredient') && $movement->ingredient ? [
+                'id' => $movement->ingredient->id,
+                'name' => $movement->ingredient->name,
+                'unit' => $movement->ingredient->unit,
+            ] : null,
+            'user' => $movement->relationLoaded('user') && $movement->user ? [
+                'id' => $movement->user->id,
+                'name' => $movement->user->name,
+            ] : null,
+        ];
+    }
+
+
 }

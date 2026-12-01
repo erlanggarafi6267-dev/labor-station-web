@@ -18,20 +18,26 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend tests (PHPUnit / SQLite)
+    name: Backend tests (PHPUnit / SQLite, PHP ${{ matrix.php-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.4', '8.5']
+    env:
+      APP_ENV: testing
     defaults:
       run:
         working-directory: backend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: '8.5'
-          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
+          php-version: ${{ matrix.php-version }}
+          extensions: mbstring, pdo_sqlite, sqlite3, pdo_mysql, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
           coverage: none
 
       - name: Validate Composer configuration
@@ -40,11 +46,145 @@ jobs:
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
+      - name: Audit production PHP dependencies
+        run: composer audit --locked --no-dev
+
+      - name: Validate production security configuration
+        run: |
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= DB_SSLMODE=disable SESSION_SECURE_COOKIE=false SESSION_HTTP_ONLY=false SESSION_ENCRYPT=false php artisan config:cache
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= DB_SSLMODE=disable SESSION_SECURE_COOKIE=false SESSION_HTTP_ONLY=false SESSION_ENCRYPT=false php -r '
+            require "vendor/autoload.php";
+            $app = require "bootstrap/app.php";
+            $app->make("Illuminate\\Contracts\\Console\\Kernel")->bootstrap();
+
+            $checks = [
+                config("session.secure") === true,
+                config("session.http_only") === true,
+                config("session.encrypt") === true,
+                config("database.connections.pgsql.sslmode") === "verify-full",
+                config("cors.allowed_origins") === ["https://pos.example.test"],
+                config("sanctum.stateful") === ["pos.example.test"],
+            ];
+
+            if (in_array(false, $checks, true)) {
+                fwrite(STDERR, "Production security configuration validation failed.\\n");
+                exit(1);
+            }
+          '
+          php artisan config:clear
+
+          # Exercise MySQL TLS options on PHP 8.4 and PHP 8.5.
+          touch /tmp/labor-station-mysql-ca.pem
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=mysql DB_DATABASE=labor_station DB_URL= MYSQL_ATTR_SSL_CA=/tmp/labor-station-mysql-ca.pem php artisan config:cache
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=mysql DB_DATABASE=labor_station DB_URL= MYSQL_ATTR_SSL_CA=/tmp/labor-station-mysql-ca.pem php -r '
+            require "vendor/autoload.php";
+            $app = require "bootstrap/app.php";
+            $app->make("Illuminate\\Contracts\\Console\\Kernel")->bootstrap();
+
+            $mysqlOptions = config("database.connections.mysql.options");
+            $checks = [
+                config("database.default") === "mysql",
+                in_array("/tmp/labor-station-mysql-ca.pem", $mysqlOptions, true),
+                in_array(true, $mysqlOptions, true),
+            ];
+
+            if (in_array(false, $checks, true)) {
+                fwrite(STDERR, "Production MySQL TLS configuration validation failed.\n");
+                exit(1);
+            }
+          '
+          php artisan config:clear
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=mysql DB_DATABASE=labor_station DB_URL= MYSQL_ATTR_SSL_CA= php artisan config:cache >/dev/null 2>&1; then
+            echo "Production MySQL unexpectedly accepted a missing CA certificate."
+            exit 1
+          fi
+          php artisan config:clear
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS='*' SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan config:cache >/dev/null 2>&1; then
+            echo "Production CORS unexpectedly accepted a wildcard origin."
+            exit 1
+          fi
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=localhost DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan config:cache >/dev/null 2>&1; then
+            echo "Production Sanctum unexpectedly accepted a loopback stateful domain."
+            exit 1
+          fi
+
+          php artisan config:clear
+
+      - name: Prepare empty test environment file
+        run: touch .env
+
+      - name: Validate PHP syntax
+        run: find app routes config database/migrations tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
       - name: Run backend test suite
         run: php artisan test
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+  backend-postgres:
+    name: Backend tests (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: labor_station_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d labor_station_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_pgsql, pgsql, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
+          coverage: none
+
+      - name: Validate Composer configuration
+        run: composer validate --strict
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Audit production PHP dependencies
+        run: composer audit --locked --no-dev
+
+      - name: Prepare empty test environment file
+        run: touch .env
+
+      - name: Validate PHP syntax
+        run: find app routes config database/migrations tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Run backend test suite on PostgreSQL
+        run: vendor/bin/phpunit --configuration phpunit.postgres.xml
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: labor_station_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          DB_URL: ""
 
   frontend:
     name: Frontend lint, typecheck and build
@@ -54,10 +194,10 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -65,6 +205,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Audit production frontend dependencies
+        run: npm audit --omit=dev
 
       - name: Run ESLint
         run: npm run lint
@@ -74,3 +217,5 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: https://api.labor-station.invalid/api

@@ -4,17 +4,29 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 
 class AuditLogController extends Controller
 {
+    private function authorizeOwner(Request $request): void
+    {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            abort(403, 'Akses hanya untuk Owner.');
+        }
+    }
+
     /**
      * Menampilkan riwayat aktivitas.
      * Hanya dapat diakses oleh Owner melalui middleware.
      */
     public function index(Request $request)
     {
+        $this->authorizeOwner($request);
+
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
@@ -41,12 +53,12 @@ class AuditLogController extends Controller
 
                 $query->where(function ($subQuery) use ($search) {
                     $subQuery
-                        ->where('action', 'ILIKE', "%{$search}%")
-                        ->orWhere('entity_type', 'ILIKE', "%{$search}%")
+                        ->where('action', 'LIKE', "%{$search}%")
+                        ->orWhere('entity_type', 'LIKE', "%{$search}%")
                         ->orWhereHas('user', function ($userQuery) use ($search) {
                             $userQuery
-                                ->where('name', 'ILIKE', "%{$search}%")
-                                ->orWhere('email', 'ILIKE', "%{$search}%");
+                                ->where('name', 'LIKE', "%{$search}%")
+                                ->orWhere('email', 'LIKE', "%{$search}%");
                         });
                 });
             })
@@ -99,6 +111,10 @@ class AuditLogController extends Controller
             ->paginate($filters['per_page'] ?? 15)
             ->withQueryString();
 
+        $logs->setCollection($logs->getCollection()->map(
+            fn (AuditLog $log) => $this->serializeLog($log)
+        ));
+
         return response()->json([
             'message' => 'Riwayat aktivitas berhasil diambil.',
             'data' => $logs,
@@ -108,8 +124,10 @@ class AuditLogController extends Controller
     /**
      * Menampilkan detail satu aktivitas.
      */
-    public function show(int $id)
+    public function show(Request $request, int $id)
     {
+        $this->authorizeOwner($request);
+
         $log = AuditLog::with([
             'user:id,name,email,role_id',
             'user.role:id,name,slug',
@@ -117,7 +135,40 @@ class AuditLogController extends Controller
 
         return response()->json([
             'message' => 'Detail aktivitas berhasil diambil.',
-            'data' => $log,
+            'data' => $this->serializeLog($log),
         ]);
     }
+    private function serializeLog(AuditLog $log): array
+    {
+        return [
+            'id' => $log->id,
+            'user' => $log->user ? [
+                'id' => $log->user->id,
+                'name' => $log->user->name,
+                'role' => $log->user->role?->slug,
+            ] : null,
+            'action' => $log->action,
+            'entity_type' => $log->entity_type,
+            'entity_id' => $log->entity_id,
+            'metadata' => $this->sanitizeMetadata($log->metadata ?? []),
+            'created_at' => $log->created_at,
+        ];
+    }
+    private function sanitizeMetadata(array $metadata): array
+    {
+        $safe = [];
+
+        foreach ($metadata as $key => $value) {
+            if (preg_match('/password|token|secret|authorization|cookie|credential|api[_-]?key/i', (string) $key)) {
+                continue;
+            }
+
+            $safe[$key] = is_array($value)
+                ? $this->sanitizeMetadata($value)
+                : $value;
+        }
+
+        return $safe;
+    }
+
 }

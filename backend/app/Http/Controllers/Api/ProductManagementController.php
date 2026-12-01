@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,17 @@ class ProductManagementController extends Controller
     /**
      * Nilai maksimum BIGINT signed PostgreSQL.
      */
+    private function authorizePermission(Request $request, string $permission): User
+    {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            abort(403, 'Kamu tidak memiliki izin untuk melakukan tindakan ini.');
+        }
+
+        return $actor;
+    }
+
     private const MAX_PRICE = '9223372036854775807';
 
     /**
@@ -25,6 +37,8 @@ class ProductManagementController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizePermission($request, 'product.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'category_id' => [
@@ -61,8 +75,8 @@ class ProductManagementController extends Controller
 
             $query->where(function ($builder) use ($search) {
                 $builder
-                    ->where('name', 'ILIKE', "%{$search}%")
-                    ->orWhere('sku', 'ILIKE', "%{$search}%");
+                    ->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%'])
+                    ->orWhereRaw('LOWER(sku) LIKE ?', ['%' . mb_strtolower($search) . '%']);
             });
         }
 
@@ -84,6 +98,12 @@ class ProductManagementController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $products->setCollection(
+            $products->getCollection()->map(
+                fn (Product $product) => $this->productPayload($product)
+            )
+        );
+
         return response()->json([
             'message' => 'Daftar produk berhasil diambil.',
             'data' => $products,
@@ -93,8 +113,10 @@ class ProductManagementController extends Controller
     /**
      * Detail produk, termasuk produk yang diarsipkan.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizePermission($request, 'product.view');
+
         $product = Product::withTrashed()
             ->with([
                 'category',
@@ -104,8 +126,32 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Detail produk berhasil diambil.',
-            'data' => $product,
+            'data' => $this->productPayload($product),
         ]);
+    }
+
+    private function actorHasPermission(Request $request, string $permission): bool
+    {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+        return $actor->hasPermission($permission);
+    }
+
+    /**
+     * Memastikan permission produk tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertProductPermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            abort(403, 'Kamu tidak memiliki izin untuk melakukan tindakan ini.');
+        }
     }
 
     /**
@@ -113,6 +159,8 @@ class ProductManagementController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizePermission($request, 'product.create');
+
         $validated = $request->validate([
             'category_id' => [
                 'required',
@@ -179,6 +227,8 @@ class ProductManagementController extends Controller
             $validated,
             $request
         ) {
+            $this->assertProductPermissionInTransaction($request, 'product.create');
+
             $category = Category::query()
                 ->lockForUpdate()
                 ->findOrFail($validated['category_id']);
@@ -256,7 +306,7 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Produk berhasil ditambahkan.',
-            'data' => $product,
+            'data' => $this->productPayload($product),
         ], 201);
     }
 
@@ -331,7 +381,7 @@ class ProductManagementController extends Controller
         }
 
         foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
+            if (!$this->actorHasPermission($request, $permission)) {
                 return response()->json([
                     'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
                     'required_permission' => $permission,
@@ -429,8 +479,13 @@ class ProductManagementController extends Controller
         $result = DB::transaction(function () use (
             $id,
             $validated,
-            $request
+            $request,
+            $permissionChecks
         ) {
+            foreach ($permissionChecks as $permission) {
+                $this->assertProductPermissionInTransaction($request, $permission);
+            }
+
             $product = Product::withTrashed()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -477,8 +532,7 @@ class ProductManagementController extends Controller
                 $offlineStatus,
                 $grabfoodStatus,
                 $submittedPrices,
-                $product,
-                $willActivate
+                $product
             );
 
             if (!empty($priceErrors)) {
@@ -586,7 +640,7 @@ class ProductManagementController extends Controller
             'message' => $result['was_restored']
                 ? 'Produk berhasil diaktifkan kembali.'
                 : 'Produk berhasil diperbarui.',
-            'data' => $result['product'],
+            'data' => $this->productPayload($result['product']),
         ]);
     }
 
@@ -595,7 +649,11 @@ class ProductManagementController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizePermission($request, 'product.delete');
+
         DB::transaction(function () use ($id, $request) {
+            $this->assertProductPermissionInTransaction($request, 'product.delete');
+
             $product = Product::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -665,8 +723,7 @@ class ProductManagementController extends Controller
         string $offlineStatus,
         string $grabfoodStatus,
         $submittedPrices,
-        ?Product $product = null,
-        bool $allowInactiveExistingPrice = false
+        ?Product $product = null
     ): array {
         $errors = [];
 
@@ -696,12 +753,9 @@ class ProductManagementController extends Controller
                 )
                 : null;
 
+            // Harga tersimpan tetap valid ketika channel diaktifkan kembali.
             $hasExistingPrice = $existingPriceQuery
                 ? $existingPriceQuery
-                    ->when(
-                        !$allowInactiveExistingPrice,
-                        fn ($query) => $query->where('is_active', true)
-                    )
                     ->where('price', '>', 0)
                     ->exists()
                 : false;
@@ -766,4 +820,40 @@ class ProductManagementController extends Controller
             'created_at' => now(),
         ]);
     }
+
+    /**
+     * Stable response allowlist for product management endpoints.
+     */
+    private function productPayload(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'category_id' => $product->category_id,
+            'name' => $product->name,
+            'slug' => $product->slug,
+            'sku' => $product->sku,
+            'description' => $product->description,
+            'image_path' => $product->image_path,
+            'temperature_options' => $product->temperature_options,
+            'is_active' => (bool) $product->is_active,
+            'offline_status' => $product->offline_status,
+            'grabfood_status' => $product->grabfood_status,
+            'category' => $product->relationLoaded('category') && $product->category ? [
+                'id' => $product->category->id,
+                'name' => $product->category->name,
+                'slug' => $product->category->slug,
+                'is_active' => (bool) $product->category->is_active,
+            ] : null,
+            'prices' => $product->relationLoaded('prices')
+                ? $product->prices->map(fn (ProductPrice $price) => [
+                    'id' => $price->id,
+                    'sales_channel' => $price->sales_channel,
+                    'price' => $price->price,
+                    'is_active' => (bool) $price->is_active,
+                ])->values()->all()
+                : [],
+        ];
+    }
+
+
 }

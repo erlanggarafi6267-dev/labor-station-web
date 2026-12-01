@@ -99,6 +99,21 @@ return [
 
     'key' => env('APP_KEY'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Initial Owner Bootstrap
+    |--------------------------------------------------------------------------
+    |
+    | These values are used only by the explicit OwnerSeeder command.
+    | Keep OWNER_PASSWORD in the deployment secret store, never in source.
+    |
+    */
+    'owner_bootstrap' => [
+        'name' => env('OWNER_NAME', 'Owner LABOR_STATION'),
+        'email' => env('OWNER_EMAIL'),
+        'password' => env('OWNER_PASSWORD'),
+    ],
+
     'previous_keys' => [
         ...array_filter(
             explode(',', (string) env('APP_PREVIOUS_KEYS', ''))

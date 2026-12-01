@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -76,6 +77,15 @@ class OrderStatusSecurityTest extends TestCase
             'id' => $transaction->id,
             'order_status' => 'PREPARING',
         ]);
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'TRANSACTION_STATUS_CHANGED')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->user_id);
+        $this->assertSame('NEW', $auditLog->metadata['from_status']);
+        $this->assertSame('PREPARING', $auditLog->metadata['to_status']);
     }
 
     public function test_preparing_order_can_move_to_ready(): void
@@ -100,13 +110,14 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
-    public function test_ready_order_can_move_to_completed(): void
+    public function test_ready_order_cannot_bypass_owner_inventory_completion(): void
     {
         $user = $this->createCashier('status-completed@example.com');
 
         $transaction = $this->createTransaction(
             $user,
-            orderStatus: 'READY'
+            orderStatus: 'READY',
+            paymentStatus: 'PAID'
         );
 
         $response = $this->actingAs($user, 'sanctum')
@@ -114,18 +125,15 @@ class OrderStatusSecurityTest extends TestCase
                 'order_status' => 'COMPLETED',
             ]);
 
-        $response->assertOk();
+        $response->assertUnprocessable();
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
-            'order_status' => 'COMPLETED',
+            'order_status' => 'READY',
+            'payment_status' => 'PAID',
         ]);
 
-        $this->assertNotNull(
-            DB::table('transactions')
-                ->where('id', $transaction->id)
-                ->value('completed_at')
-        );
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
     }
 
     public function test_new_order_can_be_cancelled(): void
@@ -276,6 +284,41 @@ class OrderStatusSecurityTest extends TestCase
 
         $response->assertUnauthorized();
 
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+        ]);
+    }
+
+    public function test_status_response_excludes_internal_fields(): void
+    {
+        $user = $this->createCashier('status-payload@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.order_status', 'PREPARING')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.payment.verified_by');
+    }
+
+    public function test_status_controller_rechecks_permission_without_permission_middleware(): void
+    {
+        $user = $this->createCashier('status-bypass@example.com', false);
+        $transaction = $this->createTransaction($user);
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ]);
+
+        $response->assertForbidden();
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
             'order_status' => 'NEW',

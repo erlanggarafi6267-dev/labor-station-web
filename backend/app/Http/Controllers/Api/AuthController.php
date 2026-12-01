@@ -14,6 +14,12 @@ use Laravel\Sanctum\PersonalAccessToken;
 class AuthController extends Controller
 {
     /**
+     * Fixed bcrypt hash used to keep unknown-account login checks expensive.
+     * This value is not a credential and must never be replaced with a real user's hash.
+     */
+    private const DUMMY_PASSWORD_HASH = '$2y$12$9f.oxcCCvJ7DK.Pz7NxuAed4btJUUsxXBsmM2bX/hQCcUl.BtCFNi';
+
+    /**
      * Menyimpan catatan aktivitas autentikasi.
      */
     private function writeAuditLog(
@@ -49,11 +55,16 @@ class AuthController extends Controller
             ->where('email', $credentials['email'])
             ->first();
 
+        // Always perform a bcrypt verification, even when the email is unknown,
+        // to reduce account-enumeration timing differences.
+        $passwordHash = $user?->password ?? self::DUMMY_PASSWORD_HASH;
+        $passwordValid = Hash::check(
+            $credentials['password'],
+            $passwordHash
+        );
+
         // LOGIN GAGAL
-        if (
-            !$user ||
-            !Hash::check($credentials['password'], $user->password)
-        ) {
+        if (!$user || !$passwordValid) {
             $this->writeAuditLog(
                 $request,
                 $user?->id,
@@ -81,9 +92,9 @@ class AuthController extends Controller
                 ]
             );
 
-            return response()->json([
-                'message' => 'Akun belum memiliki role.',
-            ], 403);
+            throw ValidationException::withMessages([
+                'email' => ['Email atau password tidak valid.'],
+            ]);
         }
 
         // LOGIN MENGGUNAKAN SESSION WEB
@@ -146,6 +157,9 @@ class AuthController extends Controller
             $request->session()->invalidate();
 
             $request->session()->regenerateToken();
+
+            // Clear cached guards so long-lived workers cannot reuse this identity.
+            Auth::forgetGuards();
         }
 
         return response()->json([

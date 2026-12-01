@@ -1,7 +1,49 @@
 <?php
 
 use Illuminate\Support\Str;
-use Pdo\Mysql;
+
+// PHP 8.4+ exposes driver constants through Pdo\\Mysql. Keep the declared
+// PHP 8.3 minimum working by falling back to the legacy PDO constants.
+$mysqlSslCaAttribute = defined('Pdo\\Mysql::ATTR_SSL_CA')
+    ? constant('Pdo\\Mysql::ATTR_SSL_CA')
+    : (defined('PDO::MYSQL_ATTR_SSL_CA') ? constant('PDO::MYSQL_ATTR_SSL_CA') : null);
+$mysqlSslVerifyAttribute = defined('Pdo\\Mysql::ATTR_SSL_VERIFY_SERVER_CERT')
+    ? constant('Pdo\\Mysql::ATTR_SSL_VERIFY_SERVER_CERT')
+    : (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')
+        ? constant('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')
+        : null);
+$mysqlSslCaPath = env('MYSQL_ATTR_SSL_CA');
+$mysqlSslOptions = [];
+
+if (extension_loaded('pdo_mysql')) {
+    if ($mysqlSslCaAttribute !== null && is_string($mysqlSslCaPath) && trim($mysqlSslCaPath) !== '') {
+        $mysqlSslOptions[$mysqlSslCaAttribute] = $mysqlSslCaPath;
+    }
+
+    if ($mysqlSslVerifyAttribute !== null) {
+        // Production MySQL connections must validate the server certificate.
+        $mysqlSslOptions[$mysqlSslVerifyAttribute] = env('APP_ENV', 'production') === 'production';
+    }
+}
+
+if (
+    env('APP_ENV', 'production') === 'production'
+    && in_array(env('DB_CONNECTION', 'sqlite'), ['mysql', 'mariadb'], true)
+) {
+    if (
+        !extension_loaded('pdo_mysql')
+        || $mysqlSslCaAttribute === null
+        || $mysqlSslVerifyAttribute === null
+        || !is_string($mysqlSslCaPath)
+        || trim($mysqlSslCaPath) === ''
+        || !is_file($mysqlSslCaPath)
+        || !is_readable($mysqlSslCaPath)
+    ) {
+        throw new \RuntimeException(
+            'Production MySQL/MariaDB requires pdo_mysql and a readable MYSQL_ATTR_SSL_CA certificate file.'
+        );
+    }
+}
 
 return [
 
@@ -59,9 +101,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            'options' => $mysqlSslOptions,
         ],
 
         'mariadb' => [
@@ -79,9 +119,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            'options' => $mysqlSslOptions,
         ],
 
         'pgsql' => [
@@ -96,7 +134,9 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
-            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'sslmode' => env('APP_ENV', 'production') === 'production'
+                ? 'verify-full'
+                : env('DB_SSLMODE', 'prefer'),
         ],
 
         'sqlsrv' => [
