@@ -40,6 +40,12 @@ class ExpenseController extends Controller
                 'string',
                 'max:100',
             ],
+            'per_page' => [
+                'nullable',
+                'integer',
+                'min:1',
+                'max:100',
+            ],
         ]);
 
         $expenses = Expense::query()
@@ -89,7 +95,8 @@ class ExpenseController extends Controller
             )
             ->orderByDesc('expense_date')
             ->orderByDesc('id')
-            ->paginate(15);
+            ->paginate($validated['per_page'] ?? 15)
+            ->withQueryString();
 
         return response()->json([
             'message' => 'Daftar pengeluaran berhasil diambil.',
