@@ -137,4 +137,30 @@ class OwnerSeederSecurityTest extends TestCase
 
         (new OwnerSeeder())->run();
     }
+
+    public function test_owner_seeder_rejects_names_exceeding_database_limit(): void
+    {
+        config([
+            'services.owner_seed.name' => str_repeat('A', 256),
+            'services.owner_seed.email' => 'bootstrap-owner@example.test',
+            'services.owner_seed.password' => 'A-Strong-Owner-Secret-2026!',
+        ]);
+
+        $this->expectException(RuntimeException::class);
+
+        (new OwnerSeeder())->run();
+    }
+
+    public function test_owner_seeder_rejects_passwords_over_bcrypt_byte_limit(): void
+    {
+        $this->configureOwnerSeed(
+            'bootstrap-owner@example.test',
+            str_repeat('A', 73)
+        );
+
+        $this->expectException(RuntimeException::class);
+
+        (new OwnerSeeder())->run();
+    }
+
 }
