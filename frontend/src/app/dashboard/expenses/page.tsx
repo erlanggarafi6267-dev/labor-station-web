@@ -304,6 +304,8 @@ export default function ExpensesPage() {
     let active = true;
 
     async function fetchExpenses() {
+      setLoading(true);
+
       try {
         const params = new URLSearchParams({
           page: String(page),
