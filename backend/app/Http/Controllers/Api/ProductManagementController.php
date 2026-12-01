@@ -136,6 +136,7 @@ class ProductManagementController extends Controller
             'description' => [
                 'nullable',
                 'string',
+                'max:5000',
             ],
             'image_path' => [
                 'nullable',
@@ -383,6 +384,7 @@ class ProductManagementController extends Controller
                 'sometimes',
                 'nullable',
                 'string',
+                'max:5000',
             ],
             'image_path' => [
                 'sometimes',
