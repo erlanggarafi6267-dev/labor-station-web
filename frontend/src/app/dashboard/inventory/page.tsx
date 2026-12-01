@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api";
 
 type Ingredient = {
@@ -125,6 +125,10 @@ export default function InventoryPage() {
     useState<Ingredient | null>(null);
 
   const [search, setSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const ingredientRequestId = useRef(0);
+  const movementRequestId = useRef(0);
+  const refreshRequestId = useRef(0);
   const [stockFilter, setStockFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("active");
 
@@ -181,13 +185,23 @@ export default function InventoryPage() {
     []
   );
 
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setSearchQuery(search.trim());
+      setIngredientPage(1);
+    }, 300);
+
+    return () => window.clearTimeout(timeout);
+  }, [search]);
+
   // =====================================================
   // FETCH DATA INVENTARIS
   // =====================================================
 
   const fetchIngredients = useCallback(async () => {
+    const requestId = ++ingredientRequestId.current;
     const params = new URLSearchParams({
-      search,
+      search: searchQuery,
       status: statusFilter,
       stock: stockFilter,
       per_page: "10",
@@ -198,18 +212,21 @@ export default function InventoryPage() {
       `/inventory?${params.toString()}`
     );
 
+    if (requestId !== ingredientRequestId.current) return;
+
     setIngredients(result.data.data);
     setIngredientPagination(result.data);
     setSummary(result.summary);
   }, [
     request,
-    search,
+    searchQuery,
     statusFilter,
     stockFilter,
     ingredientPage,
   ]);
 
   const fetchMovements = useCallback(async () => {
+    const requestId = ++movementRequestId.current;
     const params = new URLSearchParams({
       per_page: "10",
       page: String(movementPage),
@@ -219,11 +236,14 @@ export default function InventoryPage() {
       `/inventory/movements?${params.toString()}`
     );
 
+    if (requestId !== movementRequestId.current) return;
+
     setMovements(result.data.data);
     setMovementPagination(result.data);
   }, [request, movementPage]);
 
   const refreshData = useCallback(async () => {
+    const requestId = ++refreshRequestId.current;
     setLoading(true);
     setError("");
 
@@ -233,13 +253,17 @@ export default function InventoryPage() {
         fetchMovements(),
       ]);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memuat data inventaris."
-      );
+      if (requestId === refreshRequestId.current) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Gagal memuat data inventaris."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (requestId === refreshRequestId.current) {
+        setLoading(false);
+      }
     }
   }, [fetchIngredients, fetchMovements]);
 
