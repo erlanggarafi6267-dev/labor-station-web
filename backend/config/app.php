@@ -1,5 +1,12 @@
 <?php
 
+$environment = env('APP_ENV', 'production');
+$debug = (bool) env('APP_DEBUG', false);
+
+if ($environment === 'production' && $debug) {
+    throw new \\RuntimeException('APP_DEBUG must be false in production.');
+}
+
 return [
 
     /*
