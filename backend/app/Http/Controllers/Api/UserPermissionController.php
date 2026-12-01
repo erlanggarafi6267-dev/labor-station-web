@@ -31,10 +31,26 @@ class UserPermissionController extends Controller
     }
 
     /**
+     * Recheck current owner role against the database.
+     */
+    private function authorizeCurrentOwner(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            abort(403, 'Hanya Owner yang dapat mengatur permission pengguna.');
+        }
+    }
+
+    /**
      * Daftar pengguna yang dapat diatur izinnya.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $this->authorizeCurrentOwner($request);
+
         $users = User::query()
             ->with([
                 'role:id,name,slug',
@@ -64,8 +80,10 @@ class UserPermissionController extends Controller
     /**
      * Detail permission seorang pengguna.
      */
-    public function show(int $userId): JsonResponse
+    public function show(Request $request, int $userId): JsonResponse
     {
+        $this->authorizeCurrentOwner($request);
+
         $user = User::with([
             'role:id,name,slug',
             'permissions:id,name,slug',
