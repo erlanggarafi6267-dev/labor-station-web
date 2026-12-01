@@ -226,4 +226,24 @@ class UserPermissionAuthorizationTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_me_endpoint_returns_current_database_role_after_cached_role_changes(): void
+    {
+        $ownerRole = $this->createRole('owner');
+        $staffRole = $this->createRole('staff');
+        $owner = $this->createUser($ownerRole, 'me-stale-role@example.com');
+        $permission = $this->createPermission();
+
+        $owner->load('role');
+        User::query()
+            ->whereKey($owner->id)
+            ->update(['role_id' => $staffRole->id]);
+        $owner->permissions()->attach($permission->id);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.role', 'staff')
+            ->assertJsonPath('user.permissions.0', 'product.view');
+    }
+
 }
