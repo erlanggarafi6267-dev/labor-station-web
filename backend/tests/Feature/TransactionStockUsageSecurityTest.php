@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TransactionStockUsageSecurityTest extends TestCase
@@ -256,6 +257,58 @@ class TransactionStockUsageSecurityTest extends TestCase
         ]);
 
         $this->assertDatabaseCount('stock_movements', 2);
+    }
+
+    public function test_refund_rejects_mismatched_stock_ledger_without_mutating_state(): void
+    {
+        $owner = $this->createUser('usage-refund-ledger-owner@example.com');
+        $transaction = $this->createPaidCompletedTransaction($owner);
+        $ingredient = $this->createIngredient();
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
+                'items' => [
+                    [
+                        'ingredient_id' => $ingredient->id,
+                        'quantity' => '2.500',
+                    ],
+                ],
+            ])
+            ->assertCreated();
+
+        $movementId = DB::table('stock_movements')
+            ->where('transaction_id', $transaction->id)
+            ->where('type', 'OUT')
+            ->value('id');
+
+        DB::table('stock_movements')
+            ->where('id', $movementId)
+            ->update(['quantity' => '9.000']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Ledger stok tidak konsisten.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('stock');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '97.500',
+        ]);
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_REFUNDED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+        ]);
     }
 
     public function test_refund_before_usage_prevents_later_stock_usage(): void
