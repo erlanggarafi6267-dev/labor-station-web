@@ -49,10 +49,9 @@ class InventoryController extends Controller
         $query = Ingredient::query()
             ->when(
                 !empty($validated['search']),
-                fn ($builder) => $builder->where(
-                    'name',
-                    'ILIKE',
-                    '%' . $validated['search'] . '%'
+                fn ($builder) => $builder->whereRaw(
+                    'LOWER(name) LIKE ?',
+                    ['%' . mb_strtolower($validated['search']) . '%']
                 )
             )
             ->when(
@@ -543,14 +542,13 @@ class InventoryController extends Controller
             ->when(
                 !empty($validated['search']),
                 function ($query) use ($validated) {
-                    $search = $validated['search'];
+                    $pattern = '%' . mb_strtolower($validated['search']) . '%';
 
                     $query->whereHas(
                         'ingredient',
-                        fn ($ingredientQuery) => $ingredientQuery->where(
-                            'name',
-                            'ILIKE',
-                            '%' . $search . '%'
+                        fn ($ingredientQuery) => $ingredientQuery->whereRaw(
+                            'LOWER(name) LIKE ?',
+                            [$pattern]
                         )
                     );
                 }
