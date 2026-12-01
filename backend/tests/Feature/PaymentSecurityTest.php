@@ -244,6 +244,45 @@ class PaymentSecurityTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
     }
 
+    public function test_revoked_payment_permission_blocks_subsequent_payment(): void
+    {
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Test Owner',
+            'email' => 'payment-revoke-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $cashier = $this->createCashier('payment-revoked-cashier@example.com');
+        $transaction = $this->createTransaction($cashier);
+        $permission = Permission::where('slug', 'transaction.payment')->firstOrFail();
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/owner/users/{$cashier->id}/permissions", [
+                'permissions' => [],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $cashier->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 20000,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
     public function test_guest_cannot_record_payment(): void
     {
         $user = $this->createCashier('guest-payment@example.com');
