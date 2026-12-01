@@ -1,7 +1,43 @@
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:8000/api"
-).replace(/\/$/, "");
+function resolveApiUrl(): string {
+  const configuredUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+
+  if (process.env.NODE_ENV === "production") {
+    if (!configuredUrl) {
+      throw new Error(
+        "NEXT_PUBLIC_API_URL wajib diatur saat membangun frontend production."
+      );
+    }
+
+    let parsedUrl: URL;
+
+    try {
+      parsedUrl = new URL(configuredUrl);
+    } catch {
+      throw new Error("NEXT_PUBLIC_API_URL harus berupa URL absolut yang valid.");
+    }
+
+    const apiPath = parsedUrl.pathname.replace(/\/+$/, "");
+
+    if (
+      parsedUrl.protocol !== "https:" ||
+      parsedUrl.username ||
+      parsedUrl.password ||
+      parsedUrl.search ||
+      parsedUrl.hash ||
+      apiPath !== "/api"
+    ) {
+      throw new Error(
+        "NEXT_PUBLIC_API_URL production harus menggunakan HTTPS dan path /api tanpa kredensial atau query."
+      );
+    }
+  }
+
+  return (
+    configuredUrl || "http://localhost:8000/api"
+  ).replace(/\/+$/, "");
+}
+
+const API_URL = resolveApiUrl();
 
 function getCookie(name: string): string | null {
   if (typeof document === "undefined") {
