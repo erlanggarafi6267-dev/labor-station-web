@@ -1,6 +1,6 @@
 <?php
 
-use Illuminate\\Support\\Str;
+use Illuminate\Support\Str;
 
 $sessionSecure = (bool) env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
 $sessionHttpOnly = (bool) env('SESSION_HTTP_ONLY', true);
@@ -9,13 +9,13 @@ $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 
 if (env('APP_ENV') === 'production') {
     if (!$sessionSecure || !$sessionHttpOnly || !$sessionEncrypt) {
-        throw new \\RuntimeException(
+        throw new \RuntimeException(
             'Production sessions require Secure, HttpOnly, and encrypted session cookies.'
         );
     }
 
     if (!in_array($sessionSameSite, ['lax', 'strict', 'none'], true)) {
-        throw new \\RuntimeException(
+        throw new \RuntimeException(
             'Production SESSION_SAME_SITE must be lax, strict, or none.'
         );
     }
