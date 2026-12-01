@@ -212,6 +212,29 @@ class OrderStatusSecurityTest extends TestCase
     }
 
 
+    public function test_staff_status_update_does_not_expose_owner_payout_fields(): void
+    {
+        $user = $this->createCashier('status-payout-private@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $transaction->update([
+            'platform_deduction' => 2500,
+            'net_payout' => 12500,
+            'payout_status' => 'PENDING',
+            'payout_date' => now(),
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ])
+            ->assertOk()
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status')
+            ->assertJsonMissingPath('data.payout_date');
+    }
+
     public function test_new_order_can_be_cancelled(): void
     {
         $user = $this->createCashier('status-cancel@example.com');
