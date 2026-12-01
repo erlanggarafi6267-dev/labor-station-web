@@ -64,8 +64,12 @@ class TransactionController extends Controller
             ],
         ]);
 
+        $paymentRelation = $isOwner
+            ? 'payment'
+            : 'payment:id,transaction_id,method,amount,reference_number,paid_at';
+
         $transactions = Transaction::query()
-            ->with(['items', 'payment', 'refund'])
+            ->with(['items', $paymentRelation, 'refund'])
             ->when(
                 !empty($validated['sales_channel']),
                 fn ($query) => $query->where(
@@ -126,7 +130,6 @@ class TransactionController extends Controller
     {
         $relations = [
             'items.product',
-            'payment',
             'refund.processor:id,name',
             'user:id,name',
         ];
@@ -139,6 +142,10 @@ class TransactionController extends Controller
 
         // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
         $isOwner = $actor->role?->slug === 'owner';
+
+        $relations[] = $isOwner
+            ? 'payment'
+            : 'payment:id,transaction_id,method,amount,reference_number,paid_at';
 
         if ($isOwner) {
             $relations[] = 'stockUsage.recorder:id,name';
