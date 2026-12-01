@@ -206,6 +206,25 @@ class ProductRecipeFeatureTest extends TestCase
         ]);
     }
 
+    public function test_non_owner_is_rejected_before_ingredient_existence_validation(): void
+    {
+        $staff = $this->createUser('staff', 'recipe-staff-validation@example.com');
+        $product = $this->createProduct();
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}/recipe", [
+                'recipes' => [[
+                    'ingredient_id' => 99999999,
+                    'temperature_key' => 'ICED',
+                    'quantity_per_unit' => '1.000',
+                ]],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('product_recipes', 0);
+    }
+
     public function test_inactive_ingredient_is_rejected_without_replacing_existing_recipe(): void
     {
         $owner = $this->createUser('owner', 'recipe-inactive@example.com');
