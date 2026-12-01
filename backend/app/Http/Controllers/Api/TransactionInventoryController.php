@@ -325,6 +325,192 @@ class TransactionInventoryController extends Controller
         ]);
     }
 
+    /**
+     * Returns recipe-based consumption suggestions for an Owner to review.
+     * This endpoint is read-only and never changes stock.
+     */
+    public function suggestions(Request $request, string $id): JsonResponse
+    {
+        $actorId = (int) $request->user()->id;
+
+        $result = DB::transaction(function () use ($actorId, $id): array {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat melihat saran pemakaian resep.'
+                );
+            }
+
+            $transaction = Transaction::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            if (
+                $transaction->order_status !== 'READY'
+                || $transaction->payment_status !== 'PAID'
+            ) {
+                throw ValidationException::withMessages([
+                    'transaction' => [
+                        'Saran resep hanya tersedia untuk transaksi READY dan PAID.',
+                    ],
+                ]);
+            }
+
+            $payment = $transaction->payment()->first();
+
+            if (
+                !$payment
+                || (int) $payment->amount !== (int) $transaction->total
+                || (int) $transaction->total <= 0
+            ) {
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'Catatan pembayaran tidak valid untuk pengambilan saran resep.',
+                    ],
+                ]);
+            }
+
+            if ($transaction->inventoryConsumption()->exists()) {
+                throw ValidationException::withMessages([
+                    'transaction' => [
+                        'Pemakaian inventaris untuk transaksi ini sudah dikonfirmasi.',
+                    ],
+                ]);
+            }
+
+            $items = $transaction->items()
+                ->where('item_type', 'CATALOG')
+                ->whereNotNull('product_id')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $productIds = $items->pluck('product_id')
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            // Lock products in deterministic order so recipe replacement cannot
+            // interleave with a suggestion read for the same product.
+            $products = empty($productIds)
+                ? collect()
+                : Product::query()
+                    ->whereIn('id', $productIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+            $recipes = empty($productIds)
+                ? collect()
+                : ProductRecipe::query()
+                    ->with('ingredient:id,name,unit,current_stock,is_active')
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('product_id')
+                    ->orderBy('temperature_key')
+                    ->orderBy('ingredient_id')
+                    ->get()
+                    ->groupBy('product_id');
+
+            $suggestions = [];
+
+            foreach ($items as $item) {
+                $product = $products->get($item->product_id);
+
+                if (!$product) {
+                    continue;
+                }
+
+                $temperatureOptions = array_values(array_unique(
+                    array_map(
+                        static fn ($option): string => strtoupper((string) $option),
+                        $product->temperature_options ?? []
+                    )
+                ));
+
+                $temperatureKey = $temperatureOptions === []
+                    ? 'ALL'
+                    : strtoupper((string) $item->temperature);
+
+                if (
+                    $temperatureOptions !== []
+                    && !in_array($temperatureKey, $temperatureOptions, true)
+                ) {
+                    continue;
+                }
+
+                $productRecipes = $recipes->get($product->id, collect())
+                    ->where('temperature_key', $temperatureKey);
+
+                foreach ($productRecipes as $recipe) {
+                    $ingredient = $recipe->ingredient;
+
+                    if (!$ingredient || !$ingredient->is_active) {
+                        continue;
+                    }
+
+                    $perUnitMilli = $this->toMilliUnits(
+                        (string) $recipe->quantity_per_unit
+                    );
+
+                    $itemQuantity = (int) $item->quantity;
+
+                    if (
+                        $itemQuantity <= 0
+                        || $perUnitMilli > intdiv(
+                            StockQuantity::MAX_MILLI,
+                            $itemQuantity
+                        )
+                    ) {
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                'Jumlah saran resep untuk item '
+                                . $item->product_name_snapshot
+                                . ' melebihi kapasitas kuantitas inventaris.',
+                            ],
+                        ]);
+                    }
+
+                    $suggestedMilli = $perUnitMilli * $itemQuantity;
+
+                    $suggestions[] = [
+                        'transaction_item_id' => $item->id,
+                        'product_id' => $product->id,
+                        'product_name' => $item->product_name_snapshot,
+                        'temperature' => $item->temperature,
+                        'item_quantity' => $itemQuantity,
+                        'ingredient_id' => $ingredient->id,
+                        'ingredient_name' => $ingredient->name,
+                        'unit' => $ingredient->unit,
+                        'current_stock' => $ingredient->current_stock,
+                        'quantity_per_unit' => StockQuantity::format($perUnitMilli),
+                        'quantity' => StockQuantity::format($suggestedMilli),
+                    ];
+                }
+            }
+
+            return [
+                'transaction_id' => $transaction->id,
+                'invoice_number' => $transaction->invoice_number,
+                'suggestions' => $suggestions,
+                'has_recipe' => $suggestions !== [],
+                'suggestion_count' => count($suggestions),
+            ];
+        }, 3);
+
+        return response()->json([
+            'message' => $result['has_recipe']
+                ? 'Saran resep berhasil dihitung. Owner tetap wajib mengonfirmasi pemakaian aktual.'
+                : 'Belum ada resep aktif untuk item transaksi ini. Pemakaian dapat dicatat manual atau dikonfirmasi nol.',
+            'data' => $result,
+        ]);
+    }
+
     private function toMilliUnits(string $value): int
     {
         $parsed = StockQuantity::parse($value);
