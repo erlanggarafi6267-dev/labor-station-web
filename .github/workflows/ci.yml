@@ -198,6 +198,54 @@ jobs:
 
           grep -q "transaction_items_temperature_check" /tmp/item-temperature-check.log
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET order_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/order-status-check.log 2>&1; then
+            echo "Invalid order status unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_order_status_check" /tmp/order-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET payment_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/payment-status-check.log 2>&1; then
+            echo "Invalid payment status unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_payment_status_check" /tmp/payment-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET payout_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/payout-status-check.log 2>&1; then
+            echo "Invalid payout status unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_payout_status_check" /tmp/payout-status-check.log
+
+          CATEGORY_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO categories (name, slug, is_active, created_at, updated_at) VALUES ('CI State Integrity', 'ci-state-integrity', true, NOW(), NOW()) RETURNING id;")
+
+          PRODUCT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO products (category_id, name, slug, sku, is_active, offline_status, grabfood_status, created_at, updated_at) VALUES (${CATEGORY_ID}, 'CI State Product', 'ci-state-product', 'CI-STATE-001', true, 'AVAILABLE', 'AVAILABLE', NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE products SET offline_status = 'INVALID' WHERE id = ${PRODUCT_ID};" > /tmp/product-status-check.log 2>&1; then
+            echo "Invalid product availability unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "products_offline_status_check" /tmp/product-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO product_prices (product_id, sales_channel, price, is_active, created_at, updated_at) VALUES (${PRODUCT_ID}, 'INVALID', 1000, true, NOW(), NOW());" > /tmp/product-price-channel-check.log 2>&1; then
+            echo "Invalid product price channel unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "product_prices_sales_channel_check" /tmp/product-price-channel-check.log
+
+          PAYMENT_TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-PAYMENT-METHOD-INTEGRITY', ${USER_ID}, 'OFFLINE', 'NEW', 'UNPAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, paid_at, created_at, updated_at) VALUES (${PAYMENT_TRANSACTION_ID}, 'INVALID', 1000, NOW(), NOW(), NOW());" > /tmp/payment-method-check.log 2>&1; then
+            echo "Invalid payment method unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "payments_method_check" /tmp/payment-method-check.log
+
   frontend:
     name: Frontend lint, typecheck and build
     runs-on: ubuntu-latest
