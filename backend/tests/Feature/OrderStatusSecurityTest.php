@@ -224,6 +224,16 @@ class OrderStatusSecurityTest extends TestCase
             'payout_date' => now(),
         ]);
 
+        $transaction->payment()->create([
+            'verified_by' => $user->id,
+            'method' => 'QRIS',
+            'amount' => 15000,
+            'cash_received' => null,
+            'change_amount' => null,
+            'reference_number' => 'INTERNAL-REFERENCE',
+            'paid_at' => now(),
+        ]);
+
         $this->actingAs($user, 'sanctum')
             ->patchJson("/api/transactions/{$transaction->id}/status", [
                 'order_status' => 'PREPARING',
@@ -232,7 +242,8 @@ class OrderStatusSecurityTest extends TestCase
             ->assertJsonMissingPath('data.platform_deduction')
             ->assertJsonMissingPath('data.net_payout')
             ->assertJsonMissingPath('data.payout_status')
-            ->assertJsonMissingPath('data.payout_date');
+            ->assertJsonMissingPath('data.payout_date')
+            ->assertJsonMissingPath('data.payment.verified_by'); 
     }
 
     public function test_new_order_can_be_cancelled(): void
