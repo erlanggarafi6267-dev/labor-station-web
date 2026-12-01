@@ -171,7 +171,15 @@ class OrderStatusController extends Controller
             ->whereHas('role', fn ($query) => $query->where('slug', 'owner'))
             ->exists();
 
-        if (!$isOwner) {
+        $payment = $transaction->getRelation('payment');
+
+        if ($isOwner) {
+            $payment?->makeVisible([
+                'cash_received',
+                'change_amount',
+                'verified_by',
+            ]);
+        } else {
             $transaction->makeHidden([
                 'platform_deduction',
                 'net_payout',
@@ -179,7 +187,7 @@ class OrderStatusController extends Controller
                 'payout_date',
             ]);
 
-            $transaction->getRelation('payment')?->makeHidden([
+            $payment?->makeHidden([
                 'cash_received',
                 'change_amount',
                 'verified_by',
