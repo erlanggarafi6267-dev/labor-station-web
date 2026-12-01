@@ -110,7 +110,7 @@ labor-station/
 Make sure the following tools are installed:
 
 - Node.js and npm
-- PHP 8.3 or newer
+- PHP 8.4.1 or newer
 - Composer
 - PostgreSQL
 - Git
