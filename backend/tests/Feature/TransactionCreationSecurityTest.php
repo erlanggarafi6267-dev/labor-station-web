@@ -584,7 +584,12 @@ class TransactionCreationSecurityTest extends TestCase
     public function test_user_without_view_permission_cannot_read_another_cashiers_transaction(): void
     {
         $cashier = $this->createUser('staff', 'bola-transaction-owner@example.com');
-        $reader = $this->createUser('staff', 'bola-transaction-reader@example.com');
+        $reader = User::create([
+            'name' => 'Transaction Reader',
+            'email' => 'bola-transaction-reader@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $cashier->role_id,
+        ]);
 
         $transaction = Transaction::create([
             'invoice_number' => 'LS-BOLA-' . bin2hex(random_bytes(6)),
