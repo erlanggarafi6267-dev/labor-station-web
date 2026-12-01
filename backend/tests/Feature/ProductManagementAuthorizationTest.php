@@ -478,4 +478,111 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         'is_active' => false,
     ]);
 }
+
+
+    public function test_staff_without_create_permission_cannot_create_product(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-no-create@example.com'
+        );
+
+        $category = $this->createProduct()->category;
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => $category->id,
+                'name' => 'Produk Tanpa Izin',
+                'sku' => 'TEST-NO-CREATE',
+                'offline_status' => 'AVAILABLE',
+                'grabfood_status' => 'AVAILABLE',
+                'prices' => [
+                    ['sales_channel' => 'OFFLINE', 'price' => 5000],
+                    ['sales_channel' => 'GRABFOOD', 'price' => 7000],
+                ],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseMissing('products', [
+            'sku' => 'TEST-NO-CREATE',
+        ]);
+    }
+
+    public function test_staff_with_create_permission_can_create_product(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-create@example.com'
+        );
+
+        $this->grantPermission($user, 'product.create');
+        $category = $this->createProduct()->category;
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => $category->id,
+                'name' => 'Produk Berizin',
+                'sku' => 'TEST-CREATE-OK',
+                'offline_status' => 'AVAILABLE',
+                'grabfood_status' => 'AVAILABLE',
+                'prices' => [
+                    ['sales_channel' => 'OFFLINE', 'price' => 5000],
+                    ['sales_channel' => 'GRABFOOD', 'price' => 7000],
+                ],
+            ]);
+
+        $response->assertCreated();
+
+        $this->assertDatabaseHas('products', [
+            'sku' => 'TEST-CREATE-OK',
+            'name' => 'Produk Berizin',
+        ]);
+    }
+
+    public function test_staff_without_delete_permission_cannot_archive_product(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-no-delete@example.com'
+        );
+
+        $product = $this->createProduct();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->deleteJson("/api/owner/products/{$product->id}");
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'deleted_at' => null,
+        ]);
+    }
+
+    public function test_staff_with_delete_permission_can_archive_product(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-delete@example.com'
+        );
+
+        $this->grantPermission($user, 'product.delete');
+        $product = $this->createProduct();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->deleteJson("/api/owner/products/{$product->id}");
+
+        $response->assertOk();
+
+        $this->assertSoftDeleted('products', [
+            'id' => $product->id,
+        ]);
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'is_active' => false,
+        ]);
+    }
+
 }
