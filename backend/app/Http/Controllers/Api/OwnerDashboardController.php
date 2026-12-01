@@ -57,11 +57,23 @@ class OwnerDashboardController extends Controller
             ->whereBetween('created_at', [$start, $end])
             ->where('order_status', '!=', 'CANCELLED');
 
-        $offlineSales = (clone $transactions)
+        // Only transactions with a matching payment ledger contribute to
+        // gross sales. REFUNDED remains in gross so the refund is subtracted
+        // exactly once below; unpaid or inconsistent records are excluded.
+        $salesTransactions = (clone $transactions)
+            ->whereIn('payment_status', ['PAID', 'REFUNDED'])
+            ->whereHas('payment', function ($paymentQuery) {
+                $paymentQuery->whereColumn(
+                    'payments.amount',
+                    'transactions.total'
+                );
+            });
+
+        $offlineSales = (clone $salesTransactions)
             ->where('sales_channel', 'OFFLINE')
             ->sum('total');
 
-        $grabFoodSales = (clone $transactions)
+        $grabFoodSales = (clone $salesTransactions)
             ->where('sales_channel', 'GRABFOOD')
             ->sum('total');
 
@@ -88,6 +100,8 @@ class OwnerDashboardController extends Controller
             ->whereBetween('transactions.created_at', [$start, $end])
             ->where('transactions.sales_channel', 'OFFLINE')
             ->where('transactions.order_status', '!=', 'CANCELLED')
+            ->whereIn('transactions.payment_status', ['PAID', 'REFUNDED'])
+            ->whereColumn('payments.amount', 'transactions.total')
             ->sum('payments.amount');
 
         $grabFoodConfirmed = DB::table('payments')
@@ -100,6 +114,8 @@ class OwnerDashboardController extends Controller
             ->whereBetween('transactions.created_at', [$start, $end])
             ->where('transactions.sales_channel', 'GRABFOOD')
             ->where('transactions.order_status', '!=', 'CANCELLED')
+            ->whereIn('transactions.payment_status', ['PAID', 'REFUNDED'])
+            ->whereColumn('payments.amount', 'transactions.total')
             ->sum('payments.amount');
 
         /*
@@ -171,8 +187,16 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
+            ->join(
+                'payments',
+                'payments.transaction_id',
+                '=',
+                'transactions.id'
+            )
             ->whereBetween('transactions.created_at', [$start, $end])
             ->where('transactions.order_status', '!=', 'CANCELLED')
+            ->where('transactions.payment_status', 'PAID')
+            ->whereColumn('payments.amount', 'transactions.total')
             ->select(
                 'transaction_items.product_name_snapshot',
                 DB::raw('SUM(transaction_items.quantity) as total_quantity'),
