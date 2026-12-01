@@ -11,9 +11,11 @@ class SessionSecurityConfigTest extends TestCase
         $this->assertSame(480, config('sanctum.expiration'));
     }
 
-    public function test_session_payload_encryption_is_enabled_by_default(): void
+    public function test_session_security_defaults_enable_encryption_http_only_and_lax_same_site(): void
     {
         $this->assertTrue(config('session.encrypt'));
+        $this->assertTrue(config('session.http_only'));
+        $this->assertSame('lax', config('session.same_site'));
     }
 
     public function test_sanctum_has_a_non_empty_stateful_domain_configuration(): void
