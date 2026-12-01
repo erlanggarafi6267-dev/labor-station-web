@@ -73,6 +73,9 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 15 | Menghapus Pengeluaran | `expense.delete` | Menghapus pengeluaran |
 | 16 | Melihat Audit Log | `audit.view` | Permission untuk akses audit log |
 | 17 | Mengatur Permission Pengguna | `permission.manage` | Permission untuk pengaturan hak akses |
+| 18 | Melihat Inventaris | `inventory.view` | Melihat bahan baku, pergerakan stok, dan riwayat penerimaan |
+| 19 | Mengelola Bahan Baku | `inventory.manage` | Menambah, memperbarui, dan menonaktifkan bahan baku |
+| 20 | Mengelola Pergerakan Stok | `inventory.stock.manage` | Mencatat stok masuk/keluar, adjustment, dan penerimaan dari pemasok |
 
 ## 4. Permission Management
 
