@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
 
 class LoginRateLimitTest extends TestCase
 {
+    use RefreshDatabase;
     public function test_login_limiter_applies_ip_and_normalized_email_buckets(): void
     {
         $limiter = RateLimiter::limiter('login');
@@ -71,4 +75,33 @@ class LoginRateLimitTest extends TestCase
         $this->assertNotNull($route);
         $this->assertContains('throttle:login', $route->gatherMiddleware());
     }
+    public function test_login_rejects_oversized_email_and_password_before_authentication(): void
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        User::create([
+            'name' => 'Login Validation User',
+            'email' => 'login-validation@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => str_repeat('a', 250) . '@example.com',
+            'password' => 'TestPassword2026!',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+
+        $this->postJson('/api/login', [
+            'email' => 'login-validation@example.com',
+            'password' => str_repeat('x', 256),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('password');
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
