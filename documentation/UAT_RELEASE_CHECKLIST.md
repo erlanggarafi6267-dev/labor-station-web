@@ -139,12 +139,14 @@ Expected:
 2. Record a receiving document with a supplier name, supplier invoice number, received timestamp, and at least two distinct ingredients.
 3. Verify the unit cost, line total, document total, ingredient stock balances, stock movement IN references, and audit event.
 4. Submit the same supplier invoice again with different letter casing in the supplier name.
-5. Repeat with an inactive ingredient, duplicate ingredient line, quantity precision above 3 decimals, and a receipt that would exceed the DECIMAL(14,3) stock capacity.
+5. Resubmit an identical payload with the same idempotency key when no supplier invoice is available; verify the original receipt is returned and stock is not increased twice. Reuse that key with a changed quantity and verify HTTP 409.
+6. Repeat with an inactive ingredient, duplicate ingredient line, quantity precision above 3 decimals, and a receipt that would exceed the DECIMAL(14,3) stock capacity.
 
 Expected:
 - The server derives the actor from the authenticated session and rechecks `inventory.stock.manage` under a user row lock.
 - The backend recalculates monetary totals using integer minor units; browser-supplied totals or stock-before/after values are never trusted.
 - Supplier invoice duplicates are rejected even when supplier-name casing differs.
+- Identical retries are idempotent; key reuse with a changed payload returns HTTP 409.
 - Receipt header, item snapshots, stock IN movements, ingredient balances, and audit log commit atomically.
 - Invalid or over-capacity receipts leave no receipt, item, movement, audit, or partial stock write.
 - Receipt details expose only allowlisted fields and preserve the name/unit/price snapshot at the time of purchase.
