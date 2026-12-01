@@ -141,6 +141,13 @@ jobs:
 
           grep -q "Audit logs are immutable" /tmp/audit-delete-check.log
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE audit_logs;" > /tmp/audit-truncate-check.log 2>&1; then
+            echo "Audit log TRUNCATE unexpectedly succeeded."
+            exit 1
+          fi
+
+          grep -q "Audit logs are immutable" /tmp/audit-truncate-check.log
+
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
         env:
