@@ -2,7 +2,7 @@
 
 Status: **Implemented in the hardening branch; CI and production-database concurrency verification are release gates**
 
-The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. The exact verified branch head passes the full suite on both SQLite and PostgreSQL 16. A PostgreSQL-only integration test uses two independent database connections to verify that a competing session cannot acquire an ingredient row lock until the first transaction commits, and then observes the committed stock balance. This verifies the database locking primitive, not two simultaneous HTTP requests through the full application. Production API-level race/idempotency tests and deployment verification remain required.
+The branch now contains the schema, Owner completion API, history-page workflow, atomic stock deduction, and OFFLINE refund restoration described below. The exact verified branch head passes the full suite on both SQLite and PostgreSQL 16. PostgreSQL-only integration tests use two independent database connections to verify row-lock blocking, committed-state visibility, payment uniqueness, and unique refund/consumption/restoration headers. These verify database locking and relational idempotency guards, not two simultaneous HTTP requests through the full application. Production API-level race/idempotency tests and deployment verification remain required.
 
 ## 1. Agreed business rules
 
@@ -127,16 +127,16 @@ A completed order stays `COMPLETED`. Do not reopen or cancel it as a side effect
 
 ## 6. Required regression tests
 
-- Owner can record usage only for COMPLETED + PAID OFFLINE transactions.
+- Owner can record usage only for READY + PAID transactions; the atomic operation transitions the order to COMPLETED. Inventory completion is supported for eligible paid orders on both sales channels.
 - Staff/non-Owner cannot submit or overwrite usage, even if route middleware is bypassed.
 - UNPAID, non-completed, cancelled, and GrabFood orders cannot enter this flow.
 - Usage item IDs must belong to the target transaction; manual and recipe-less items do not consume stock.
 - HOT/ICED usage snapshots preserve the selected transaction item and exact quantities.
 - Insufficient stock, invalid precision, negative/zero usage, overflow, or missing ingredient rolls back every write.
-- Two concurrent consumption attempts produce one consumption header and one set of OUT movements.
+- The unique consumption-header constraint rejects a second inventory decision for the same transaction; simultaneous HTTP completion requests still require staging verification.
 - Refund restores exact historical quantities after the product/recipe/ingredient unit has changed.
 - Refund with no consumption header records a zero-restoration decision without creating stock movements.
-- Repeated/concurrent refunds or restoration attempts never create duplicate IN movements.
+- Unique refund/restoration keys reject duplicate transaction refunds, restoration headers, and restoration rows. Simultaneous HTTP refund requests still require staging verification.
 - A failure during restoration rolls back refund, transaction payment state, stock balance, movements, snapshots, and audit log.
 - A refund leaves order status COMPLETED and payment status REFUNDED.
 - Original payment remains immutable and linked to the refund.
