@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class OwnerDashboardPreferenceTest extends TestCase
@@ -73,10 +74,14 @@ class OwnerDashboardPreferenceTest extends TestCase
             ->assertJsonPath('preferences.sales_summary', false)
             ->assertJsonPath('preferences.grabfood_payout', false);
 
-        $this->assertDatabaseHas('owner_dashboard_preferences', [
-            'user_id' => $owner->id,
-            'preferences' => json_encode($preferences),
-        ]);
+        $storedPreferences = DB::table('owner_dashboard_preferences')
+            ->where('user_id', $owner->id)
+            ->value('preferences');
+
+        $this->assertSame(
+            $preferences,
+            json_decode((string) $storedPreferences, true)
+        );
 
         $show = $this->actingAs($owner, 'sanctum')
             ->getJson('/api/owner/dashboard/preferences');
