@@ -15,8 +15,11 @@ class OwnerSeeder extends Seeder
         $email = config('services.owner_seed.email');
         $password = config('services.owner_seed.password');
 
+        $name = is_string($name) ? trim($name) : $name;
+        $email = is_string($email) ? strtolower(trim($email)) : $email;
+
         if (
-            !is_string($name) || trim($name) === ''
+            !is_string($name) || $name === ''
             || !is_string($email) || filter_var($email, FILTER_VALIDATE_EMAIL) === false
             || !is_string($password) || strlen($password) < 16
         ) {
@@ -46,8 +49,8 @@ class OwnerSeeder extends Seeder
             ->firstOrFail();
 
         User::create([
-            'name' => trim($name),
-            'email' => strtolower(trim($email)),
+            'name' => $name,
+            'email' => $email,
             'role_id' => $ownerRole->id,
             // The User model's hashed cast hashes this value.
             'password' => $password,
