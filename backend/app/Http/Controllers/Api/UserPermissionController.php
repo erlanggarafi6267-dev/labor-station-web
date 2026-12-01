@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -124,6 +125,21 @@ class UserPermissionController extends Controller
             $requestedPermissions,
             $actorId
         ) {
+            /*
+             * Serialize permission administration against owner-role
+             * changes and re-check the actor inside this transaction.
+             */
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat mengatur permission pengguna.'
+                );
+            }
+
             $user = User::query()
                 ->with('role')
                 ->lockForUpdate()
