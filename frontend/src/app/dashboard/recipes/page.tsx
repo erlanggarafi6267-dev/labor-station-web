@@ -186,6 +186,9 @@ export default function ProductRecipesPage() {
           return;
         }
 
+        if (!active) return;
+        setAuthorized(true);
+
         const [productResult, ingredientResult] = await Promise.all([
           request<Paginated<Product>>("/owner/products?status=active&per_page=100"),
           request<{ data?: Ingredient[] }>("/inventory?status=active&per_page=100"),
