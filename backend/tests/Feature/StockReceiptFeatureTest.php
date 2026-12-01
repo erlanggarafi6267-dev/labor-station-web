@@ -11,6 +11,7 @@ use App\Models\StockReceipt;
 use App\Models\StockReceiptItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class StockReceiptFeatureTest extends TestCase
@@ -64,9 +65,11 @@ class StockReceiptFeatureTest extends TestCase
         string $supplier = 'Supplier Kopi Nusantara',
         ?string $invoice = 'INV-2026-001',
         string $quantity = '2.500',
-        string $unitCost = '12000.00'
+        string $unitCost = '12000.00',
+        string $idempotencyKey = ''
     ): array {
         return [
+            'idempotency_key' => $idempotencyKey !== '' ? $idempotencyKey : (string) Str::uuid(),
             'supplier_name' => $supplier,
             'supplier_invoice_number' => $invoice,
             'received_at' => now()->toIso8601String(),
@@ -142,6 +145,71 @@ class StockReceiptFeatureTest extends TestCase
         $this->assertSame(1, StockReceipt::query()->count());
         $this->assertSame(1, StockReceiptItem::query()->count());
         $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
+    }
+
+    public function test_repeated_request_with_same_idempotency_key_returns_original_receipt_without_duplicate_stock(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-idempotent@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload(
+            $ingredient,
+            'Supplier Tanpa Faktur',
+            null
+        );
+
+        $first = $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload);
+        $first->assertCreated();
+
+        $second = $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload);
+        $second->assertCreated()
+            ->assertJsonPath('data.id', $first->json('data.id'));
+
+        $this->assertSame(1, StockReceipt::query()->count());
+        $this->assertSame(1, StockReceiptItem::query()->count());
+        $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+    }
+
+    public function test_idempotency_key_cannot_be_reused_with_a_different_receipt_payload(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-idempotency-conflict@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload(
+            $ingredient,
+            'Supplier Tanpa Faktur',
+            null
+        );
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertCreated();
+
+        $conflictingPayload = $payload;
+        $conflictingPayload['items'][0]['quantity'] = '3.500';
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $conflictingPayload)
+            ->assertStatus(409);
+
+        $this->assertSame(1, StockReceipt::query()->count());
+        $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
     }
 
     public function test_receipt_requires_authentication_and_stock_permission(): void
