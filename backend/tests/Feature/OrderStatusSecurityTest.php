@@ -248,6 +248,47 @@ class OrderStatusSecurityTest extends TestCase
             ->assertJsonMissingPath('data.payment.verified_by');
     }
 
+    public function test_refunded_order_cannot_be_advanced_or_prepared(): void
+    {
+        $user = $this->createCashier('status-refunded-order@example.com');
+
+        $refundPermission = Permission::firstOrCreate(
+            ['slug' => 'transaction.refund'],
+            ['name' => 'Transaction Refund']
+        );
+        $user->permissions()->attach($refundPermission->id);
+
+        $transaction = $this->createTransaction(
+            $user,
+            orderStatus: 'NEW',
+            paymentStatus: 'PAID'
+        );
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Pelanggan membatalkan pesanan.',
+            ])
+            ->assertCreated();
+
+        $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+            'payment_status' => 'REFUNDED',
+        ]);
+
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_TRANSACTION_STATUS',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
     public function test_new_order_can_be_cancelled(): void
     {
         $user = $this->createCashier('status-cancel@example.com');
