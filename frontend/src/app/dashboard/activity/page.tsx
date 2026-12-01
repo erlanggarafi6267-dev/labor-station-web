@@ -1,14 +1,9 @@
     "use client";
 
     import { FormEvent, useCallback, useEffect, useState } from "react";
-import { apiRequest } from "@/lib/api";
+import { API_URL, apiRequest } from "@/lib/api";
 
-const API_URL = (
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8000/api"
-).replace(/\/$/, "");
-
-    type User = {
+type User = {
     id: number;
     name: string;
     email: string;
