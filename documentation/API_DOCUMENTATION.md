@@ -118,6 +118,7 @@ Contoh payload:
 
 ```json
 {
+  "idempotency_key": "550e8400-e29b-41d4-a716-446655440000",
   "supplier_name": "Supplier Kopi Nusantara",
   "supplier_invoice_number": "INV-2026-001",
   "received_at": "2026-12-01T09:30:00+07:00",
@@ -137,10 +138,12 @@ Aturan integritas:
 - Kuantitas harus berupa string desimal non-negatif dengan maksimal 3 angka pecahan dan lebih besar dari nol.
 - Harga satuan Rupiah dikirim sebagai string dengan maksimal 2 angka pecahan; nilai total dihitung ulang oleh backend dengan aritmetika integer, bukan harga total dari browser.
 - Satu ingredient hanya boleh muncul sekali pada satu dokumen penerimaan.
+- Setiap request wajib membawa `idempotency_key` UUID. Pengiriman ulang key dan payload yang sama mengembalikan dokumen yang sama tanpa menambah stok lagi; penggunaan key yang sama untuk payload berbeda ditolak dengan HTTP 409.
 - Nomor faktur yang sama untuk nama pemasok yang sama dinormalisasi huruf kecil dan ditolak oleh pemeriksaan aplikasi serta unique constraint database.
 - Ingredient dikunci berdasarkan urutan ID; actor dan permission diperiksa kembali dalam transaksi database yang sama.
 - Penerimaan menambah saldo, membuat stock movement IN, menyimpan snapshot nama/unit/harga/kuantitas, dan membuat audit log dalam satu transaksi.
 - Dokumen penerimaan bersifat immutable melalui API; koreksi dilakukan melalui proses adjustment stok yang tercatat, bukan mengedit histori pembelian.
+- `request_hash` disimpan untuk mengikat idempotency key ke payload bisnis yang sudah dinormalisasi; hash tidak dikirim kembali ke client.
 
 ## 8. Expense API
 
