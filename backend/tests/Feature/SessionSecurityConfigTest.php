@@ -15,4 +15,12 @@ class SessionSecurityConfigTest extends TestCase
     {
         $this->assertTrue(config('session.encrypt'));
     }
+
+    public function test_sanctum_has_a_non_empty_stateful_domain_configuration(): void
+    {
+        $this->assertNotEmpty(config('sanctum.stateful'));
+        $this->assertContains('localhost:3000', config('sanctum.stateful'));
+    }
+
+
 }
