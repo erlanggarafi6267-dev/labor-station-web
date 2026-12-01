@@ -149,6 +149,8 @@ Catatan integritas: unit bahan baku tidak boleh diubah setelah saldo stok, minim
 **stock_receipts**
 - id (PK)
 - receipt_number (unique)
+- idempotency_key (unique UUID)
+- request_hash CHAR(64)
 - supplier_name
 - supplier_key (lowercase normalized supplier name)
 - supplier_invoice_number (nullable)
@@ -160,6 +162,7 @@ Catatan integritas: unit bahan baku tidak boleh diubah setelah saldo stok, minim
 - updated_at
 
 Constraint:
+- `idempotency_key` unique mencegah request ulang mencatat stok lebih dari sekali; `request_hash` mengikat key ke payload yang sama.
 - Kombinasi `supplier_key` dan `supplier_invoice_number` bersifat unique; faktur kosong tetap diperbolehkan.
 - Dokumen penerimaan tidak menyediakan endpoint update/delete agar bukti pembelian tetap immutable.
 
