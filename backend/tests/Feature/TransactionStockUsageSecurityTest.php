@@ -269,11 +269,31 @@ class TransactionStockUsageSecurityTest extends TestCase
             ])
             ->assertCreated();
 
+        $originalMovementId = DB::table('stock_movements')
+            ->where('transaction_id', $transaction->id)
+            ->where('type', 'OUT')
+            ->value('id');
+
+        $usageMovementId = DB::table('transaction_stock_usage_items')
+            ->where('ingredient_id', $ingredient->id)
+            ->value('stock_movement_id');
+
+        $this->assertSame((int) $originalMovementId, (int) $usageMovementId);
+
         $this->actingAs($owner, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/refund", [
                 'reason' => 'Refund untuk pengujian pemulihan stok.',
             ])
             ->assertCreated();
+
+        $refundId = $transaction->refund()->value('id');
+        $restoration = DB::table('stock_movements')
+            ->where('refund_id', $refundId)
+            ->where('type', 'IN')
+            ->first();
+
+        $this->assertNotNull($restoration);
+        $this->assertSame((int) $originalMovementId, (int) $restoration->reverses_movement_id);
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
@@ -281,13 +301,31 @@ class TransactionStockUsageSecurityTest extends TestCase
         ]);
 
         $this->assertDatabaseHas('stock_movements', [
+            'id' => $restoration->id,
             'ingredient_id' => $ingredient->id,
             'transaction_id' => $transaction->id,
             'type' => 'IN',
             'quantity' => '2.500',
-            'refund_id' => $transaction->refund()->value('id'),
+            'refund_id' => $refundId,
+            'reverses_movement_id' => $originalMovementId,
         ]);
 
+        $this->assertDatabaseCount('stock_movements', 2);
+
+        // Replaying a refund request must not restore stock or append another
+        // reversal movement for the same financial transaction.
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Percobaan refund duplikat.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('refund');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '100.000',
+        ]);
+        $this->assertDatabaseCount('refunds', 1);
         $this->assertDatabaseCount('stock_movements', 2);
     }
 
