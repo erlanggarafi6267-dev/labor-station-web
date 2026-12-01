@@ -89,9 +89,10 @@ Yang telah diperiksa pada branch security hardening:
 - Production config gagal-boot jika CORS origins tidak exact HTTPS atau Sanctum stateful domains tidak didefinisikan dengan benar.
 - Test suite mencakup rotasi session ID saat login, allowlist origin Sanctum, akses transaksi tanpa permission, serta pengabaian `user_id` dari payload.
 - Authenticated API memakai throttle 120 request/menit per user dan 600 request/menit per IP.
-- PostgreSQL concurrency test menggunakan dua koneksi untuk membuktikan blocking `FOR UPDATE`, pembacaan state pembayaran setelah commit, dan penolakan duplicate payment oleh unique constraint; ini bukan simulasi dua HTTP request simultan.
+- PostgreSQL integration test menggunakan dua koneksi untuk membuktikan blocking `FOR UPDATE`, pembacaan state setelah commit, serta unique guard untuk payment, refund, consumption, dan restoration header; ini bukan simulasi dua HTTP request simultan.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
-- CI memeriksa test suite backend, syntax PHP, audit dependency production, lint, TypeScript, dan build frontend.
+- CI memeriksa test suite backend, syntax PHP, audit dependency production, fail-closed production security configuration (termasuk negative test wildcard CORS/loopback Sanctum), lint, TypeScript, dan build frontend.
+- [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) menyediakan skenario acceptance test POS end-to-end; seluruh skenario masih berstatus Not run sampai dieksekusi pada staging.
 
 Yang belum dapat dibuktikan hanya dari repository:
 
