@@ -228,4 +228,48 @@ class OwnerDashboardSecurityTest extends TestCase
             ->assertForbidden();
     }
 
+
+    public function test_updating_dashboard_preferences_preserves_original_created_at(): void
+    {
+        $owner = $this->createOwner();
+        $payload = [
+            'preferences' => [
+                'sales_summary' => true,
+                'financial_summary' => false,
+                'order_status' => true,
+                'best_sellers' => false,
+                'grabfood_payout' => true,
+            ],
+        ];
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson('/api/owner/dashboard/preferences', $payload)
+            ->assertOk();
+
+        $originalCreatedAt = now()->subDay()->startOfSecond();
+
+        DB::table('owner_dashboard_preferences')
+            ->where('user_id', $owner->id)
+            ->update(['created_at' => $originalCreatedAt]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson('/api/owner/dashboard/preferences', [
+                'preferences' => [
+                    'sales_summary' => false,
+                    'financial_summary' => true,
+                    'order_status' => false,
+                    'best_sellers' => true,
+                    'grabfood_payout' => false,
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertSame(
+            $originalCreatedAt->toDateTimeString(),
+            DB::table('owner_dashboard_preferences')
+                ->where('user_id', $owner->id)
+                ->value('created_at')
+        );
+    }
+
 }
