@@ -19,12 +19,12 @@ class OwnerSeeder extends Seeder
         $email = is_string($email) ? strtolower(trim($email)) : $email;
 
         if (
-            !is_string($name) || $name === ''
-            || !is_string($email) || filter_var($email, FILTER_VALIDATE_EMAIL) === false
-            || !is_string($password) || strlen($password) < 16
+            !is_string($name) || $name === '' || strlen($name) > 255
+            || !is_string($email) || strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false
+            || !is_string($password) || strlen($password) < 16 || strlen($password) > 72
         ) {
             throw new RuntimeException(
-                'Owner seeding requires OWNER_SEED_NAME, a valid OWNER_SEED_EMAIL, and OWNER_SEED_PASSWORD of at least 16 characters.'
+                'Owner seeding requires OWNER_SEED_NAME, a valid OWNER_SEED_EMAIL, and OWNER_SEED_PASSWORD between 16 and 72 bytes.'
             );
         }
 
