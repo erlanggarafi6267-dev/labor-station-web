@@ -11,6 +11,8 @@ return new class extends Migration
         Schema::create('stock_receipts', function (Blueprint $table) {
             $table->id();
             $table->string('receipt_number', 40)->unique();
+            $table->string('idempotency_key', 36)->unique();
+            $table->char('request_hash', 64);
             $table->string('supplier_name', 150);
             $table->string('supplier_key', 150);
             $table->string('supplier_invoice_number', 100)->nullable();
