@@ -183,7 +183,7 @@ class ExpenseController extends Controller
     {
         $expense = Expense::with([
             'category',
-            'user',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
