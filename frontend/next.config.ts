@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Avoid exposing framework fingerprinting headers in production responses.
+  poweredByHeader: false,
+
   allowedDevOrigins: ["192.168.1.8"],
 
   async headers() {
