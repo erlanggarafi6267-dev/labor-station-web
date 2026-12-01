@@ -86,16 +86,34 @@ class OrderStatusController extends Controller
                 ]);
             }
 
-            // Pesanan hanya dapat diselesaikan setelah pembayaran terkonfirmasi PAID.
-            if (
-                $newStatus === 'COMPLETED' &&
-                $transaction->payment_status !== 'PAID'
-            ) {
-                throw ValidationException::withMessages([
-                    'order_status' => [
-                        'Pesanan hanya dapat diselesaikan setelah pembayaran berstatus PAID.',
-                    ],
-                ]);
+            // Completion requires both the PAID state and its matching
+            // immutable payment record, not a status flag by itself.
+            if ($newStatus === 'COMPLETED') {
+                if ($transaction->payment_status !== 'PAID') {
+                    throw ValidationException::withMessages([
+                        'order_status' => [
+                            'Pesanan hanya dapat diselesaikan setelah pembayaran berstatus PAID.',
+                        ],
+                    ]);
+                }
+
+                $payment = $transaction->payment()->first();
+                $expectedMethod = $transaction->sales_channel === 'GRABFOOD'
+                    ? 'GRAB_PLATFORM'
+                    : null;
+
+                if (
+                    !$payment ||
+                    (int) $payment->amount !== (int) $transaction->total ||
+                    ($expectedMethod !== null && $payment->method !== $expectedMethod) ||
+                    ($expectedMethod === null && $payment->method === 'GRAB_PLATFORM')
+                ) {
+                    throw ValidationException::withMessages([
+                        'order_status' => [
+                            'Catatan pembayaran tidak valid untuk menyelesaikan pesanan.',
+                        ],
+                    ]);
+                }
             }
 
             // Transaksi lunas tidak boleh dibatalkan tanpa proses refund.
