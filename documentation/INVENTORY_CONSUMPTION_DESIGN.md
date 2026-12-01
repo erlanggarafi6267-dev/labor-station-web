@@ -7,9 +7,9 @@ The branch now contains the schema, Owner completion API, history-page workflow,
 ## 1. Agreed business rules
 
 - Ingredient consumption is recorded by the Owner only for a transaction that is `READY` and `PAID`; the same atomic operation records the usage snapshots and changes the order status to `COMPLETED`.
-- Recipe/ingredient usage is entered manually by an Owner when completing an eligible paid order. Do not assume a universal recipe master exists.
+- Product recipe templates are optional and configured by Owner per catalog product and temperature variant. During completion, the template may prefill suggestions, but Owner must review and confirm actual quantities. Products without templates retain the manual entry and zero-usage workflows.
 - HOT and ICED variants may have different ingredient usage; the actual selected temperature and the Owner-entered usage must be preserved in the transaction snapshot.
-- Manual transaction items and catalog products without a recipe/usage entry do not change ingredient stock.
+- Manual transaction items and catalog products without a recipe/usage entry do not change ingredient stock. An Owner can still enter actual use manually for a product that has no recipe template.
 - Ingredient quantities used for a sale must be snapshotted. Later edits to products, ingredients, or recipes must never change the historical consumption record.
 - An ingredient unit cannot be changed after stock, minimum-stock threshold, or movement history is configured. Create a new ingredient when the unit of measure must change; this prevents historical quantities and future refund restoration from being interpreted in a different unit.
 - A successful OFFLINE full refund restores the exact ingredient quantities recorded for that transaction. It must not recalculate from current recipe data.
@@ -24,7 +24,10 @@ The branch implements the following:
 - Four migrations create `transaction_inventory_consumptions`, `transaction_ingredient_usages`, `transaction_inventory_restorations`, and `transaction_ingredient_restorations`.
 - Usage rows preserve transaction item name, HOT/ICED temperature, ingredient ID, decimal quantity, unit snapshot, and the corresponding stock movement.
 - `POST /api/transactions/{id}/complete` is Owner-only. It rechecks the persisted Owner role inside the write transaction, requires READY + PAID and a matching payment, and records actual usage entered by Owner.
-- The Owner history-page workflow loads active ingredients, supports multiple ingredient lines per catalog item, and permits explicit zero-usage confirmation.
+- Product recipe templates are maintained through Owner-only API/UI and are keyed by product, ingredient, and temperature variant. Product recipes may be absent; their absence never blocks sales or manual consumption capture.
+- The Owner history-page workflow loads active ingredients, prefills editable usage drafts from matching recipe variants, supports manual changes and multiple ingredient lines per catalog item, and permits explicit zero-usage confirmation.
+- GET /transactions/{id}/inventory-suggestions multiplies recipe quantity per unit by transaction item quantity using integer milli-units. It is read-only and creates no stock movement, snapshot, audit event, or order status change.
+- Recipe changes affect future suggestions only. Existing transaction usage snapshots remain immutable and refund restoration continues to use recorded snapshots rather than current recipe data.
 - Inventory update rejects unit changes once a non-zero stock balance, minimum-stock threshold, or stock movement history exists; name changes remain allowed and do not rewrite item/usage snapshots.
 - Manual transaction items cannot be linked to ingredient usage. Catalog items without entered usage do not change ingredient stock.
 - Generic `PATCH /api/transactions/{id}/status` cannot set COMPLETED, preventing a bypass of the inventory workflow.
