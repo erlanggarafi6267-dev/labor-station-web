@@ -14,6 +14,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
 
+        // Add defensive response headers to API and application responses.
+        $middleware->append(\App\Http\Middleware\ApplySecurityHeaders::class);
+
         // Aktifkan autentikasi SPA menggunakan Sanctum.
         $middleware->statefulApi();
 
