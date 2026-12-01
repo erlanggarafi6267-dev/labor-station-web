@@ -3,46 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:8000/api"
-).replace(/\/$/, "");
-
-function getCookie(name: string): string | null {
-  const cookie = document.cookie
-    .split("; ")
-    .find((item) => item.startsWith(`${name}=`));
-
-  return cookie
-    ? decodeURIComponent(cookie.substring(name.length + 1))
-    : null;
-}
-
-async function initializeCsrf(): Promise<string> {
-  const csrfUrl = API_URL.replace(/\/api$/, "");
-
-  const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
-    method: "GET",
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error("Gagal menginisialisasi keamanan login.");
-  }
-
-  const token = getCookie("XSRF-TOKEN");
-
-  if (!token) {
-    throw new Error("CSRF token tidak ditemukan.");
-  }
-
-  return token;
-}
-
+import { apiRequest } from "@/lib/api";
 
 export default function Home() {
   const router = useRouter();
@@ -59,16 +20,8 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
   setLoading(true);
 
   try {
-    const csrfToken = await initializeCsrf();
-
-    const response = await fetch(`${API_URL}/login`, {
+    const response = await apiRequest("/login", {
       method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        "X-XSRF-TOKEN": csrfToken,
-      },
       body: JSON.stringify({
         email,
         password,
