@@ -98,7 +98,7 @@ return [
             'search_path' => 'public',
             'sslmode' => env(
                 'DB_SSLMODE',
-                env('APP_ENV') === 'production' ? 'verify-full' : 'prefer'
+                env('APP_ENV', 'production') === 'production' ? 'verify-full' : 'prefer'
             ),
         ],
 
