@@ -122,6 +122,33 @@ class CategoryAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_category_update_description_is_bounded(): void
+    {
+        $staff = $this->createUser(
+            'category-update-long-description@example.com',
+            ['category.manage']
+        );
+        $category = $this->createCategory();
+
+        $response = $this->actingAs($staff, 'sanctum')
+            ->putJson("/api/owner/categories/{$category->id}", [
+                'description' => str_repeat('B', 5001),
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['description']);
+
+        $this->assertDatabaseHas('categories', [
+            'id' => $category->id,
+            'description' => 'Kategori pengujian.',
+        ]);
+
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_CATEGORY',
+            'entity_id' => $category->id,
+        ]);
+    }
+
     public function test_category_description_is_bounded(): void
     {
         $staff = $this->createUser(
