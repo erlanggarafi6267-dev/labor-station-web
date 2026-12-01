@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Refund;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -105,6 +106,37 @@ class OwnerDashboardSecurityTest extends TestCase
             'transactions.order_statuses.CANCELLED',
             1
         );
+    }
+
+    public function test_refunds_are_aggregated_by_refund_date_not_original_transaction_date(): void
+    {
+        $owner = $this->createOwner();
+
+        $transaction = $this->createTransaction(
+            $owner,
+            'COMPLETED',
+            50000
+        );
+
+        $transaction->forceFill([
+            'created_at' => now()->subDay(),
+        ])->save();
+
+        Refund::create([
+            'transaction_id' => $transaction->id,
+            'processed_by' => $owner->id,
+            'amount' => 50000,
+            'method' => 'CASH',
+            'reason' => 'Refund diproses hari ini.',
+            'refunded_at' => now(),
+        ]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today');
+
+        $response->assertOk()
+            ->assertJsonPath('refunds.total', 50000)
+            ->assertJsonPath('sales.net_total', -50000);
     }
 
     public function test_guest_cannot_access_owner_dashboard(): void
