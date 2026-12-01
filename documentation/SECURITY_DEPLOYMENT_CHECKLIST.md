@@ -91,7 +91,7 @@ Yang telah diperiksa pada branch security hardening:
 - Authenticated API memakai throttle 120 request/menit per user dan 600 request/menit per IP.
 - PostgreSQL integration test menggunakan dua koneksi untuk membuktikan blocking `FOR UPDATE`, pembacaan state setelah commit, serta unique guard untuk payment, refund, consumption, dan restoration header; ini bukan simulasi dua HTTP request simultan.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
-- CI memeriksa test suite backend pada PHP 8.3 dan 8.5 dengan `pdo_mysql` aktif, syntax PHP, audit dependency production, fail-closed production security configuration (termasuk negative test wildcard CORS/loopback Sanctum dan MySQL tanpa CA), lint, TypeScript, dan build frontend.
+- CI memeriksa test suite backend pada PHP 8.4 dan 8.5 dengan `pdo_mysql` aktif, syntax PHP, audit dependency production, fail-closed production security configuration (termasuk negative test wildcard CORS/loopback Sanctum dan MySQL tanpa CA), lint, TypeScript, dan build frontend.
 - [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) menyediakan skenario acceptance test POS end-to-end; seluruh skenario masih berstatus Not run sampai dieksekusi pada staging.
 
 Yang belum dapat dibuktikan hanya dari repository:
