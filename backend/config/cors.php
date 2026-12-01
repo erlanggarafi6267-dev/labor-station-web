@@ -21,15 +21,24 @@ if (config('app.env') === 'production') {
     foreach ($allowedOrigins as $origin) {
         $parts = parse_url($origin);
 
-        $isLocalHost = is_array($parts)
-            && in_array(
-                strtolower((string) ($parts['host'] ?? '')),
-                ['localhost', '127.0.0.1', '::1'],
-                true
-            );
+        $host = is_array($parts)
+            ? strtolower(trim((string) ($parts['host'] ?? ''), '[] .'))
+            : '';
+        $isIpAddress = $host !== ''
+            && filter_var($host, FILTER_VALIDATE_IP) !== false;
+        $isDnsHost = (bool) preg_match(
+            '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
+            $host
+        );
+        $isLocalHost = in_array(
+            $host,
+            ['localhost', '127.0.0.1', '::1'],
+            true
+        );
 
         if (
             !is_array($parts)
+            || (!$isIpAddress && !$isDnsHost)
             || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
             || empty($parts['host'])
             || isset($parts['user'])
