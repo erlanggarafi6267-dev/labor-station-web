@@ -127,6 +127,35 @@ class RefundSecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_refund_rejects_payment_method_that_does_not_match_offline_channel(): void
+    {
+        $cashier = $this->createCashier('refund-wrong-payment-method@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+
+        $transaction->payment()->update(['method' => 'GRAB_PLATFORM']);
+
+        $response = $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Validasi metode pembayaran offline.',
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_REFUNDED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+
     public function test_unpaid_transaction_cannot_be_refunded(): void
     {
         $cashier = $this->createCashier('refund-unpaid@example.com');
