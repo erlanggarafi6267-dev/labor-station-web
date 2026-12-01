@@ -121,11 +121,15 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
+        $authenticatedUser = $request->user();
+        $currentToken = $authenticatedUser->currentAccessToken();
+
         // Re-read persisted identity and role so the SPA never receives
         // stale authorization metadata from a previously loaded model.
+        // Keep the original authenticated model's token context for revocation.
         $user = User::query()
             ->with('role')
-            ->findOrFail($request->user()->getAuthIdentifier());
+            ->findOrFail($authenticatedUser->getAuthIdentifier());
 
         // CATAT LOGOUT SEBELUM SESSION DIHAPUS
         $this->writeAuditLog(
@@ -137,9 +141,8 @@ class AuthController extends Controller
             ]
         );
 
-        $currentToken = $user->currentAccessToken();
-
-        // Jika menggunakan Personal Access Token, hapus token aktif.
+        // If the request used a personal access token, revoke that exact token.
+        // Do not read currentAccessToken() from the freshly queried model.
         if ($currentToken instanceof PersonalAccessToken) {
             $currentToken->delete();
         } else {
