@@ -248,6 +248,7 @@ export default function TransactionHistoryPage() {
     const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
     const [ingredientsLoading, setIngredientsLoading] = useState(false);
     const [usageDrafts, setUsageDrafts] = useState<UsageDraft[]>([]);
+    const [recipeSuggestionMessage, setRecipeSuggestionMessage] = useState("");
 
     const getHeaders = useCallback(() => {
     return {
@@ -532,6 +533,7 @@ async function openCompletionModal() {
     if (!selectedTransaction || !isOwner || completionLoading) return;
 
     setActionMessage("");
+    setRecipeSuggestionMessage("");
     setUsageDrafts([]);
     setIngredientsLoading(true);
 
@@ -548,6 +550,47 @@ async function openCompletionModal() {
       const result = await readResponse(response);
       const rows = result.data?.data;
       setIngredients(Array.isArray(rows) ? rows : []);
+
+      // Recipe templates prefill a draft only. The Owner still edits and confirms
+      // actual consumption; this GET endpoint never changes ingredient balances.
+      try {
+        const suggestionResponse = await fetch(
+          `${API_URL}/transactions/${selectedTransaction.id}/inventory-suggestions`,
+          {
+            method: "GET",
+            credentials: "include",
+            headers: getHeaders(),
+            cache: "no-store",
+          }
+        );
+        const suggestionResult = await readResponse(suggestionResponse);
+        const suggestions = Array.isArray(suggestionResult.data?.suggestions)
+          ? suggestionResult.data.suggestions
+          : [];
+
+        setUsageDrafts(
+          suggestions.map((suggestion: {
+            transaction_item_id: number;
+            ingredient_id: number;
+            quantity: string;
+          }) => ({
+            transaction_item_id: String(suggestion.transaction_item_id),
+            ingredient_id: String(suggestion.ingredient_id),
+            quantity: suggestion.quantity,
+          }))
+        );
+
+        setRecipeSuggestionMessage(
+          suggestions.length > 0
+            ? "Resep produk mengisi saran awal. Periksa dan sesuaikan jumlah aktual sebelum mengonfirmasi; stok belum dikurangi."
+            : "Belum ada resep aktif yang cocok. Tambahkan pemakaian secara manual atau konfirmasikan nol pemakaian."
+        );
+      } catch {
+        setRecipeSuggestionMessage(
+          "Saran resep tidak tersedia saat ini. Kamu tetap dapat mengisi pemakaian aktual secara manual."
+        );
+      }
+
       setCompletionOpen(true);
     } catch (err) {
       setActionMessage(
@@ -1450,6 +1493,15 @@ function closeDetail() {
                 Jika pesanan tidak menggunakan bahan baku inventaris, biarkan daftar kosong lalu konfirmasi nol pemakaian.
               </p>
             </div>
+
+            {recipeSuggestionMessage && (
+              <p
+                role="status"
+                className="mt-4 rounded-xl border border-[#d9c6b4] bg-[#f9f1e8] p-3 text-sm text-[#69452d]"
+              >
+                {recipeSuggestionMessage}
+              </p>
+            )}
 
             <div className="mt-5 space-y-3">
               {usageDrafts.map((draft, index) => (
