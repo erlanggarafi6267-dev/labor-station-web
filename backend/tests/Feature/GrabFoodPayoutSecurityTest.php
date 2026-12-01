@@ -171,6 +171,37 @@ class GrabFoodPayoutSecurityTest extends TestCase
     }
 
 
+
+    public function test_payout_rejects_payment_amount_that_differs_from_transaction_total(): void
+    {
+        $owner = $this->createUser(
+            'payout-partial-payment@example.com',
+            'owner'
+        );
+
+        $transaction = $this->createGrabFoodTransaction($owner);
+
+        DB::table('payments')
+            ->where('transaction_id', $transaction->id)
+            ->update(['amount' => 49000]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->postJson(
+                "/api/transactions/{$transaction->id}/payout",
+                ['platform_deduction' => 5000]
+            );
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'net_payout' => null,
+        ]);
+    }
+
+
     public function test_non_grabfood_transaction_cannot_be_paid_out(): void
     {
         $owner = $this->createUser(
