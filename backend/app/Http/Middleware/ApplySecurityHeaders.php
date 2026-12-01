@@ -34,7 +34,7 @@ class ApplySecurityHeaders
             $response->headers->set('Expires', '0');
         }
 
-        if (app()->environment('production')) {
+        if (config('app.env') === 'production') {
             // Browsers only accept HSTS over HTTPS. TLS termination and
             // redirects must still be configured correctly at the edge.
             $response->headers->set(
