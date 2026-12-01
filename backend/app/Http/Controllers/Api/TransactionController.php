@@ -111,8 +111,8 @@ class TransactionController extends Controller
 
         if (!$isOwner) {
             $transactions->getCollection()->each(
-                fn (Transaction $transaction) => $transaction->makeHidden(
-                    self::OWNER_ONLY_PAYOUT_FIELDS
+                fn (Transaction $transaction) => $this->hideOwnerOnlyFinancialFields(
+                    $transaction
                 )
             );
         }
@@ -155,7 +155,7 @@ class TransactionController extends Controller
         $transaction = Transaction::with($relations)->findOrFail($id);
 
         if (!$isOwner) {
-            $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
+            $this->hideOwnerOnlyFinancialFields($transaction);
         }
 
         return response()->json([
@@ -574,7 +574,25 @@ class TransactionController extends Controller
             ->exists();
 
         if (!$isOwner) {
-            $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
+            $this->hideOwnerOnlyFinancialFields($transaction);
+        }
+    }
+
+    /**
+     * Restrict internal payout and cash-handling details to Owners.
+     */
+    private function hideOwnerOnlyFinancialFields(Transaction $transaction): void
+    {
+        $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
+
+        $payment = $transaction->getRelation('payment');
+
+        if ($payment) {
+            $payment->makeHidden([
+                'cash_received',
+                'change_amount',
+                'verified_by',
+            ]);
         }
     }
 }
