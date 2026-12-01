@@ -59,14 +59,16 @@ class AuditLogController extends Controller
             ->when($request->filled('search'), function ($query) use ($filters) {
                 $search = $filters['search'];
 
-                $query->where(function ($subQuery) use ($search) {
+                $pattern = '%' . mb_strtolower($search) . '%';
+
+                $query->where(function ($subQuery) use ($pattern) {
                     $subQuery
-                        ->where('action', 'ILIKE', "%{$search}%")
-                        ->orWhere('entity_type', 'ILIKE', "%{$search}%")
-                        ->orWhereHas('user', function ($userQuery) use ($search) {
+                        ->whereRaw('LOWER(action) LIKE ?', [$pattern])
+                        ->orWhereRaw('LOWER(entity_type) LIKE ?', [$pattern])
+                        ->orWhereHas('user', function ($userQuery) use ($pattern) {
                             $userQuery
-                                ->where('name', 'ILIKE', "%{$search}%")
-                                ->orWhere('email', 'ILIKE', "%{$search}%");
+                                ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                                ->orWhereRaw('LOWER(email) LIKE ?', [$pattern]);
                         });
                 });
             })
