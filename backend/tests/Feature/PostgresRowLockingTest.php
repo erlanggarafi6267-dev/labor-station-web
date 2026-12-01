@@ -449,18 +449,31 @@ class PostgresRowLockingTest extends TestCase
                 'sql' => 'INSERT INTO refunds (
                     transaction_id, processed_by, amount, method, reason, refunded_at, created_at, updated_at
                  ) VALUES (:transaction_id, :processed_by, 15000, \'CASH\', \'Duplicate\', NOW(), NOW(), NOW())',
+                'bindings' => [
+                    'transaction_id' => $transactionId,
+                    'processed_by' => $userId,
+                ],
                 'message' => 'The refund unique key allowed a second refund for the same transaction.',
             ],
             [
                 'sql' => 'INSERT INTO transaction_inventory_consumptions (
                     transaction_id, recorded_by, recorded_at, created_at, updated_at
                  ) VALUES (:transaction_id, :recorded_by, NOW(), NOW(), NOW())',
+                'bindings' => [
+                    'transaction_id' => $transactionId,
+                    'recorded_by' => $userId,
+                ],
                 'message' => 'The consumption unique key allowed a second inventory decision.',
             ],
             [
                 'sql' => 'INSERT INTO transaction_inventory_restorations (
                     transaction_id, refund_id, restored_by, restored_at, created_at, updated_at
                  ) VALUES (:transaction_id, :refund_id, :restored_by, NOW(), NOW(), NOW())',
+                'bindings' => [
+                    'transaction_id' => $transactionId,
+                    'refund_id' => $refundId,
+                    'restored_by' => $userId,
+                ],
                 'message' => 'The restoration unique keys allowed duplicate stock restoration.',
             ],
         ];
@@ -468,13 +481,7 @@ class PostgresRowLockingTest extends TestCase
         foreach ($duplicateStatements as $statement) {
             try {
                 $query = $second->prepare($statement['sql']);
-                $query->execute([
-                    'transaction_id' => $transactionId,
-                    'processed_by' => $userId,
-                    'recorded_by' => $userId,
-                    'refund_id' => $refundId,
-                    'restored_by' => $userId,
-                ]);
+                $query->execute($statement['bindings']);
                 $this->fail($statement['message']);
             } catch (PDOException $exception) {
                 $sqlState = $exception->errorInfo[0] ?? (string) $exception->getCode();
