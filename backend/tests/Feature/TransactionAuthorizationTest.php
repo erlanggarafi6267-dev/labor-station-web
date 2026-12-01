@@ -179,7 +179,10 @@ class TransactionAuthorizationTest extends TestCase
             ->assertJsonMissingPath('data.platform_deduction')
             ->assertJsonMissingPath('data.net_payout')
             ->assertJsonMissingPath('data.payout_status')
-            ->assertJsonMissingPath('data.payout_date');
+            ->assertJsonMissingPath('data.payout_date')
+            ->assertJsonMissingPath('data.payment.cash_received')
+            ->assertJsonMissingPath('data.payment.change_amount')
+            ->assertJsonMissingPath('data.payment.verified_by');
     }
 
     public function test_owner_transaction_list_and_detail_retain_payout_fields(): void
