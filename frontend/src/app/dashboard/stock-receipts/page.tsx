@@ -234,7 +234,10 @@ export default function StockReceiptsPage() {
 
   useEffect(() => {
     if (!authenticated || !authorized) return;
-    void refreshData();
+
+    queueMicrotask(() => {
+      void refreshData();
+    });
   }, [authenticated, authorized, refreshData]);
 
   const previewTotal = useMemo(
