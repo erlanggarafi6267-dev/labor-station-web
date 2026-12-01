@@ -45,6 +45,30 @@ jobs:
       - name: Audit production PHP dependencies
         run: composer audit --locked --no-dev
 
+      - name: Validate production security configuration
+        run: |
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php artisan config:cache
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.test CORS_ALLOWED_ORIGINS=https://pos.example.test SANCTUM_STATEFUL_DOMAINS=pos.example.test DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= php -r '
+            require "vendor/autoload.php";
+            $app = require "bootstrap/app.php";
+            $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+
+            $checks = [
+                config("session.secure") === true,
+                config("session.http_only") === true,
+                config("session.encrypt") === true,
+                config("database.connections.pgsql.sslmode") === "verify-full",
+                config("cors.allowed_origins") === ["https://pos.example.test"],
+                config("sanctum.stateful") === ["pos.example.test"],
+            ];
+
+            if (in_array(false, $checks, true)) {
+                fwrite(STDERR, "Production security configuration validation failed.\\n");
+                exit(1);
+            }
+          '
+          php artisan config:clear
+
       - name: Prepare empty test environment file
         run: touch .env
 
