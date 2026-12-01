@@ -118,6 +118,8 @@ Dengan demikian, satu produk dapat memiliki harga berbeda berdasarkan kanal penj
 |---|---|
 | ingredients | Data bahan baku |
 | stock_movements | Riwayat perubahan stok bahan baku |
+| stock_receipts | Dokumen penerimaan bahan baku dari pemasok |
+| stock_receipt_items | Detail pembelian, snapshot harga, dan referensi stock movement |
 
 **ingredients**
 - id (PK)
@@ -143,6 +145,41 @@ Catatan integritas: unit bahan baku tidak boleh diubah setelah saldo stok, minim
 - movement_at
 - created_at
 - updated_at
+
+**stock_receipts**
+- id (PK)
+- receipt_number (unique)
+- supplier_name
+- supplier_key (lowercase normalized supplier name)
+- supplier_invoice_number (nullable)
+- received_by (FK to users)
+- received_at
+- total_amount DECIMAL(16,2)
+- notes (nullable)
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi `supplier_key` dan `supplier_invoice_number` bersifat unique; faktur kosong tetap diperbolehkan.
+- Dokumen penerimaan tidak menyediakan endpoint update/delete agar bukti pembelian tetap immutable.
+
+**stock_receipt_items**
+- id (PK)
+- stock_receipt_id (FK)
+- ingredient_id (FK)
+- stock_movement_id (FK, unique)
+- ingredient_name_snapshot
+- unit_snapshot
+- quantity DECIMAL(14,3)
+- unit_cost DECIMAL(14,2)
+- line_total DECIMAL(16,2)
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi dokumen dan ingredient bersifat unique.
+- Satu item penerimaan terhubung ke tepat satu stock movement IN.
+
 
 **transaction_inventory_consumptions**
 - id (PK)
@@ -319,6 +356,10 @@ erDiagram
     PRODUCTS ||--o{ PRODUCT_PRICES : has
 
     INGREDIENTS ||--o{ STOCK_MOVEMENTS : records
+    USERS ||--o{ STOCK_RECEIPTS : records
+    STOCK_RECEIPTS ||--|{ STOCK_RECEIPT_ITEMS : contains
+    INGREDIENTS ||--o{ STOCK_RECEIPT_ITEMS : received
+    STOCK_MOVEMENTS ||--o| STOCK_RECEIPT_ITEMS : source_movement
 
     TRANSACTIONS ||--o| TRANSACTION_INVENTORY_CONSUMPTIONS : records
     USERS ||--o{ TRANSACTION_INVENTORY_CONSUMPTIONS : confirms
@@ -352,6 +393,8 @@ erDiagram
 | Categories - Products | 1:N | Satu kategori memiliki banyak produk |
 | Products - Product Prices | 1:N | Produk memiliki harga berdasarkan kanal |
 | Ingredients - Stock Movements | 1:N | Bahan baku memiliki riwayat perubahan stok |
+| Stock Receipts - Receipt Items | 1:N | Dokumen penerimaan memiliki rincian bahan baku dan harga |
+| Receipt Items - Stock Movements | 1:1 | Setiap rincian penerimaan terhubung ke satu pergerakan stok IN |
 | Transactions - Inventory Consumption | 1:0..1 | Satu transaksi memiliki satu keputusan pemakaian inventaris |
 | Inventory Consumption - Ingredient Usages | 1:N | Snapshot bahan baku yang digunakan pada item transaksi |
 | Transactions - Inventory Restoration | 1:0..1 | Satu transaksi memiliki maksimal satu keputusan restorasi refund |
