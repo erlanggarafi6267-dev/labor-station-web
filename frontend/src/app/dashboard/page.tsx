@@ -1,45 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
-).replace(/\/$/, "");
-
-function getCookie(name: string): string | null {
-  const cookie = document.cookie
-    .split("; ")
-    .find((item) => item.startsWith(`${name}=`));
-
-  return cookie
-    ? decodeURIComponent(cookie.substring(name.length + 1))
-    : null;
-}
-
-async function getCsrfToken(): Promise<string> {
-  let token = getCookie("XSRF-TOKEN");
-
-  if (!token) {
-    const csrfUrl = API_URL.replace(/\/api$/, "");
-
-    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    });
-
-    if (!response.ok) {
-      throw new Error("Gagal mengambil CSRF token.");
-    }
-
-    token = getCookie("XSRF-TOKEN");
-  }
-
-  if (!token) {
-    throw new Error("CSRF token tidak ditemukan.");
-  }
-
-  return token;
-}
+import { apiRequest } from "@/lib/api";
 
 type User = {
   id: number;
@@ -227,14 +189,7 @@ export default function OwnerDashboard() {
 
     async function checkSession() {
       try {
-        const response = await fetch(`${API_URL}/me`, {
-          method: "GET",
-          credentials: "include",
-          headers: {
-            Accept: "application/json",
-          },
-          cache: "no-store",
-        });
+        const response = await apiRequest("/me");
 
         if (!response.ok) {
           window.location.replace("/");
@@ -272,17 +227,7 @@ export default function OwnerDashboard() {
     setError("");
 
     try {
-      const response = await fetch(
-        `${API_URL}/owner/dashboard?period=${period}`,
-        {
-          method: "GET",
-          credentials: "include",
-          headers: {
-            Accept: "application/json",
-          },
-          cache: "no-store",
-        }
-      );
+      const response = await apiRequest(`/owner/dashboard?period=${period}`);
 
       if (response.status === 401 || response.status === 403) {
         window.location.replace("/");
@@ -315,17 +260,7 @@ export default function OwnerDashboard() {
     setPreferencesError("");
 
     try {
-      const response = await fetch(
-        `${API_URL}/owner/dashboard/preferences`,
-        {
-          method: "GET",
-          credentials: "include",
-          headers: {
-            Accept: "application/json",
-          },
-          cache: "no-store",
-        }
-      );
+      const response = await apiRequest("/owner/dashboard/preferences");
 
       if (response.status === 401 || response.status === 403) {
         window.location.replace("/");
@@ -384,23 +319,12 @@ export default function OwnerDashboard() {
     setPreferencesSuccess("");
 
     try {
-      const csrfToken = await getCsrfToken();
-
-      const response = await fetch(
-        `${API_URL}/owner/dashboard/preferences`,
-        {
-          method: "PUT",
-          credentials: "include",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            "X-XSRF-TOKEN": csrfToken,
-          },
-          body: JSON.stringify({
-            preferences: draftPreferences,
-          }),
-        }
-      );
+      const response = await apiRequest("/owner/dashboard/preferences", {
+        method: "PUT",
+        body: JSON.stringify({
+          preferences: draftPreferences,
+        }),
+      });
 
       if (response.status === 401 || response.status === 403) {
         window.location.replace("/");
@@ -444,15 +368,8 @@ export default function OwnerDashboard() {
     setLoggingOut(true);
 
     try {
-      const csrfToken = await getCsrfToken();
-
-      const response = await fetch(`${API_URL}/logout`, {
+      const response = await apiRequest("/logout", {
         method: "POST",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-          "X-XSRF-TOKEN": csrfToken,
-        },
       });
 
       if (!response.ok) {
