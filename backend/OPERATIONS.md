@@ -9,7 +9,7 @@ Before exposing the application:
 - Set `APP_ENV=production`, `APP_DEBUG=false`, and a canonical HTTPS `APP_URL`.
 - Generate and protect a unique `APP_KEY` in the deployment secret manager. Never commit it or reuse the CI test key.
 - Set `SESSION_ENCRYPT=true`, `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true`, and a deliberate `SESSION_SAME_SITE` policy.
-- Set `SANCTUM_STATEFUL_DOMAINS` to the exact frontend hostnames (including non-default ports where relevant); set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origins. Never use a wildcard with credentialed requests.
+- Set `SANCTUM_STATEFUL_DOMAINS` to the exact frontend hostnames (including non-default ports where relevant), with no localhost/loopback entries; set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origins. The application rejects local development origins and stateful hosts in production. Never use a wildcard with credentialed requests.
 - Set `NEXT_PUBLIC_API_URL` to the HTTPS API origin. It is public configuration, not a secret.
 - Use a dedicated database principal with only the privileges required by the application. Run schema migrations using a separate deployment principal where operationally possible.
 - For PostgreSQL production, use TLS with certificate verification (`DB_SSLMODE=verify-full`) and a trusted CA. Do not expose the database listener publicly; restrict ingress to application and operations networks.
