@@ -145,3 +145,5 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: https://api.labor-station.invalid/api
