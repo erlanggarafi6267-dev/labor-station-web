@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
