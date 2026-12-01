@@ -78,17 +78,31 @@ class OwnerDashboardPreferenceController extends Controller
                 );
             }
 
-            DB::table('owner_dashboard_preferences')->updateOrInsert(
-                ['user_id' => $actor->id],
-                [
-                    'preferences' => json_encode(
-                        $preferences,
-                        JSON_THROW_ON_ERROR
-                    ),
-                    'updated_at' => now(),
-                    'created_at' => now(),
-                ]
+            $now = now();
+            $preferencesJson = json_encode(
+                $preferences,
+                JSON_THROW_ON_ERROR
             );
+
+            $existing = DB::table('owner_dashboard_preferences')
+                ->where('user_id', $actor->id)
+                ->exists();
+
+            if ($existing) {
+                DB::table('owner_dashboard_preferences')
+                    ->where('user_id', $actor->id)
+                    ->update([
+                        'preferences' => $preferencesJson,
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                DB::table('owner_dashboard_preferences')->insert([
+                    'user_id' => $actor->id,
+                    'preferences' => $preferencesJson,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
         });
 
         return response()->json([
