@@ -157,18 +157,6 @@ class OwnerDashboardController extends Controller
             ->whereBetween('refunded_at', [$start, $end])
             ->sum('amount');
 
-        // Net sales follows the same transaction-created period as gross sales.
-        // Refunds processed in this period for older transactions remain visible
-        // in the refunds metric, but must not make this period's net sales negative.
-        $salesPeriodRefunds = DB::table('refunds')
-            ->join(
-                'transactions',
-                'refunds.transaction_id',
-                '=',
-                'transactions.id'
-            )
-            ->whereBetween('transactions.created_at', [$start, $end])
-            ->sum('refunds.amount');
 
         $totalExpenses = Expense::query()
             ->whereBetween('expense_date', [
@@ -265,7 +253,7 @@ class OwnerDashboardController extends Controller
                     + (int) $grabFoodSales,
                 'net_total' => (int) $offlineSales
                     + (int) $grabFoodSales
-                    - (int) $salesPeriodRefunds,
+                    - (int) $totalRefunds,
             ],
 
             'customer_payment_confirmations' => [
