@@ -457,6 +457,25 @@ class ExpenseSecurityTest extends TestCase
         ]);
     }
 
+    public function test_expense_list_supports_bounded_pagination(): void
+    {
+        $owner = $this->createUser(
+            'expense-pagination@example.com'
+        );
+        $category = $this->createCategory();
+
+        $this->createExpense($owner, $category);
+        $this->createExpense($owner, $category);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?per_page=1');
+
+        $response->assertOk()
+            ->assertJsonPath('data.per_page', 1)
+            ->assertJsonPath('data.total', 2)
+            ->assertJsonCount(1, 'data.data');
+    }
+
     public function test_guest_cannot_access_expenses(): void
     {
         $response = $this->getJson('/api/expenses');
