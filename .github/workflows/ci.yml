@@ -162,9 +162,9 @@ jobs:
 
           grep -q "ingredients_stock_non_negative_check" /tmp/stock-check.log
 
-          USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -At -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Payout Integrity', 'ci-payout-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
+          USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Payout Integrity', 'ci-payout-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
 
-          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -At -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, payout_status, created_at, updated_at) VALUES ('CI-PAYOUT-INTEGRITY', ${USER_ID}, 'GRABFOOD', 'COMPLETED', 'PAID', 50000, 0, 50000, 'PENDING', NOW(), NOW()) RETURNING id;")
+          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, payout_status, created_at, updated_at) VALUES ('CI-PAYOUT-INTEGRITY', ${USER_ID}, 'GRABFOOD', 'COMPLETED', 'PAID', 50000, 0, 50000, 'PENDING', NOW(), NOW()) RETURNING id;")
 
           psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 5000, net_payout = 45000, payout_status = 'PAID_OUT' WHERE id = ${TRANSACTION_ID};"
 
