@@ -497,4 +497,54 @@ class ExpenseSecurityTest extends TestCase
             ->assertUnauthorized();
     }
 
+
+    public function test_expense_endpoints_return_only_allowlisted_fields(): void
+    {
+        $owner = $this->createUser('expense-payload-allowlist@example.com');
+        $category = $this->createCategory();
+
+        $created = $this->actingAs($owner, 'sanctum')
+            ->postJson('/api/expenses', [
+                'expense_category_id' => $category->id,
+                'description' => 'Payload pengeluaran',
+                'amount' => 35000,
+                'expense_date' => now()->toDateString(),
+                'notes' => 'Catatan yang dipertahankan.',
+            ]);
+
+        $created->assertCreated()
+            ->assertJsonPath('data.user_id', $owner->id)
+            ->assertJsonPath('data.category.id', $category->id)
+            ->assertJsonPath('data.user.id', $owner->id)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at')
+            ->assertJsonMissingPath('data.user.email');
+
+        $expenseId = $created->json('data.id');
+
+        $listed = $this->getJson('/api/expenses');
+        $listed->assertOk()
+            ->assertJsonPath('data.data.0.id', $expenseId)
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.updated_at')
+            ->assertJsonMissingPath('data.data.0.user.email');
+
+        $detail = $this->getJson("/api/expenses/{$expenseId}");
+        $detail->assertOk()
+            ->assertJsonPath('data.id', $expenseId)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at')
+            ->assertJsonMissingPath('data.user.email');
+
+        $updated = $this->putJson("/api/expenses/{$expenseId}", [
+            'amount' => 40000,
+        ]);
+        $updated->assertOk()
+            ->assertJsonPath('data.amount', 40000)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at')
+            ->assertJsonMissingPath('data.user.email');
+    }
+
+
 }
