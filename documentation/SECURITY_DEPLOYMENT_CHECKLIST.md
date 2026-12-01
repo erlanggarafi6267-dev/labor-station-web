@@ -15,8 +15,8 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 ## 2. Browser, CORS, cookies, and transport
 
 - [ ] Sajikan frontend dan API hanya melalui HTTPS; redirect HTTP ke HTTPS di reverse proxy/load balancer.
-- [ ] Set `CORS_ALLOWED_ORIGINS` hanya ke origin frontend yang benar-benar digunakan. Jangan memakai wildcard bersama credential cookies.
-- [ ] Set `SANCTUM_STATEFUL_DOMAINS` ke hostname SPA yang benar, tanpa skema URL.
+- [ ] Set `CORS_ALLOWED_ORIGINS` hanya ke origin frontend yang benar-benar digunakan. Jangan memakai wildcard bersama credential cookies. Konfigurasi production menolak origin kosong, wildcard, HTTP, path, atau kredensial saat boot.
+- [ ] Set `SANCTUM_STATEFUL_DOMAINS` ke hostname SPA yang benar, tanpa skema URL. Production wajib mengisi daftar eksplisit hostname frontend; konfigurasi kosong, wildcard, skema, path, dan loopback ditolak saat boot.
 - [ ] Pertahankan `SESSION_SECURE_COOKIE=true` pada production.
 - [ ] Gunakan `SESSION_HTTP_ONLY=true`; pilih `SESSION_SAME_SITE` sesuai topologi deployment. Untuk SPA same-site, mulai dari `lax`; konfigurasi cross-site `none` hanya jika benar-benar diperlukan dan selalu bersama HTTPS.
 - [ ] Aktifkan HSTS di edge/reverse proxy setelah semua subdomain terkait benar-benar HTTPS. Tambahkan `includeSubDomains` atau `preload` hanya setelah audit domain.
@@ -67,6 +67,7 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 Release production ditahan jika salah satu kondisi berikut belum dimitigasi:
 
 - Critical/High security finding masih terbuka.
+- Branch protection dan required status checks belum dapat diverifikasi; jangan merge sebelum admin repository membuktikan proteksi branch target dan kewajiban CI.
 - TLS database production belum diverifikasi.
 - Backup dan restore belum diuji.
 - Authorization/BOLA tests gagal.
@@ -85,12 +86,17 @@ Yang telah diperiksa pada branch security hardening:
 - Session SPA diregenerasi saat login, ditolak untuk origin yang tidak termasuk Sanctum stateful domains, dan diinvalidasi saat logout; cookie production Secure/HttpOnly dan session payload terenkripsi secara default.
 - Verifikasi password tetap menjalankan bcrypt untuk email yang tidak ditemukan guna mengurangi perbedaan waktu respons saat enumerasi akun.
 - Logout session menginvalidasi session, merotasi CSRF token, dan membersihkan cached auth guards.
+- Production config gagal-boot jika CORS origins tidak exact HTTPS atau Sanctum stateful domains tidak didefinisikan dengan benar.
+- Test suite mencakup rotasi session ID saat login, allowlist origin Sanctum, akses transaksi tanpa permission, serta pengabaian `user_id` dari payload.
+- Authenticated API memakai throttle 120 request/menit per user dan 600 request/menit per IP.
+- PostgreSQL concurrency test menggunakan dua koneksi untuk membuktikan blocking `FOR UPDATE`, pembacaan state pembayaran setelah commit, dan penolakan duplicate payment oleh unique constraint; ini bukan simulasi dua HTTP request simultan.
 - Next.js menambahkan baseline `X-Content-Type-Options`, `X-Frame-Options`, dan `Referrer-Policy`.
 - CI memeriksa test suite backend, syntax PHP, audit dependency production, lint, TypeScript, dan build frontend.
 
 Yang belum dapat dibuktikan hanya dari repository:
 
 - TLS database yang benar-benar aktif dan tervalidasi pada server production.
+- API HTTP-level concurrent request tests untuk payment, refund, dan inventory masih belum dijalankan; pengujian dua koneksi membuktikan database lock dan unique guard, bukan alur end-to-end request bersamaan.
 - Private network/firewall database, konfigurasi reverse proxy, HSTS, dan trusted proxy.
 - CSP final yang aman dan kompatibel dengan seluruh fitur aplikasi.
 - Backup, restore drill, monitoring, alert routing, dan incident response production.
