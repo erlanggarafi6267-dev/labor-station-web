@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Ingredient;
+use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -399,6 +400,14 @@ class TransactionStockUsageSecurityTest extends TestCase
         DB::table('users')
             ->where('id', $owner->id)
             ->update(['role_id' => $staffRole->id]);
+
+        // The demoted Staff account retains ordinary transaction-read access,
+        // but must no longer receive Owner-only stock-usage relations.
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'transaction.view'],
+            ['name' => 'View Transactions']
+        );
+        $owner->permissions()->attach($viewPermission->id);
 
         // Reuse the previously authenticated model with its stale Owner relation.
         $response = $this->actingAs($owner, 'sanctum')
