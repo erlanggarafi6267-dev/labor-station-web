@@ -97,8 +97,9 @@ class PosLifecycleFeatureTest extends TestCase
             'cash_received' => 15000,
         ])->assertCreated()
             ->assertJsonPath('data.payment_status', 'PAID')
-            ->assertJsonPath('data.payment.amount', 12000)
-            ->assertJsonPath('data.payment.change_amount', 3000);
+            ->assertJsonPath('data.payment.amount', 12000);
+        // Cash tender/change are intentionally hidden from non-owner API
+        // responses; verify the exact ledger values below instead.
 
         // 3. Follow the only permitted fulfillment transitions.
         $this->patchJson("/api/transactions/{$transactionId}/status", [
