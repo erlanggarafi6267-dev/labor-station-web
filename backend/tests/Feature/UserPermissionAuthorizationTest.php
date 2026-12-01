@@ -174,4 +174,56 @@ class UserPermissionAuthorizationTest extends TestCase
             $user->hasPermission('permission.not.registered')
         );
     }
+    public function test_loaded_owner_relation_cannot_preserve_owner_permissions_after_demotion(): void
+    {
+        $ownerRole = $this->createRole('owner');
+        $staffRole = $this->createRole('staff');
+        $owner = $this->createUser($ownerRole, 'stale-owner@example.com');
+
+        // Simulate a long-lived authenticated model with a cached owner role.
+        $owner->load('role');
+
+        User::query()
+            ->whereKey($owner->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        $this->assertFalse(
+            $owner->hasPermission('permission.not.registered')
+        );
+    }
+
+    public function test_owner_route_uses_persisted_role_not_cached_relation(): void
+    {
+        $ownerRole = $this->createRole('owner');
+        $staffRole = $this->createRole('staff');
+        $owner = $this->createUser($ownerRole, 'stale-route-owner@example.com');
+
+        $owner->load('role');
+
+        User::query()
+            ->whereKey($owner->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard')
+            ->assertForbidden();
+    }
+
+    public function test_permission_route_does_not_trust_cached_owner_role(): void
+    {
+        $ownerRole = $this->createRole('owner');
+        $staffRole = $this->createRole('staff');
+        $owner = $this->createUser($ownerRole, 'stale-permission-owner@example.com');
+
+        $owner->load('role');
+
+        User::query()
+            ->whereKey($owner->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/products')
+            ->assertForbidden();
+    }
+
 }
