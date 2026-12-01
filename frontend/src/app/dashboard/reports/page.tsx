@@ -181,8 +181,43 @@ export default function ReportsPage() {
 
   useEffect(() => {
     if (isOwner !== true) return;
-    void loadReport();
-  }, [isOwner, loadReport]);
+
+    let active = true;
+
+    async function fetchReport() {
+      try {
+        const response = await apiRequest(
+          `/owner/dashboard?period=${period}`
+        );
+        const result = await readResponse(response) as ReportData;
+
+        if (!active) return;
+
+        setError("");
+        setReport(result);
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Gagal mengambil ringkasan laporan."
+          );
+          setReport(null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void fetchReport();
+
+    return () => {
+      active = false;
+    };
+  }, [isOwner, period]);
+
+  const isReportCurrent = report?.period.filter === period;
+  const isReportLoading = loading || (isOwner === true && !isReportCurrent);
 
   const orderStatusRows = useMemo(() => {
     const statuses = report?.transactions.order_statuses ?? {};
@@ -304,7 +339,7 @@ export default function ReportsPage() {
               <button
                 type="button"
                 onClick={exportCsv}
-                disabled={!report || loading}
+                disabled={!report || isReportLoading}
                 className="rounded-xl bg-[#543923] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#69452d] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 ↓ Ekspor CSV
@@ -355,7 +390,7 @@ export default function ReportsPage() {
             <button
               type="button"
               onClick={() => void loadReport()}
-              disabled={loading || isOwner !== true}
+              disabled={isReportLoading || isOwner !== true}
               className="rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 text-sm font-bold text-[#69452d] disabled:opacity-50"
             >
               {loading ? "Memuat..." : "↻ Perbarui"}
@@ -369,7 +404,7 @@ export default function ReportsPage() {
           </div>
         )}
 
-        {loading ? (
+        {isReportLoading ? (
           <section className="rounded-2xl border border-[#eadccf] bg-[#fffaf4] p-12 text-center text-sm text-[#92775f]">
             Menyusun laporan dari data transaksi...
           </section>
