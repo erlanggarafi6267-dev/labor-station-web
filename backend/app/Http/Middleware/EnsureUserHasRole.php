@@ -15,13 +15,17 @@ class EnsureUserHasRole
     ): Response {
         $user = $request->user();
 
-        if (!$user || !$user->role) {
+        if (!$user) {
             return response()->json([
                 'message' => 'Akses ditolak.',
             ], 403);
         }
 
-        if (!in_array($user->role->slug, $roles, true)) {
+        // Resolve the role from the database for every authorization decision.
+        // Do not trust an eager-loaded role relation that may have gone stale.
+        $roleSlug = $user->role()->value('slug');
+
+        if (!$roleSlug || !in_array($roleSlug, $roles, true)) {
             return response()->json([
                 'message' => 'Kamu tidak memiliki izin untuk mengakses fitur ini.',
             ], 403);
