@@ -25,6 +25,7 @@ class PaymentController extends Controller
                 'required_if:method,CASH',
                 'integer',
                 'min:0',
+                'max:9223372036854775807',
             ],
             'reference_number' => [
                 'nullable',
