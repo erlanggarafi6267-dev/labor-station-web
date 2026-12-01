@@ -232,6 +232,26 @@ class StockReceiptFeatureTest extends TestCase
         ]);
     }
 
+    public function test_user_without_stock_permission_is_rejected_before_ingredient_validation(): void
+    {
+        $staff = $this->createUser('stock-receipt-invalid-payload@example.com');
+        $response = $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/inventory/receipts', [
+                'supplier_name' => 'Attempted Supplier',
+                'received_at' => now()->toIso8601String(),
+                'items' => [[
+                    'ingredient_id' => 99999999,
+                    'quantity' => '1.000',
+                    'unit_cost' => '100.00',
+                ]],
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_duplicate_supplier_invoice_is_rejected_without_second_stock_increase(): void
     {
         $operator = $this->createUser(
