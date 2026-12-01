@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\TransactionInventoryController;
+use App\Http\Controllers\Api\StockReceiptController;
 
 /*
 |--------------------------------------------------------------------------
@@ -49,6 +50,15 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
         Route::get('/', [InventoryController::class, 'index'])
             ->middleware('permission:inventory.view');
+
+        Route::get('/receipts', [StockReceiptController::class, 'index'])
+            ->middleware('permission:inventory.view');
+
+        Route::get('/receipts/{id}', [StockReceiptController::class, 'show'])
+            ->middleware('permission:inventory.view');
+
+        Route::post('/receipts', [StockReceiptController::class, 'store'])
+            ->middleware('permission:inventory.stock.manage');
 
         Route::post('/', [InventoryController::class, 'store'])
             ->middleware('permission:inventory.manage');
