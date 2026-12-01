@@ -537,12 +537,37 @@ class TransactionController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items.product',
+            'payment',
+        ]);
+
+        $this->hideOwnerOnlyPayoutFieldsForNonOwner(
+            $transaction,
+            $actorId
+        );
+
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
-            'data' => $transaction->load([
-                'items.product',
-                'payment',
-            ]),
+            'data' => $transaction,
         ], 201);
+    }
+
+    /**
+     * Keep internal GrabFood payout accounting fields Owner-only on every
+     * transaction response path, including create responses.
+     */
+    private function hideOwnerOnlyPayoutFieldsForNonOwner(
+        Transaction $transaction,
+        int $actorId
+    ): void {
+        $isOwner = User::query()
+            ->whereKey($actorId)
+            ->whereHas('role', fn ($query) => $query->where('slug', 'owner'))
+            ->exists();
+
+        if (!$isOwner) {
+            $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
+        }
     }
 }
