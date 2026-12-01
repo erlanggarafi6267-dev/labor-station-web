@@ -72,6 +72,7 @@ Database terdiri dari tabel-tabel berikut.
 | categories | Kategori produk |
 | products | Informasi produk |
 | product_prices | Harga produk berdasarkan kanal penjualan |
+| product_recipes | Template komposisi bahan baku per produk dan varian temperatur |
 
 **categories**
 - id (PK)
