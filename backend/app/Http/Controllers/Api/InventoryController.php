@@ -109,6 +109,13 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Normalize before unique validation so surrounding whitespace cannot
+        // bypass the database-level unique constraint and turn into a 500.
+        $name = $request->input('name');
+        if (is_string($name)) {
+            $request->merge(['name' => trim($name)]);
+        }
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -213,6 +220,12 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        // Keep create and update name normalization identical before unique checks.
+        $name = $request->input('name');
+        if (is_string($name)) {
+            $request->merge(['name' => trim($name)]);
+        }
+
         $validated = $request->validate([
             'name' => [
                 'required',
