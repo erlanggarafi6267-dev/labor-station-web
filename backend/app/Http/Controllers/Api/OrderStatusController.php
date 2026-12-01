@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -124,6 +125,19 @@ class OrderStatusController extends Controller
             }
 
             $transaction->update($updates);
+
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'UPDATE_TRANSACTION_STATUS',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'before' => $currentStatus,
+                    'after' => $newStatus,
+                ],
+                'created_at' => now(),
+            ]);
 
             return $transaction;
         });
