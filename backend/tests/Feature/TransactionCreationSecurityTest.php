@@ -158,6 +158,13 @@ class TransactionCreationSecurityTest extends TestCase
             'total' => 35000,
         ]);
 
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'CREATE_TRANSACTION',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transactionId,
+        ]);
+
         $this->assertDatabaseHas('transaction_items', [
             'transaction_id' => $transactionId,
             'product_name_snapshot' => 'Mix Platter',
