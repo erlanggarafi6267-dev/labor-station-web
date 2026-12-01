@@ -2,11 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-
-const API_URL = (
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8000/api"
-).replace(/\/$/, "");
+import { API_URL } from "@/lib/api";
 
 function getCookie(name: string): string | null {
     const cookie = document.cookie
