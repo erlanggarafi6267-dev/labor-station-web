@@ -26,7 +26,7 @@ if (env('APP_ENV', 'production') === 'production') {
             || isset($parts['pass'])
             || isset($parts['query'])
             || isset($parts['fragment'])
-            || !in_array($path, ['', '/'], true)
+            || $path !== ''
         ) {
             throw new \RuntimeException(
                 'Setiap CORS_ALLOWED_ORIGINS production harus exact origin HTTPS tanpa wildcard, path, atau kredensial.'
