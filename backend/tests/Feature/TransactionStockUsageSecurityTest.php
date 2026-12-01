@@ -340,4 +340,41 @@ class TransactionStockUsageSecurityTest extends TestCase
             'current_stock' => '100.000',
         ]);
     }
+
+    public function test_transaction_detail_rechecks_current_role_before_disclosing_stock_usage(): void
+    {
+        $owner = $this->createUser('usage-role-downgrade-owner@example.com');
+        $owner->load('role');
+
+        $transaction = $this->createPaidCompletedTransaction($owner);
+        $ingredient = $this->createIngredient('Role Sensitive Ingredient');
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
+                'items' => [
+                    [
+                        'ingredient_id' => $ingredient->id,
+                        'quantity' => '1.000',
+                    ],
+                ],
+            ])
+            ->assertCreated();
+
+        $staffRole = Role::firstOrCreate(
+            ['slug' => 'staff'],
+            ['name' => 'Staff']
+        );
+
+        DB::table('users')
+            ->where('id', $owner->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        // Reuse the previously authenticated model with its stale Owner relation.
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}");
+
+        $response->assertOk()
+            ->assertJsonMissingPath('data.stock_usage');
+    }
+
 }
