@@ -56,6 +56,93 @@ jobs:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 
+  backend-postgresql:
+    name: Backend migrations and audit ledger (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: labor_station_ci
+          POSTGRES_USER: labor_station_ci
+          POSTGRES_PASSWORD: ci-only-postgres-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labor_station_ci -d labor_station_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_pgsql, pgsql, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
+          coverage: none
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run migrations against PostgreSQL
+        run: php artisan migrate --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify PostgreSQL audit log append-only trigger
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci \\
+            -v ON_ERROR_STOP=1 \\
+            -c "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata, created_at) VALUES (NULL, 'CI_APPEND_ONLY_VERIFY', 'CI', NULL, '{}'::jsonb, NOW());"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci \\
+            -v ON_ERROR_STOP=1 \\
+            -c "UPDATE audit_logs SET action = 'ALTERED' WHERE action = 'CI_APPEND_ONLY_VERIFY';" \\
+            > /tmp/audit-update-check.log 2>&1; then
+            echo "Audit log UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+
+          grep -q "Audit logs are immutable" /tmp/audit-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci \\
+            -v ON_ERROR_STOP=1 \\
+            -c "DELETE FROM audit_logs WHERE action = 'CI_APPEND_ONLY_VERIFY';" \\
+            > /tmp/audit-delete-check.log 2>&1; then
+            echo "Audit log DELETE unexpectedly succeeded."
+            exit 1
+          fi
+
+          grep -q "Audit logs are immutable" /tmp/audit-delete-check.log
+
   frontend:
     name: Frontend lint, typecheck and build
     runs-on: ubuntu-latest
