@@ -183,6 +183,22 @@ Constraint:
 - Kombinasi dokumen dan ingredient bersifat unique.
 - Satu item penerimaan terhubung ke tepat satu stock movement IN.
 
+**product_recipes**
+- id (PK)
+- product_id (FK)
+- ingredient_id (FK)
+- temperature_key (ALL, HOT, ICED)
+- quantity_per_unit DECIMAL(14,3)
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi `product_id`, `ingredient_id`, dan `temperature_key` bersifat unique.
+- Product dengan opsi temperatur menggunakan key HOT/ICED sesuai konfigurasi produk.
+- Product tanpa opsi temperatur hanya menggunakan key ALL.
+- Template resep dapat diganti atau dikosongkan oleh Owner; baris recipe tidak mengubah stock ledger dan tidak menulis consumption snapshot.
+
+
 
 **transaction_inventory_consumptions**
 - id (PK)
@@ -233,7 +249,11 @@ Constraint:
 - Satu transaksi/refund hanya memiliki satu keputusan restorasi.
 - Satu usage snapshot hanya dapat dipulihkan satu kali.
 
-### 3.4 Transaction Management
+### 3.4 Product Recipe Templates
+
+Template resep menghubungkan produk katalog ke bahan baku aktif dan jumlah per produk. Varian temperatur menggunakan baris terpisah; recipe adalah sumber saran, bukan sumber langsung stock movement. Quantity dikalikan dengan quantity item transaksi saat Owner membuka alur completion, lalu nilai aktual tetap dikonfirmasi secara eksplisit.
+
+### 3.5 Transaction Management
 
 | Table | Description |
 |---|---|
