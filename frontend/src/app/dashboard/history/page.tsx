@@ -4,13 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
 
-    if (!token) {
-        throw new Error("CSRF token tidak ditemukan.");
-    }
-
-    return token;
-    }
-
 type TransactionItem = {
   id: number;
   product_name_snapshot?: string;
