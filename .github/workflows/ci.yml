@@ -119,24 +119,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci \\
-            -v ON_ERROR_STOP=1 \\
-            -c "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata, created_at) VALUES (NULL, 'CI_APPEND_ONLY_VERIFY', 'CI', NULL, '{}'::jsonb, NOW());"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata, created_at) VALUES (NULL, 'CI_APPEND_ONLY_VERIFY', 'CI', NULL, '{}'::jsonb, NOW());"
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci \\
-            -v ON_ERROR_STOP=1 \\
-            -c "UPDATE audit_logs SET action = 'ALTERED' WHERE action = 'CI_APPEND_ONLY_VERIFY';" \\
-            > /tmp/audit-update-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE audit_logs SET action = 'ALTERED' WHERE action = 'CI_APPEND_ONLY_VERIFY';" > /tmp/audit-update-check.log 2>&1; then
             echo "Audit log UPDATE unexpectedly succeeded."
             exit 1
           fi
 
           grep -q "Audit logs are immutable" /tmp/audit-update-check.log
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci \\
-            -v ON_ERROR_STOP=1 \\
-            -c "DELETE FROM audit_logs WHERE action = 'CI_APPEND_ONLY_VERIFY';" \\
-            > /tmp/audit-delete-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM audit_logs WHERE action = 'CI_APPEND_ONLY_VERIFY';" > /tmp/audit-delete-check.log 2>&1; then
             echo "Audit log DELETE unexpectedly succeeded."
             exit 1
           fi
