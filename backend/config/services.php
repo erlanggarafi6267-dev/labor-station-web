@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'owner_seed' => [
+        'name' => env('OWNER_SEED_NAME'),
+        'email' => env('OWNER_SEED_EMAIL'),
+        'password' => env('OWNER_SEED_PASSWORD'),
+    ],
+
 ];
