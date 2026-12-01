@@ -283,13 +283,107 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     if (!user || !canView) return;
-    void loadCategories();
-  }, [user, canView, loadCategories]);
+
+    let active = true;
+
+    async function fetchCategories() {
+      try {
+        const response = await apiRequest("/expense-categories");
+        const result = await readResponse(response);
+
+        if (!active) return;
+
+        setCategories(
+          Array.isArray(result.data)
+            ? (result.data as ExpenseCategory[])
+            : []
+        );
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Gagal mengambil kategori pengeluaran."
+          );
+        }
+      } finally {
+        if (active) setCategoriesLoading(false);
+      }
+    }
+
+    void fetchCategories();
+
+    return () => {
+      active = false;
+    };
+  }, [user, canView]);
 
   useEffect(() => {
     if (!user || !canView) return;
-    void loadExpenses();
-  }, [user, canView, loadExpenses]);
+
+    let active = true;
+
+    async function fetchExpenses() {
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          per_page: "15",
+        });
+
+        if (search) params.set("search", search);
+        if (categoryFilter) params.set("category_id", categoryFilter);
+        if (dateFrom) params.set("date_from", dateFrom);
+        if (dateTo) params.set("date_to", dateTo);
+
+        const response = await apiRequest(
+          `/expenses?${params.toString()}`
+        );
+        const result = await readResponse(response);
+        const payload =
+          typeof result.data === "object" && result.data !== null
+            ? (result.data as {
+                data?: unknown;
+                current_page?: number;
+                last_page?: number;
+                total?: number;
+                per_page?: number;
+              })
+            : {};
+
+        if (!active) return;
+
+        setError("");
+        setExpenses(
+          Array.isArray(payload.data)
+            ? (payload.data as Expense[])
+            : []
+        );
+        setPagination({
+          current_page: Number(payload.current_page || 1),
+          last_page: Number(payload.last_page || 1),
+          total: Number(payload.total || 0),
+          per_page: Number(payload.per_page || 15),
+        });
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Gagal mengambil data pengeluaran."
+          );
+          setExpenses([]);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void fetchExpenses();
+
+    return () => {
+      active = false;
+    };
+  }, [user, canView, page, search, categoryFilter, dateFrom, dateTo]);
 
   const pageTotal = useMemo(
     () => expenses.reduce((total, expense) => total + Number(expense.amount || 0), 0),
