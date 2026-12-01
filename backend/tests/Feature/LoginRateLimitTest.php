@@ -1,10 +1,10 @@
 <?php
 
-namespace Tests\\Feature;
+namespace Tests\Feature;
 
-use Illuminate\\Http\\Request;
-use Illuminate\\Support\\Facades\\RateLimiter;
-use Tests\\TestCase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Tests\TestCase;
 
 class LoginRateLimitTest extends TestCase
 {
