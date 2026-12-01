@@ -68,7 +68,11 @@ class OwnerDashboardPreferenceController extends Controller
             'preferences.grabfood_payout' => ['required', 'boolean'],
         ]);
 
-        $preferences = $validated['preferences'];
+        // Normalize values and key order before persistence/comparison.
+        $preferences = array_merge(
+            self::DEFAULT_PREFERENCES,
+            array_map('boolval', $validated['preferences'])
+        );
         $actorId = (int) $request->user()->id;
 
         DB::transaction(function () use ($actorId, $preferences): void {
