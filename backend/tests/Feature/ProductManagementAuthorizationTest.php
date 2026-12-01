@@ -362,6 +362,88 @@ public function test_deactivating_product_deactivates_all_channel_prices(): void
         'entity_id' => $product->id,
         'action' => 'UPDATE_PRODUCT',
     ]);
+
+    public function test_product_create_rejects_external_and_traversal_image_paths(): void
+    {
+        $user = $this->createUser('staff', 'staff-image-create@example.com');
+        $this->grantPermission($user, 'product.create');
+        $category = $this->createProduct()->category;
+
+        foreach ([
+            'https://attacker.example/payload.svg',
+            '//attacker.example/payload.svg',
+            '../../private/secret.png',
+            'products/%2e%2e/private.png',
+            'C:/private/secret.png',
+        ] as $index => $imagePath) {
+            $response = $this->actingAs($user, 'sanctum')
+                ->postJson('/api/owner/products', [
+                    'category_id' => $category->id,
+                    'name' => 'Invalid Image Product '.$index,
+                    'sku' => 'INVALID-IMAGE-'.$index,
+                    'image_path' => $imagePath,
+                    'offline_status' => 'AVAILABLE',
+                    'grabfood_status' => 'UNAVAILABLE',
+                    'prices' => [
+                        ['sales_channel' => 'OFFLINE', 'price' => 5000],
+                    ],
+                ]);
+
+            $response->assertUnprocessable()
+                ->assertJsonValidationErrors('image_path');
+        }
+
+        $this->assertDatabaseMissing('products', [
+            'sku' => 'INVALID-IMAGE-0',
+        ]);
+    }
+
+    public function test_product_create_accepts_relative_storage_image_key(): void
+    {
+        $user = $this->createUser('staff', 'staff-image-valid@example.com');
+        $this->grantPermission($user, 'product.create');
+        $category = $this->createProduct()->category;
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => $category->id,
+                'name' => 'Product Image Key',
+                'sku' => 'VALID-IMAGE-KEY',
+                'image_path' => 'products/es-teh.webp',
+                'offline_status' => 'AVAILABLE',
+                'grabfood_status' => 'UNAVAILABLE',
+                'prices' => [
+                    ['sales_channel' => 'OFFLINE', 'price' => 5000],
+                ],
+            ]);
+
+        $response->assertCreated();
+
+        $this->assertDatabaseHas('products', [
+            'sku' => 'VALID-IMAGE-KEY',
+            'image_path' => 'products/es-teh.webp',
+        ]);
+    }
+
+    public function test_product_update_rejects_image_path_traversal(): void
+    {
+        $user = $this->createUser('staff', 'staff-image-update@example.com');
+        $this->grantPermission($user, 'product.update');
+        $product = $this->createProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'image_path' => '../private/secret.png',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('image_path');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'image_path' => null,
+        ]);
+    }
+
 }
 
 public function test_reactivating_product_synchronizes_channel_prices(): void
