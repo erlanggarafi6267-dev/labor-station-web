@@ -7,6 +7,7 @@ Dokumen ini adalah checklist operasional sebelum LABOR_STATION ditempatkan pada 
 - [ ] Set `APP_ENV=production`.
 - [ ] Set `APP_DEBUG=false`; pastikan konfigurasi cache Laravel dibangun ulang setelah perubahan environment.
 - [ ] Set `APP_URL` ke origin HTTPS backend yang sebenarnya.
+- [ ] Set `NEXT_PUBLIC_API_URL` ke URL absolut HTTPS backend dengan path `/api` sebelum `next build`; build production kini gagal jika variabel tidak ada atau memakai HTTP.
 - [ ] Simpan `APP_KEY`, database password, mail credentials, dan token di secret manager milik platform deployment. Jangan menyimpan secret di Git, image container, log, atau dokumentasi.
 - [ ] Batasi akses operator ke secret berdasarkan least privilege dan rotasi credential ketika personel atau sistem terkait berubah.
 - [ ] Pastikan direktori `storage` dan `bootstrap/cache` writable hanya oleh user proses aplikasi; source code dan file konfigurasi lain tidak writable oleh web process.
