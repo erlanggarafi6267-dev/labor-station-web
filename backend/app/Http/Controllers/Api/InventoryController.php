@@ -478,7 +478,7 @@ class InventoryController extends Controller
             'message' => 'Pergerakan stok berhasil dicatat.',
             'data' => $movement->load([
                 'ingredient',
-                'user:id,name,email',
+                'user:id,name',
             ]),
         ], 201);
     }
@@ -523,7 +523,7 @@ class InventoryController extends Controller
         $movements = StockMovement::query()
             ->with([
                 'ingredient:id,name,unit',
-                'user:id,name,email',
+                'user:id,name',
                 'transaction:id,invoice_number',
             ])
             ->when(
