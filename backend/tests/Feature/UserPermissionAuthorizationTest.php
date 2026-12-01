@@ -141,6 +141,30 @@ class UserPermissionAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_read_endpoints_recheck_owner_role_without_role_middleware(): void
+    {
+        $adminRole = $this->createRole('admin');
+        $staffRole = $this->createRole('staff');
+
+        $admin = $this->createUser(
+            $adminRole,
+            'permission-read-admin@example.com'
+        );
+        $staff = $this->createUser(
+            $staffRole,
+            'permission-read-staff@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($admin, 'sanctum')
+            ->getJson('/api/owner/users')
+            ->assertForbidden();
+
+        $this->getJson(
+            "/api/owner/users/{$staff->id}/permissions"
+        )->assertForbidden();
+    }
+
     public function test_owner_has_full_permission_access(): void
     {
         $role = $this->createRole('owner');
