@@ -20,6 +20,8 @@ jobs:
   backend:
     name: Backend tests (PHPUnit / SQLite)
     runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
     defaults:
       run:
         working-directory: backend
@@ -58,6 +60,8 @@ jobs:
   backend-postgres:
     name: Backend tests (PostgreSQL 16)
     runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
     services:
       postgres:
         image: postgres:16
