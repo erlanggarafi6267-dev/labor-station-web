@@ -17,10 +17,27 @@ use Illuminate\Validation\ValidationException;
 class TransactionController extends Controller
 {
     /**
+     * Payout values are internal accounting details and are only exposed to Owners.
+     *
+     * @var array<int, string>
+     */
+    private const OWNER_ONLY_PAYOUT_FIELDS = [
+        'platform_deduction',
+        'net_payout',
+        'payout_status',
+        'payout_date',
+    ];
+
+    /**
      * Menampilkan daftar transaksi.
      */
     public function index(Request $request): JsonResponse
     {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+        $isOwner = $actor->role?->slug === 'owner';
+
         $validated = $request->validate([
             'sales_channel' => [
                 'nullable',
@@ -88,6 +105,14 @@ class TransactionController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        if (!$isOwner) {
+            $transactions->getCollection()->each(
+                fn (Transaction $transaction) => $transaction->makeHidden(
+                    self::OWNER_ONLY_PAYOUT_FIELDS
+                )
+            );
+        }
+
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
             'data' => $transactions,
@@ -113,12 +138,18 @@ class TransactionController extends Controller
             ->findOrFail((int) $request->user()->id);
 
         // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
-        if ($actor->role?->slug === 'owner') {
+        $isOwner = $actor->role?->slug === 'owner';
+
+        if ($isOwner) {
             $relations[] = 'stockUsage.recorder:id,name';
             $relations[] = 'stockUsage.items.ingredient:id,name,unit';
         }
 
         $transaction = Transaction::with($relations)->findOrFail($id);
+
+        if (!$isOwner) {
+            $transaction->makeHidden(self::OWNER_ONLY_PAYOUT_FIELDS);
+        }
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
