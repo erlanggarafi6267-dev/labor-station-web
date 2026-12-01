@@ -141,6 +141,15 @@ class ProductManagementController extends Controller
                 'nullable',
                 'string',
                 'max:255',
+                function ($attribute, $value, $fail) {
+                    if (
+                        $value !== null &&
+                        $value !== '' &&
+                        !$this->isSafeImagePath($value)
+                    ) {
+                        $fail('Referensi gambar harus berupa path relatif di dalam storage, tanpa URL atau traversal.');
+                    }
+                },
             ],
             'temperature_options' => [
                 'nullable',
@@ -380,6 +389,15 @@ class ProductManagementController extends Controller
                 'nullable',
                 'string',
                 'max:255',
+                function ($attribute, $value, $fail) {
+                    if (
+                        $value !== null &&
+                        $value !== '' &&
+                        !$this->isSafeImagePath($value)
+                    ) {
+                        $fail('Referensi gambar harus berupa path relatif di dalam storage, tanpa URL atau traversal.');
+                    }
+                },
             ],
             'temperature_options' => [
                 'sometimes',
@@ -780,6 +798,32 @@ class ProductManagementController extends Controller
         }
 
         return $slug;
+    }
+
+
+    /**
+     * Product images are referenced by relative storage keys, never arbitrary
+     * URLs or filesystem paths supplied by clients.
+     */
+    private function isSafeImagePath(mixed $value): bool
+    {
+        if (
+            !is_string($value)
+            || $value === ''
+            || strlen($value) > 255
+            || !preg_match('/\\A[A-Za-z0-9][A-Za-z0-9._\\/-]*\\z/', $value)
+            || str_contains($value, '//')
+        ) {
+            return false;
+        }
+
+        foreach (explode('/', $value) as $segment) {
+            if ($segment === '.' || $segment === '..' || $segment === '') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
