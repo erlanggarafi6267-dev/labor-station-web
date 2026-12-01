@@ -37,7 +37,7 @@ function resolveApiUrl(): string {
   ).replace(/\/+$/, "");
 }
 
-const API_URL = resolveApiUrl();
+export const API_URL = resolveApiUrl();
 
 function getCookie(name: string): string | null {
   if (typeof document === "undefined") {
