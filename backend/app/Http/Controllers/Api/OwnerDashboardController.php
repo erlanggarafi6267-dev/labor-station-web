@@ -63,10 +63,21 @@ class OwnerDashboardController extends Controller
         $salesTransactions = (clone $transactions)
             ->whereIn('payment_status', ['PAID', 'REFUNDED'])
             ->whereHas('payment', function ($paymentQuery) {
-                $paymentQuery->whereColumn(
-                    'payments.amount',
-                    'transactions.total'
-                );
+                $paymentQuery
+                    ->whereColumn('payments.amount', 'transactions.total')
+                    ->where(function ($methodQuery) {
+                        $methodQuery
+                            ->where(function ($offlineQuery) {
+                                $offlineQuery
+                                    ->where('transactions.sales_channel', 'OFFLINE')
+                                    ->whereIn('payments.method', ['CASH', 'QRIS', 'TRANSFER']);
+                            })
+                            ->orWhere(function ($grabFoodQuery) {
+                                $grabFoodQuery
+                                    ->where('transactions.sales_channel', 'GRABFOOD')
+                                    ->where('payments.method', 'GRAB_PLATFORM');
+                            });
+                    });
             });
 
         $offlineSales = (clone $salesTransactions)
@@ -101,6 +112,7 @@ class OwnerDashboardController extends Controller
             ->where('transactions.sales_channel', 'OFFLINE')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->whereIn('transactions.payment_status', ['PAID', 'REFUNDED'])
+            ->whereIn('payments.method', ['CASH', 'QRIS', 'TRANSFER'])
             ->whereColumn('payments.amount', 'transactions.total')
             ->sum('payments.amount');
 
@@ -115,6 +127,7 @@ class OwnerDashboardController extends Controller
             ->where('transactions.sales_channel', 'GRABFOOD')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->whereIn('transactions.payment_status', ['PAID', 'REFUNDED'])
+            ->where('payments.method', 'GRAB_PLATFORM')
             ->whereColumn('payments.amount', 'transactions.total')
             ->sum('payments.amount');
 
@@ -196,6 +209,19 @@ class OwnerDashboardController extends Controller
             ->whereBetween('transactions.created_at', [$start, $end])
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->where('transactions.payment_status', 'PAID')
+            ->where(function ($methodQuery) {
+                $methodQuery
+                    ->where(function ($offlineQuery) {
+                        $offlineQuery
+                            ->where('transactions.sales_channel', 'OFFLINE')
+                            ->whereIn('payments.method', ['CASH', 'QRIS', 'TRANSFER']);
+                    })
+                    ->orWhere(function ($grabFoodQuery) {
+                        $grabFoodQuery
+                            ->where('transactions.sales_channel', 'GRABFOOD')
+                            ->where('payments.method', 'GRAB_PLATFORM');
+                    });
+            })
             ->whereColumn('payments.amount', 'transactions.total')
             ->select(
                 'transaction_items.product_name_snapshot',
