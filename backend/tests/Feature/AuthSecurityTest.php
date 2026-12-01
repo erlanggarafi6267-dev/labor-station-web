@@ -123,4 +123,52 @@ class AuthSecurityTest extends TestCase
             'password' => 'WrongPassword!2026',
         ])->assertTooManyRequests();
     }
+
+    public function test_login_regenerates_the_session_identifier(): void
+    {
+        $this->createUser('session-rotation@example.com');
+
+        $this->get('/sanctum/csrf-cookie')->assertNoContent();
+        $sessionIdBeforeLogin = $this->app['session']->getId();
+
+        $this->postJson('/api/login', [
+            'email' => 'session-rotation@example.com',
+            'password' => 'CorrectHorseBatteryStaple!2026',
+        ])->assertOk();
+
+        $sessionIdAfterLogin = $this->app['session']->getId();
+
+        $this->assertNotSame($sessionIdBeforeLogin, $sessionIdAfterLogin);
+    }
+
+    public function test_untrusted_origin_cannot_reuse_a_stateful_spa_session(): void
+    {
+        $this->createUser('origin-boundary@example.com');
+
+        $this->postJson('/api/login', [
+            'email' => 'origin-boundary@example.com',
+            'password' => 'CorrectHorseBatteryStaple!2026',
+        ])->assertOk();
+
+        $this->withHeaders([
+            'Origin' => 'https://attacker.example',
+            'Referer' => 'https://attacker.example/',
+        ])->getJson('/api/me')->assertUnauthorized();
+    }
+
+    public function test_authenticated_api_is_rate_limited_per_user(): void
+    {
+        $user = $this->createUser('api-rate-limit@example.com');
+
+        for ($attempt = 0; $attempt < 120; $attempt++) {
+            $this->actingAs($user, 'sanctum')
+                ->getJson('/api/me')
+                ->assertOk();
+        }
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/me')
+            ->assertTooManyRequests();
+    }
+
 }
