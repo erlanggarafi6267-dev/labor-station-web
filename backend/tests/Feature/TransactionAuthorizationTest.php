@@ -108,6 +108,25 @@ class TransactionAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_staff_grabfood_transaction_create_does_not_expose_payout_status(): void
+    {
+        $staff = $this->createUser(
+            'transaction-create-payout-private@example.com',
+            ['transaction.create']
+        );
+
+        $payload = $this->validManualOrder();
+        $payload['sales_channel'] = 'GRABFOOD';
+
+        $this->actingAs($staff, 'sanctum')
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated()
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status')
+            ->assertJsonMissingPath('data.payout_date');
+    }
+
     public function test_staff_transaction_list_and_detail_do_not_expose_owner_payout_fields(): void
     {
         $staff = $this->createUser(
