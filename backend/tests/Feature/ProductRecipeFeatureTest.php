@@ -134,6 +134,13 @@ class ProductRecipeFeatureTest extends TestCase
             'id' => $ingredient->id,
             'current_stock' => '20.000',
         ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}/recipe")
+            ->assertOk()
+            ->assertJsonPath('data.product.id', $product->id)
+            ->assertJsonCount(2, 'data.recipes');
+
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $owner->id,
             'action' => 'UPDATE_PRODUCT_RECIPE',
@@ -372,7 +379,6 @@ class ProductRecipeFeatureTest extends TestCase
         $owner = $this->createUser('owner', 'recipe-temperature@example.com');
         $product = $this->createProduct(['HOT', 'ICED']);
         $hotIngredient = $this->createIngredient('Bahan Hot');
-        $icedIngredient = $this->createIngredient('Bahan Iced');
 
         ProductRecipe::create([
             'product_id' => $product->id,
@@ -380,19 +386,13 @@ class ProductRecipeFeatureTest extends TestCase
             'temperature_key' => 'HOT',
             'quantity_per_unit' => '1.000',
         ]);
-        ProductRecipe::create([
-            'product_id' => $product->id,
-            'ingredient_id' => $icedIngredient->id,
-            'temperature_key' => 'ICED',
-            'quantity_per_unit' => '2.000',
-        ]);
 
         $transaction = $this->createReadyPaidTransaction($owner);
         $item = TransactionItem::create([
             'transaction_id' => $transaction->id,
             'product_id' => $product->id,
             'item_type' => 'CATALOG',
-            'temperature' => 'HOT',
+            'temperature' => 'ICED',
             'product_name_snapshot' => $product->name,
             'unit_price' => 30000,
             'quantity' => 1,
@@ -403,9 +403,13 @@ class ProductRecipeFeatureTest extends TestCase
             ->getJson("/api/transactions/{$transaction->id}/inventory-suggestions");
 
         $response->assertOk()
-            ->assertJsonCount(1, 'data.suggestions')
-            ->assertJsonPath('data.suggestions.0.transaction_item_id', $item->id)
-            ->assertJsonPath('data.suggestions.0.ingredient_id', $hotIngredient->id);
+            ->assertJsonPath('data.has_recipe', false)
+            ->assertJsonPath('data.suggestion_count', 0)
+            ->assertJsonCount(0, 'data.suggestions')
+            ->assertDatabaseHas('ingredients', [
+                'id' => $hotIngredient->id,
+                'current_stock' => '20.000',
+            ]);
     }
 
     public function test_non_owner_cannot_request_inventory_recipe_suggestions(): void
