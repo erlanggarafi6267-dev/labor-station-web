@@ -32,26 +32,38 @@ class OwnerDashboardSecurityTest extends TestCase
     private function createTransaction(
         User $user,
         string $orderStatus,
-        int $total
+        int $total,
+        string $paymentStatus = 'UNPAID'
     ): Transaction {
-        return Transaction::create([
+        $transaction = Transaction::create([
             'invoice_number' => 'LS-DASH-' . uniqid(),
             'user_id' => $user->id,
             'customer_name' => 'Pelanggan Test',
             'sales_channel' => 'OFFLINE',
             'order_status' => $orderStatus,
-            'payment_status' => 'UNPAID',
+            'payment_status' => $paymentStatus,
             'subtotal' => $total,
             'discount' => 0,
             'total' => $total,
         ]);
+
+        if (in_array($paymentStatus, ['PAID', 'REFUNDED'], true)) {
+            $transaction->payment()->create([
+                'verified_by' => $user->id,
+                'method' => 'CASH',
+                'amount' => $total,
+                'paid_at' => now(),
+            ]);
+        }
+
+        return $transaction;
     }
 
     public function test_cancelled_orders_are_counted_in_order_statuses(): void
     {
         $owner = $this->createOwner();
 
-        $this->createTransaction($owner, 'NEW', 15000);
+        $this->createTransaction($owner, 'NEW', 15000, 'PAID');
         $this->createTransaction($owner, 'PREPARING', 20000);
         $this->createTransaction($owner, 'CANCELLED', 10000);
 
@@ -116,7 +128,8 @@ class OwnerDashboardSecurityTest extends TestCase
         $transaction = $this->createTransaction(
             $owner,
             'COMPLETED',
-            50000
+            50000,
+            'REFUNDED'
         );
 
         $transaction->forceFill([
@@ -139,6 +152,66 @@ class OwnerDashboardSecurityTest extends TestCase
             ->assertJsonPath('refunds.total', 50000)
             ->assertJsonPath('sales.net_total', -50000);
     }
+
+
+    public function test_unpaid_transactions_are_not_counted_as_sales_or_best_sellers(): void
+    {
+        $owner = $this->createOwner();
+
+        $unpaid = $this->createTransaction($owner, 'COMPLETED', 25000);
+
+        $unpaid->items()->create([
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'product_name_snapshot' => 'Item Belum Dibayar',
+            'unit_price' => 25000,
+            'quantity' => 1,
+            'subtotal' => 25000,
+        ]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today');
+
+        $response->assertOk()
+            ->assertJsonPath('sales.offline', 0)
+            ->assertJsonPath('sales.gross_total', 0)
+            ->assertJsonPath('transactions.total', 1)
+            ->assertJsonPath('transactions.unpaid', 1)
+            ->assertJsonCount(0, 'best_sellers');
+    }
+
+    public function test_sales_require_a_payment_record_matching_the_transaction_total(): void
+    {
+        $owner = $this->createOwner();
+
+        $transaction = $this->createTransaction(
+            $owner,
+            'COMPLETED',
+            25000,
+            'PAID'
+        );
+
+        $transaction->items()->create([
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'product_name_snapshot' => 'Catatan Pembayaran Tidak Valid',
+            'unit_price' => 25000,
+            'quantity' => 1,
+            'subtotal' => 25000,
+        ]);
+
+        // Simulate inconsistent legacy data: PAID status with a partial payment.
+        $transaction->payment()->update(['amount' => 24000]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today');
+
+        $response->assertOk()
+            ->assertJsonPath('sales.offline', 0)
+            ->assertJsonPath('customer_payment_confirmations.offline', 0)
+            ->assertJsonCount(0, 'best_sellers');
+    }
+
 
     public function test_dashboard_controller_rechecks_owner_role_without_role_middleware(): void
     {
