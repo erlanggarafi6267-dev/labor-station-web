@@ -143,6 +143,21 @@ class OwnerDashboardPreferenceTest extends TestCase
         ]);
     }
 
+    public function test_show_controller_rechecks_owner_role_when_role_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser(
+            'staff',
+            'dashboard-pref-show-staff@example.com'
+        );
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/dashboard/preferences');
+
+        $response->assertForbidden();
+    }
+
     public function test_guest_cannot_access_dashboard_preferences(): void
     {
         $response = $this->getJson('/api/owner/dashboard/preferences');
