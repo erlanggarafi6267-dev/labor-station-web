@@ -47,7 +47,7 @@ return [
     |
     */
 
-    'encrypt' => env('SESSION_ENCRYPT', env('APP_ENV') === 'production'),
+    'encrypt' => env('SESSION_ENCRYPT', env('APP_ENV', 'production') === 'production'),
 
     /*
     |--------------------------------------------------------------------------
@@ -169,7 +169,7 @@ return [
     |
     */
 
-    'secure' => env('APP_ENV') === 'production'
+    'secure' => env('APP_ENV', 'production') === 'production'
         ? true
         : env('SESSION_SECURE_COOKIE', false),
 
