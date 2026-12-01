@@ -107,4 +107,88 @@ class TransactionAuthorizationTest extends TestCase
             'subtotal' => 36000,
         ]);
     }
+
+    public function test_staff_transaction_list_and_detail_do_not_expose_owner_payout_fields(): void
+    {
+        $staff = $this->createUser(
+            'transaction-payout-private@example.com',
+            ['transaction.view']
+        );
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-PAYOUT-PRIVATE-' . uniqid(),
+            'user_id' => $staff->id,
+            'sales_channel' => 'GRABFOOD',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 50000,
+            'discount' => 0,
+            'total' => 50000,
+            'platform_deduction' => 5000,
+            'net_payout' => 45000,
+            'payout_status' => 'PAID_OUT',
+            'payout_date' => now(),
+        ]);
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertOk()
+            ->assertJsonMissingPath('data.data.0.platform_deduction')
+            ->assertJsonMissingPath('data.data.0.net_payout')
+            ->assertJsonMissingPath('data.data.0.payout_status')
+            ->assertJsonMissingPath('data.data.0.payout_date');
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status')
+            ->assertJsonMissingPath('data.payout_date');
+    }
+
+    public function test_owner_transaction_list_and_detail_retain_payout_fields(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+        $owner = User::create([
+            'name' => 'Payout Owner',
+            'email' => 'transaction-payout-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-PAYOUT-OWNER-' . uniqid(),
+            'user_id' => $owner->id,
+            'sales_channel' => 'GRABFOOD',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 50000,
+            'discount' => 0,
+            'total' => 50000,
+            'platform_deduction' => 5000,
+            'net_payout' => 45000,
+            'payout_status' => 'PAID_OUT',
+            'payout_date' => now(),
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.platform_deduction', 5000)
+            ->assertJsonPath('data.data.0.net_payout', 45000)
+            ->assertJsonPath('data.data.0.payout_status', 'PAID_OUT');
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}")
+            ->assertOk()
+            ->assertJsonPath('data.platform_deduction', 5000)
+            ->assertJsonPath('data.net_payout', 45000)
+            ->assertJsonPath('data.payout_status', 'PAID_OUT');
+    }
+
+
 }
