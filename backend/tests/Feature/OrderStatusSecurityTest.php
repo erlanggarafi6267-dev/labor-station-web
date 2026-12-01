@@ -289,6 +289,39 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
+    public function test_existing_refund_ledger_blocks_status_change_even_if_payment_flag_is_inconsistent(): void
+    {
+        $user = $this->createCashier('status-refund-ledger@example.com');
+        $transaction = $this->createTransaction(
+            $user,
+            orderStatus: 'NEW',
+            paymentStatus: 'PAID'
+        );
+
+        // Simulate a legacy/inconsistent record: a refund exists while the
+        // transaction payment flag still says PAID.
+        $transaction->refund()->create([
+            'processed_by' => $user->id,
+            'amount' => 15000,
+            'method' => 'CASH',
+            'reason' => 'Legacy refund ledger integrity test.',
+            'refunded_at' => now(),
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'PREPARING',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+            'payment_status' => 'PAID',
+        ]);
+    }
+
     public function test_new_order_can_be_cancelled(): void
     {
         $user = $this->createCashier('status-cancel@example.com');
