@@ -283,6 +283,32 @@ class PaymentSecurityTest extends TestCase
         ]);
     }
 
+    public function test_staff_grabfood_payment_does_not_expose_owner_payout_fields(): void
+    {
+        $user = $this->createCashier('grab-payout-fields-private@example.com');
+        $transaction = $this->createTransaction(
+            $user,
+            channel: 'GRABFOOD'
+        );
+
+        $transaction->update([
+            'platform_deduction' => 2500,
+            'net_payout' => 12500,
+            'payout_status' => 'PENDING',
+            'payout_date' => now(),
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'GRAB_PLATFORM',
+            ])
+            ->assertCreated()
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout')
+            ->assertJsonMissingPath('data.payout_status')
+            ->assertJsonMissingPath('data.payout_date');
+    }
+
     public function test_guest_cannot_record_payment(): void
     {
         $user = $this->createCashier('guest-payment@example.com');
