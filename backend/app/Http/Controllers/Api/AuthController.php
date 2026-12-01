@@ -59,7 +59,11 @@ class AuthController extends Controller
                 $user?->id,
                 'LOGIN_FAILED',
                 [
-                    'email' => $credentials['email'],
+                    'email_fingerprint' => hash_hmac(
+                        'sha256',
+                        mb_strtolower(trim($credentials['email'])),
+                        (string) config('app.key')
+                    ),
                     'reason' => 'Invalid credentials',
                 ]
             );
@@ -76,7 +80,6 @@ class AuthController extends Controller
                 $user->id,
                 'LOGIN_BLOCKED',
                 [
-                    'email' => $user->email,
                     'reason' => 'Account has no assigned role',
                 ]
             );
@@ -98,8 +101,6 @@ class AuthController extends Controller
             $user->id,
             'LOGIN_SUCCESS',
             [
-                'name' => $user->name,
-                'email' => $user->email,
                 'role' => $user->role->slug,
             ]
         );
@@ -132,8 +133,6 @@ class AuthController extends Controller
             $user->id,
             'LOGOUT',
             [
-                'name' => $user->name,
-                'email' => $user->email,
                 'role' => $user->role?->slug,
             ]
         );
