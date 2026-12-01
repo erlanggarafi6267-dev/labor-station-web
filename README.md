@@ -51,7 +51,7 @@ labor-station/
 
 | Technology | Version |
 |---|---|
-| PHP | 8.3+ |
+| PHP | 8.4.1+ |
 | Laravel | 13 |
 | Laravel Sanctum | 4 |
 | Composer | Dependency Manager |
@@ -77,6 +77,7 @@ labor-station/
 | Product Pricing | Manage channel-specific product prices |
 | Product Availability | Configure product availability by sales channel |
 | Preparation Options | Support Hot and Iced options for eligible drinks |
+| Product Recipes | Configure optional ingredient templates by product and temperature; Owner confirms actual usage before stock deduction |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
 | Stock Receiving | Record supplier invoices, ingredient purchase costs, stock IN movements, idempotent retries, and immutable receiving history |
