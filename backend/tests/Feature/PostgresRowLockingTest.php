@@ -350,4 +350,160 @@ class PostgresRowLockingTest extends TestCase
             $second = null;
         }
     }
+
+    public function test_postgres_unique_keys_prevent_duplicate_refund_consumption_and_restoration_headers(): void
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('This integration test requires PostgreSQL.');
+        }
+
+        $config = config('database.connections.pgsql');
+        $dsn = sprintf(
+            'pgsql:host=%s;port=%s;dbname=%s',
+            $config['host'],
+            $config['port'] ?? 5432,
+            $config['database']
+        );
+        $second = new PDO(
+            $dsn,
+            $config['username'],
+            $config['password'],
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+        $first = DB::connection()->getPdo();
+        $suffix = bin2hex(random_bytes(6));
+
+        $roleInsert = $first->prepare(
+            'INSERT INTO roles (name, slug, created_at, updated_at)
+             VALUES (:name, :slug, NOW(), NOW()) RETURNING id'
+        );
+        $roleInsert->execute([
+            'name' => 'Idempotency ' . $suffix,
+            'slug' => 'idempotency-' . $suffix,
+        ]);
+        $roleId = (int) $roleInsert->fetchColumn();
+
+        $userInsert = $first->prepare(
+            'INSERT INTO users (name, email, password, role_id, created_at, updated_at)
+             VALUES (:name, :email, :password, :role_id, NOW(), NOW()) RETURNING id'
+        );
+        $userInsert->execute([
+            'name' => 'Idempotency User',
+            'email' => 'idempotency-' . $suffix . '@example.com',
+            'password' => password_hash('TestPassword2026!', PASSWORD_BCRYPT),
+            'role_id' => $roleId,
+        ]);
+        $userId = (int) $userInsert->fetchColumn();
+
+        $transactionInsert = $first->prepare(
+            "INSERT INTO transactions (
+                invoice_number, user_id, sales_channel, order_status, payment_status,
+                subtotal, discount, total, created_at, updated_at
+             ) VALUES (
+                :invoice, :user_id, 'OFFLINE', 'COMPLETED', 'PAID',
+                15000, 0, 15000, NOW(), NOW()
+             ) RETURNING id"
+        );
+        $transactionInsert->execute([
+            'invoice' => 'LS-PG-IDEMPOTENCY-' . $suffix,
+            'user_id' => $userId,
+        ]);
+        $transactionId = (int) $transactionInsert->fetchColumn();
+
+        $refundInsert = $first->prepare(
+            'INSERT INTO refunds (
+                transaction_id, processed_by, amount, method, reason, refunded_at, created_at, updated_at
+             ) VALUES (:transaction_id, :processed_by, 15000, \'CASH\', \'Uji idempotensi\', NOW(), NOW(), NOW())
+             RETURNING id'
+        );
+        $refundInsert->execute([
+            'transaction_id' => $transactionId,
+            'processed_by' => $userId,
+        ]);
+        $refundId = (int) $refundInsert->fetchColumn();
+
+        $consumptionInsert = $first->prepare(
+            'INSERT INTO transaction_inventory_consumptions (
+                transaction_id, recorded_by, recorded_at, created_at, updated_at
+             ) VALUES (:transaction_id, :recorded_by, NOW(), NOW(), NOW())
+             RETURNING id'
+        );
+        $consumptionInsert->execute([
+            'transaction_id' => $transactionId,
+            'recorded_by' => $userId,
+        ]);
+
+        $restorationInsert = $first->prepare(
+            'INSERT INTO transaction_inventory_restorations (
+                transaction_id, refund_id, restored_by, restored_at, created_at, updated_at
+             ) VALUES (:transaction_id, :refund_id, :restored_by, NOW(), NOW(), NOW())'
+        );
+        $restorationInsert->execute([
+            'transaction_id' => $transactionId,
+            'refund_id' => $refundId,
+            'restored_by' => $userId,
+        ]);
+
+        $duplicateStatements = [
+            [
+                'sql' => 'INSERT INTO refunds (
+                    transaction_id, processed_by, amount, method, reason, refunded_at, created_at, updated_at
+                 ) VALUES (:transaction_id, :processed_by, 15000, \'CASH\', \'Duplicate\', NOW(), NOW(), NOW())',
+                'message' => 'The refund unique key allowed a second refund for the same transaction.',
+            ],
+            [
+                'sql' => 'INSERT INTO transaction_inventory_consumptions (
+                    transaction_id, recorded_by, recorded_at, created_at, updated_at
+                 ) VALUES (:transaction_id, :recorded_by, NOW(), NOW(), NOW())',
+                'message' => 'The consumption unique key allowed a second inventory decision.',
+            ],
+            [
+                'sql' => 'INSERT INTO transaction_inventory_restorations (
+                    transaction_id, refund_id, restored_by, restored_at, created_at, updated_at
+                 ) VALUES (:transaction_id, :refund_id, :restored_by, NOW(), NOW(), NOW())',
+                'message' => 'The restoration unique keys allowed duplicate stock restoration.',
+            ],
+        ];
+
+        foreach ($duplicateStatements as $statement) {
+            try {
+                $query = $second->prepare($statement['sql']);
+                $query->execute([
+                    'transaction_id' => $transactionId,
+                    'processed_by' => $userId,
+                    'recorded_by' => $userId,
+                    'refund_id' => $refundId,
+                    'restored_by' => $userId,
+                ]);
+                $this->fail($statement['message']);
+            } catch (PDOException $exception) {
+                $sqlState = $exception->errorInfo[0] ?? (string) $exception->getCode();
+                $this->assertSame('23505', $sqlState);
+                if ($second->inTransaction()) {
+                    $second->rollBack();
+                }
+            }
+        }
+
+        $this->assertSame(
+            1,
+            (int) $first->query(
+                'SELECT COUNT(*) FROM refunds WHERE transaction_id = ' . $transactionId
+            )->fetchColumn()
+        );
+        $this->assertSame(
+            1,
+            (int) $first->query(
+                'SELECT COUNT(*) FROM transaction_inventory_consumptions WHERE transaction_id = ' . $transactionId
+            )->fetchColumn()
+        );
+        $this->assertSame(
+            1,
+            (int) $first->query(
+                'SELECT COUNT(*) FROM transaction_inventory_restorations WHERE transaction_id = ' . $transactionId
+            )->fetchColumn()
+        );
+
+        $second = null;
+    }
 }
