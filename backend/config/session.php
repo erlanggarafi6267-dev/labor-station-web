@@ -1,7 +1,5 @@
 <?php
 
-use Illuminate\Support\Str;
-
 $sessionSecure = (bool) env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
 $sessionHttpOnly = (bool) env('SESSION_HTTP_ONLY', true);
 $sessionEncrypt = (bool) env('SESSION_ENCRYPT', true);
@@ -148,7 +146,7 @@ return [
 
     'cookie' => env(
         'SESSION_COOKIE',
-        Str::slug((string) env('APP_NAME', 'laravel')).'-session'
+        \Illuminate\Support\Str::slug((string) env('APP_NAME', 'laravel')).'-session'
     ),
 
     /*
