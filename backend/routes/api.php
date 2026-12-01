@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\OwnerDashboardPreferenceController;
 use App\Http\Controllers\Api\ProductCatalogController;
 use App\Http\Controllers\Api\ProductManagementController;
+use App\Http\Controllers\Api\ProductRecipeController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
@@ -112,6 +113,12 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::post('/', [ProductManagementController::class, 'store'])
             ->middleware('permission:product.create');
 
+        Route::get('/{id}/recipe', [ProductRecipeController::class, 'show'])
+            ->middleware('role:owner');
+
+        Route::put('/{id}/recipe', [ProductRecipeController::class, 'update'])
+            ->middleware('role:owner');
+
         Route::get('/{id}', [ProductManagementController::class, 'show'])
             ->middleware('permission:product.view');
 
@@ -180,6 +187,11 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         ->middleware('permission:transaction.status.update');
 
     // Owner-only atomic completion and ingredient usage snapshot.
+    Route::get(
+        '/transactions/{id}/inventory-suggestions',
+        [TransactionInventoryController::class, 'suggestions']
+    )->middleware('role:owner');
+
     Route::post(
         '/transactions/{id}/complete',
         [TransactionInventoryController::class, 'complete']
