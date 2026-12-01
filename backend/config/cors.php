@@ -11,6 +11,42 @@ if (in_array('*', $allowedOrigins, true)) {
     );
 }
 
+if (config('app.env') === 'production') {
+    if ($allowedOrigins === []) {
+        throw new \RuntimeException(
+            'CORS_ALLOWED_ORIGINS must contain explicit HTTPS origins in production.'
+        );
+    }
+
+    foreach ($allowedOrigins as $origin) {
+        $parts = parse_url($origin);
+
+        $isLocalHost = is_array($parts)
+            && in_array(
+                strtolower((string) ($parts['host'] ?? '')),
+                ['localhost', '127.0.0.1', '::1'],
+                true
+            );
+
+        if (
+            !is_array($parts)
+            || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+            || empty($parts['host'])
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])
+            || !in_array($parts['path'] ?? '', ['', '/'], true)
+            || (isset($parts['port']) && ($parts['port'] < 1 || $parts['port'] > 65535))
+            || $isLocalHost
+        ) {
+            throw new \RuntimeException(
+                'Production CORS origins must be exact public HTTPS origins without paths, credentials, queries, or fragments.'
+            );
+        }
+    }
+}
+
 return [
 
     'paths' => [
