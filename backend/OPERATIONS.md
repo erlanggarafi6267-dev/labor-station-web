@@ -62,6 +62,12 @@ WHERE unit_price <= 0
    OR quantity <= 0
    OR subtotal::numeric <> unit_price::numeric * quantity::numeric;
 
+-- Transaction item types and preparation temperatures must be canonical.
+SELECT id, transaction_id, item_type, temperature
+FROM transaction_items
+WHERE item_type NOT IN ('CATALOG', 'MANUAL')
+   OR (temperature IS NOT NULL AND temperature NOT IN ('HOT', 'ICED'));
+
 -- Payment amounts must be positive; populated cash details must reconcile.
 -- Legacy cash rows with both cash fields NULL are retained because their
 -- original tender details may predate the cash-detail columns.
