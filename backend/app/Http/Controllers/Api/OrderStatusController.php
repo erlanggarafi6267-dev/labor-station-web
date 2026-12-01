@@ -61,6 +61,17 @@ class OrderStatusController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($id);
 
+            // A refunded order is financially closed. Keep its original
+            // fulfillment status for history, but never allow preparation
+            // or any later lifecycle transition after the refund.
+            if ($transaction->payment_status === 'REFUNDED') {
+                throw ValidationException::withMessages([
+                    'order_status' => [
+                        'Pesanan yang sudah direfund tidak dapat diproses lagi.',
+                    ],
+                ]);
+            }
+
             $currentStatus = $transaction->order_status;
             $newStatus = $validated['order_status'];
 
