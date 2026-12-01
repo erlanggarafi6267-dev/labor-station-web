@@ -16,7 +16,86 @@ Before exposing the application:
 - Keep owner bootstrap credentials in a secret manager. Run the owner seeder only as a deliberate one-time operation; remove the bootstrap secret from the runtime environment afterward.
 - Use `LOG_CHANNEL=stderr` for container log collection or `daily` with a defined retention period; production defaults to `stderr` and `LOG_LEVEL=info` unless explicitly overridden. Ship logs to access-controlled centralized storage. Never log passwords, bearer tokens, session cookies, OTPs, payment secrets, or full sensitive request bodies.
 
-## 2. Database backup procedure (PostgreSQL)
+## 2. PostgreSQL financial and stock constraint preflight
+
+Before applying the financial/stock integrity migration to an existing database, run read-only checks and resolve every returned row through an approved reconciliation process. Do not silently rewrite financial or stock history.
+
+```sql
+-- Inventory values must be non-negative.
+SELECT id, name, current_stock, minimum_stock
+FROM ingredients
+WHERE current_stock < 0 OR minimum_stock < 0;
+
+-- Every stored catalog price must be positive.
+SELECT id, product_id, sales_channel, price
+FROM product_prices
+WHERE price <= 0;
+
+-- Transaction totals must reconcile.
+SELECT id, invoice_number, subtotal, discount, total
+FROM transactions
+WHERE subtotal < 0
+   OR discount < 0
+   OR discount > subtotal
+   OR total <> subtotal - discount;
+
+-- Item subtotal must match unit price multiplied by quantity.
+SELECT id, transaction_id, unit_price, quantity, subtotal
+FROM transaction_items
+WHERE unit_price <= 0
+   OR quantity <= 0
+   OR subtotal::numeric <> unit_price::numeric * quantity::numeric;
+
+-- Payment amounts must be positive; populated cash details must reconcile.
+-- Legacy cash rows with both cash fields NULL are retained because their
+-- original tender details may predate the cash-detail columns.
+SELECT id, transaction_id, method, amount, cash_received, change_amount
+FROM payments
+WHERE amount <= 0
+   OR ((cash_received IS NULL) <> (change_amount IS NULL))
+   OR (
+       cash_received IS NOT NULL
+       AND (
+           method <> 'CASH'
+           OR cash_received < amount
+           OR change_amount <> cash_received - amount
+       )
+   );
+
+-- Expenses and refunds must be positive.
+SELECT id, amount FROM expenses WHERE amount <= 0;
+SELECT id, amount FROM refunds WHERE amount <= 0;
+
+-- Stock movements must reconcile with the recorded before/after balances.
+SELECT id, ingredient_id, type, quantity, stock_before, stock_after
+FROM stock_movements
+WHERE stock_before < 0
+   OR stock_after < 0
+   OR NOT (
+       (type = 'IN' AND quantity > 0 AND stock_after = stock_before + quantity)
+       OR (type = 'OUT' AND quantity > 0 AND stock_after = stock_before - quantity)
+       OR (type = 'ADJUSTMENT' AND quantity >= 0 AND stock_after = quantity)
+   );
+
+-- GrabFood payout fields must reconcile with the gross transaction total.
+SELECT id, invoice_number, total, platform_deduction, net_payout
+FROM transactions
+WHERE (platform_deduction IS NULL) <> (net_payout IS NULL)
+   OR (
+       platform_deduction IS NOT NULL
+       AND (
+           platform_deduction < 0
+           OR platform_deduction > total
+           OR net_payout < 0
+           OR net_payout <> total - platform_deduction
+       )
+   );
+```
+
+Save the reviewed result counts and reconciliation sign-off with the migration change record. The migration intentionally fails if existing rows violate a new constraint; repair must preserve financial/stock auditability and be approved before retrying.
+
+## 3. Database backup procedure (PostgreSQL)
+
 
 Use a dedicated backup identity and a protected destination. Do not place dumps in the web root or commit them to Git.
 
