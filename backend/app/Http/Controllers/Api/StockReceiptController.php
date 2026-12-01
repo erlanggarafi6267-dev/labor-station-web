@@ -90,6 +90,7 @@ class StockReceiptController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'idempotency_key' => ['required', 'uuid'],
             'supplier_name' => ['required', 'string', 'max:150'],
             'supplier_invoice_number' => ['nullable', 'string', 'max:100'],
             'received_at' => ['required', 'date'],
@@ -176,6 +177,28 @@ class StockReceiptController extends Controller
 
         $actorId = (int) $request->user()->id;
         $receivedAt = Carbon::parse($validated['received_at']);
+        $idempotencyKey = $validated['idempotency_key'];
+
+        $fingerprintItems = array_map(
+            fn (array $line): array => [
+                'ingredient_id' => $line['ingredient_id'],
+                'quantity_milli' => $line['quantity_milli'],
+                'unit_cost_cents' => $line['unit_cost_cents'],
+            ],
+            $preparedItems
+        );
+        usort(
+            $fingerprintItems,
+            fn (array $left, array $right): int => $left['ingredient_id'] <=> $right['ingredient_id']
+        );
+
+        $requestHash = hash('sha256', json_encode([
+            'supplier_key' => $supplierKey,
+            'supplier_invoice_number' => $supplierInvoice,
+            'received_at' => $receivedAt->toIso8601String(),
+            'notes' => isset($validated['notes']) ? trim($validated['notes']) : null,
+            'items' => $fingerprintItems,
+        ], JSON_THROW_ON_ERROR));
 
         try {
             $receipt = DB::transaction(function () use (
@@ -186,7 +209,9 @@ class StockReceiptController extends Controller
                 $supplierInvoice,
                 $receivedAt,
                 $totalCents,
-                $validated
+                $validated,
+                $idempotencyKey,
+                $requestHash
             ): StockReceipt {
                 $actor = User::query()
                     ->with('role')
@@ -197,6 +222,22 @@ class StockReceiptController extends Controller
                     throw new AuthorizationException(
                         'Kamu tidak memiliki izin untuk menerima stok.'
                     );
+                }
+
+                $existingReceipt = StockReceipt::query()
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($existingReceipt) {
+                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                        abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
+                    }
+
+                    return $existingReceipt->load([
+                        'receivedBy:id,name',
+                        'items.ingredient:id,name,unit',
+                        'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+                    ]);
                 }
 
                 if (
@@ -245,6 +286,8 @@ class StockReceiptController extends Controller
 
                 $receipt = StockReceipt::create([
                     'receipt_number' => 'SR-' . Str::upper((string) Str::ulid()),
+                    'idempotency_key' => $idempotencyKey,
+                    'request_hash' => $requestHash,
                     'supplier_name' => $supplierName,
                     'supplier_key' => $supplierKey,
                     'supplier_invoice_number' => $supplierInvoice,
@@ -348,14 +391,31 @@ class StockReceiptController extends Controller
             $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
 
             if (in_array($sqlState, ['23000', '23505'], true)) {
-                throw ValidationException::withMessages([
-                    'supplier_invoice_number' => [
-                        'Penerimaan dengan faktur pemasok yang sama sudah tercatat.',
-                    ],
-                ]);
-            }
+                $existingReceipt = StockReceipt::query()
+                    ->with([
+                        'receivedBy:id,name',
+                        'items.ingredient:id,name,unit',
+                        'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+                    ])
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
 
-            throw $exception;
+                if ($existingReceipt) {
+                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                        abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
+                    }
+
+                    $receipt = $existingReceipt;
+                } else {
+                    throw ValidationException::withMessages([
+                        'supplier_invoice_number' => [
+                            'Penerimaan dengan faktur pemasok yang sama sudah tercatat.',
+                        ],
+                    ]);
+                }
+            } else {
+                throw $exception;
+            }
         }
 
         return response()->json([
