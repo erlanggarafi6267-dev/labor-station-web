@@ -118,6 +118,7 @@ export default function StockReceiptsPage() {
   const [supplierInvoice, setSupplierInvoice] = useState("");
   const [receivedAt, setReceivedAt] = useState("");
   const [notes, setNotes] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState("");
   const [items, setItems] = useState<ReceiptItemInput[]>([emptyItem()]);
 
   const [selectedReceipt, setSelectedReceipt] = useState<Receipt | null>(null);
@@ -238,6 +239,7 @@ export default function StockReceiptsPage() {
   );
 
   function updateItem(index: number, field: keyof ReceiptItemInput, value: string) {
+    setIdempotencyKey("");
     setItems((current) =>
       current.map((item, itemIndex) =>
         itemIndex === index ? { ...item, [field]: value } : item
@@ -246,10 +248,12 @@ export default function StockReceiptsPage() {
   }
 
   function addItem() {
+    setIdempotencyKey("");
     setItems((current) => [...current, emptyItem()]);
   }
 
   function removeItem(index: number) {
+    setIdempotencyKey("");
     setItems((current) =>
       current.length === 1
         ? [emptyItem()]
@@ -263,10 +267,14 @@ export default function StockReceiptsPage() {
     setError("");
     setSuccess("");
 
+    const requestKey = idempotencyKey || window.crypto.randomUUID();
+    setIdempotencyKey(requestKey);
+
     try {
       await request("/inventory/receipts", {
         method: "POST",
         body: JSON.stringify({
+          idempotency_key: requestKey,
           supplier_name: supplierName.trim(),
           supplier_invoice_number: supplierInvoice.trim() || null,
           received_at: receivedAt,
@@ -280,6 +288,7 @@ export default function StockReceiptsPage() {
       });
 
       setSuccess("Penerimaan stok berhasil disimpan. Saldo inventaris sudah diperbarui.");
+      setIdempotencyKey("");
       setSupplierInvoice("");
       setNotes("");
       setItems([emptyItem()]);
@@ -385,7 +394,10 @@ export default function StockReceiptsPage() {
                   required
                   maxLength={150}
                   value={supplierName}
-                  onChange={(event) => setSupplierName(event.target.value)}
+                  onChange={(event) => {
+                    setIdempotencyKey("");
+                    setSupplierName(event.target.value);
+                  }}
                   placeholder="Contoh: Supplier Kopi Nusantara"
                   className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#8b6140] focus:ring-2 focus:ring-[#ead8c6]"
                 />
@@ -396,7 +408,10 @@ export default function StockReceiptsPage() {
                 <input
                   maxLength={100}
                   value={supplierInvoice}
-                  onChange={(event) => setSupplierInvoice(event.target.value)}
+                  onChange={(event) => {
+                    setIdempotencyKey("");
+                    setSupplierInvoice(event.target.value);
+                  }}
                   placeholder="Opsional, harus unik per pemasok"
                   className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#8b6140] focus:ring-2 focus:ring-[#ead8c6]"
                 />
@@ -408,7 +423,10 @@ export default function StockReceiptsPage() {
                   type="datetime-local"
                   required
                   value={receivedAt}
-                  onChange={(event) => setReceivedAt(event.target.value)}
+                  onChange={(event) => {
+                    setIdempotencyKey("");
+                    setReceivedAt(event.target.value);
+                  }}
                   className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none focus:border-[#8b6140] focus:ring-2 focus:ring-[#ead8c6]"
                 />
               </label>
@@ -503,7 +521,10 @@ export default function StockReceiptsPage() {
                 rows={3}
                 maxLength={2000}
                 value={notes}
-                onChange={(event) => setNotes(event.target.value)}
+                onChange={(event) => {
+                  setIdempotencyKey("");
+                  setNotes(event.target.value);
+                }}
                 placeholder="Catatan kondisi barang, nomor surat jalan, dan informasi tambahan..."
                 className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none focus:border-[#8b6140] focus:ring-2 focus:ring-[#ead8c6]"
               />
