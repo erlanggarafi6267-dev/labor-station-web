@@ -405,11 +405,12 @@ class ProductRecipeFeatureTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('data.has_recipe', false)
             ->assertJsonPath('data.suggestion_count', 0)
-            ->assertJsonCount(0, 'data.suggestions')
-            ->assertDatabaseHas('ingredients', [
-                'id' => $hotIngredient->id,
-                'current_stock' => '20.000',
-            ]);
+            ->assertJsonCount(0, 'data.suggestions');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $hotIngredient->id,
+            'current_stock' => '20.000',
+        ]);
     }
 
     public function test_non_owner_cannot_request_inventory_recipe_suggestions(): void
