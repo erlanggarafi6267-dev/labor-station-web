@@ -68,6 +68,7 @@ class OwnerSeederTest extends TestCase
         ]);
 
         $this->configureOwner(
+            email: 'OWNER@EXAMPLE.COM',
             password: 'AnotherStrongPassword2026!'
         );
 
