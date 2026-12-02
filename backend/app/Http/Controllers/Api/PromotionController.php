@@ -114,7 +114,7 @@ class PromotionController extends Controller
 
     public function update(Request $request, int $id): JsonResponse
     {
-        $validated = $this->validatePromotionInput($request, $id);
+        $validated = $this->validatePromotionInput($request, $id, true);
         $actorId = (int) $request->user()->id;
 
         $promotion = DB::transaction(function () use (
@@ -206,11 +206,17 @@ class PromotionController extends Controller
 
     private function validatePromotionInput(
         Request $request,
-        ?int $ignoreId = null
+        ?int $ignoreId = null,
+        bool $isUpdate = false
     ): array {
         $code = $request->input('code');
         if (is_string($code)) {
             $request->merge(['code' => mb_strtoupper(trim($code))]);
+        }
+
+        $uniqueCodeRule = Rule::unique('promotions', 'code');
+        if ($ignoreId !== null) {
+            $uniqueCodeRule->ignore($ignoreId);
         }
 
         $validated = $request->validate([
@@ -220,7 +226,7 @@ class PromotionController extends Controller
                 'min:3',
                 'max:32',
                 'regex:/\\A[A-Z0-9_-]{3,32}\\z/',
-                Rule::unique('promotions', 'code')->ignore($ignoreId),
+                $uniqueCodeRule,
             ],
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:500'],
@@ -271,7 +277,9 @@ class PromotionController extends Controller
         $validated['description'] = isset($validated['description'])
             ? trim($validated['description'])
             : null;
-        $validated['is_active'] = $validated['is_active'] ?? true;
+        if (!$isUpdate) {
+            $validated['is_active'] = $validated['is_active'] ?? true;
+        }
 
         return $validated;
     }
