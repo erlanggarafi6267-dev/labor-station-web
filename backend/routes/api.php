@@ -49,6 +49,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/current', [CashierShiftController::class, 'current'])
             ->middleware('permission:cashier_shift.view');
 
+        Route::get('/{id}', [CashierShiftController::class, 'show'])
+            ->middleware('permission:cashier_shift.view');
+
         Route::get('/', [CashierShiftController::class, 'index'])
             ->middleware('permission:cashier_shift.view');
 
