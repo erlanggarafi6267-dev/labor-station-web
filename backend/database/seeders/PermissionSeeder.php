@@ -33,6 +33,9 @@ class PermissionSeeder extends Seeder
             ['name' => 'Melihat Audit Log', 'slug' => 'audit.view'],
             ['name' => 'Mengatur Permission Pengguna', 'slug' => 'permission.manage'],
 
+            ['name' => 'Melihat Data Pelanggan', 'slug' => 'customer.view'],
+            ['name' => 'Mengelola Data Pelanggan', 'slug' => 'customer.manage'],
+
             ['name' => 'Melihat Inventaris', 'slug' => 'inventory.view'],
             ['name' => 'Mengelola Data Bahan Baku', 'slug' => 'inventory.manage'],
             ['name' => 'Mengelola Pergerakan Stok', 'slug' => 'inventory.stock.manage'],
