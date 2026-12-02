@@ -12,6 +12,7 @@ class Transaction extends Model
     protected $fillable = [
         'invoice_number',
         'user_id',
+        'customer_id',
         'customer_name',
         'sales_channel',
         'order_status',
@@ -42,6 +43,11 @@ class Transaction extends Model
             'cancelled_at' => 'datetime',
             'payout_date' => 'datetime',
         ];
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
     }
 
     public function user(): BelongsTo
