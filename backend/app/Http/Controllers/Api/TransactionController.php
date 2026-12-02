@@ -559,6 +559,15 @@ class TransactionController extends Controller
                     $promotion->usage_limit !== null
                     && PromotionRedemption::query()
                         ->where('promotion_id', $promotion->id)
+                        ->where(function ($query) use ($now) {
+                            $query
+                                ->where('status', 'REDEEMED')
+                                ->orWhere(function ($reservedQuery) use ($now) {
+                                    $reservedQuery
+                                        ->where('status', 'RESERVED')
+                                        ->where('reserved_until', '>', $now);
+                                });
+                        })
                         ->count() >= (int) $promotion->usage_limit
                 ) {
                     throw ValidationException::withMessages([
@@ -654,7 +663,9 @@ class TransactionController extends Controller
                     'user_id' => $actor->id,
                     'code_snapshot' => $promotionCodeSnapshot,
                     'discount_amount' => $discount,
-                    'redeemed_at' => now(),
+                    'status' => 'RESERVED',
+                    'reserved_until' => now()->addMinutes(15),
+                    'redeemed_at' => null,
                 ]);
             }
 
