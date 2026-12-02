@@ -97,7 +97,14 @@ class CustomerController extends Controller
                 'nullable',
                 'string',
                 'max:16',
-                'regex:' . self::PHONE_E164_PATTERN,
+                function ($attribute, $value, $fail) {
+                    if (
+                        $value !== null
+                        && !preg_match(self::PHONE_E164_PATTERN, $value)
+                    ) {
+                        $fail('Nomor telepon harus menggunakan format E.164, misalnya +6281234567890.');
+                    }
+                },
                 Rule::unique('customers', 'phone_e164'),
             ],
             'email' => [
