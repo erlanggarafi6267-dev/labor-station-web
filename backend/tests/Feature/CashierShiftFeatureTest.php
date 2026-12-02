@@ -103,6 +103,7 @@ class CashierShiftFeatureTest extends TestCase
                 'type' => 'IN',
                 'amount' => 500,
                 'reason' => 'Tambahan uang kecil.',
+                'idempotency_key' => '11111111-1111-4111-8111-111111111111',
             ])
             ->assertCreated();
 
@@ -111,6 +112,7 @@ class CashierShiftFeatureTest extends TestCase
                 'type' => 'OUT',
                 'amount' => 1500,
                 'reason' => 'Setor kas sementara.',
+                'idempotency_key' => '22222222-2222-4222-8222-222222222222',
             ])
             ->assertCreated();
 
@@ -119,6 +121,7 @@ class CashierShiftFeatureTest extends TestCase
                 'type' => 'OUT',
                 'amount' => 1,
                 'reason' => 'Tidak boleh membuat saldo negatif.',
+                'idempotency_key' => '33333333-3333-4333-8333-333333333333',
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('amount');
@@ -204,6 +207,40 @@ class CashierShiftFeatureTest extends TestCase
         ]);
     }
 
+    public function test_cash_drawer_movement_is_idempotent_and_rejects_key_reuse(): void
+    {
+        $cashier = $this->createStaff('shift-idempotency@example.com');
+        $shift = $this->openShift($cashier, 1000);
+        $payload = [
+            'type' => 'IN',
+            'amount' => 500,
+            'reason' => 'Tambahan kas operasional.',
+            'idempotency_key' => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        ];
+
+        $first = $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/cashier-shifts/{$shift->id}/movements", $payload)
+            ->assertCreated();
+        $movementId = $first->json('data.id');
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/cashier-shifts/{$shift->id}/movements", $payload)
+            ->assertOk()
+            ->assertJsonPath('data.id', $movementId);
+
+        $conflictingPayload = array_merge($payload, ['amount' => 700]);
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/cashier-shifts/{$shift->id}/movements", $conflictingPayload)
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('cash_drawer_movements', 1);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $cashier->id,
+            'action' => 'CASH_DRAWER_MOVEMENT_RECORDED',
+            'entity_id' => $shift->id,
+        ]);
+    }
+
     public function test_cashier_cannot_view_another_cashiers_shift(): void
     {
         $cashierA = $this->createStaff('shift-owner-a@example.com');
@@ -244,6 +281,7 @@ class CashierShiftFeatureTest extends TestCase
                 'type' => 'IN',
                 'amount' => 1000,
                 'reason' => 'Percobaan akses shift lain.',
+                'idempotency_key' => '44444444-4444-4444-8444-444444444444',
             ])
             ->assertNotFound();
 
@@ -294,6 +332,7 @@ class CashierShiftFeatureTest extends TestCase
                 'type' => 'IN',
                 'amount' => 1000,
                 'reason' => 'Terlambat dicatat.',
+                'idempotency_key' => '55555555-5555-4555-8555-555555555555',
             ])
             ->assertUnprocessable();
 
