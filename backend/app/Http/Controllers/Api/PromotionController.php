@@ -225,7 +225,14 @@ class PromotionController extends Controller
                 'string',
                 'min:3',
                 'max:32',
-                'regex:/\\A[A-Z0-9_-]{3,32}\\z/',
+                function ($attribute, $value, $fail) {
+                    if (
+                        !is_string($value)
+                        || !preg_match('/\\A[A-Z0-9_-]{3,32}\\z/', $value)
+                    ) {
+                        $fail('Kode promosi hanya boleh berisi huruf kapital, angka, underscore, dan tanda hubung.');
+                    }
+                },
                 $uniqueCodeRule,
             ],
             'name' => ['required', 'string', 'max:150'],
