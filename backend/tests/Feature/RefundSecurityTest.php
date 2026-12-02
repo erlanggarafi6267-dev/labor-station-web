@@ -129,6 +129,51 @@ class RefundSecurityTest extends TestCase
         ]);
     }
 
+    public function test_refund_requires_an_open_cashier_shift(): void
+    {
+        $cashier = $this->createCashier('refund-without-shift@example.com');
+        CashierShift::where('user_id', $cashier->id)->delete();
+        $transaction = $this->createPaidTransaction($cashier, method: 'QRIS');
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund tanpa shift aktif.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('shift');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('cash_drawer_movements', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+    }
+
+    public function test_refund_rejects_amount_above_available_drawer_cash(): void
+    {
+        $cashier = $this->createCashier('refund-insufficient-drawer@example.com');
+        $transaction = $this->createPaidTransaction(
+            $cashier,
+            total: 150000,
+            method: 'QRIS'
+        );
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Saldo laci tidak cukup.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('cash_drawer_movements', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+    }
+
     public function test_refund_is_rejected_for_grabfood_transaction(): void
     {
         $cashier = $this->createCashier('refund-grab@example.com');
