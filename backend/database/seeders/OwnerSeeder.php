@@ -1,50 +1,59 @@
 <?php
 
-namespace Database\Seeders;
+namespace Database\\Seeders;
 
-use App\Models\Role;
-use App\Models\User;
-use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\Hash;
+use App\\Models\\Role;
+use App\\Models\\User;
+use Illuminate\\Database\\Seeder;
 use RuntimeException;
 
 class OwnerSeeder extends Seeder
 {
     public function run(): void
     {
-        $email = trim((string) config('owner.email'));
-        $name = trim((string) config('owner.name'));
-        $password = (string) config('owner.password');
+        $name = config('owner.name');
+        $email = config('owner.email');
+        $password = config('owner.password');
+
+        $name = is_string($name) ? trim($name) : $name;
+        $email = is_string($email) ? mb_strtolower(trim($email)) : $email;
 
         if (
-            $email === '' ||
-            !filter_var($email, FILTER_VALIDATE_EMAIL) ||
-            $name === '' ||
-            strlen($password) < 12
+            !is_string($name) || $name === '' || mb_strlen($name) > 255
+            || !is_string($email) || strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false
+            || !is_string($password) || strlen($password) < 16 || strlen($password) > 72
         ) {
             throw new RuntimeException(
-                'OWNER_EMAIL, OWNER_NAME, dan OWNER_PASSWORD wajib diatur. ' .
-                'OWNER_EMAIL harus valid dan OWNER_PASSWORD minimal 12 karakter.'
+                'Owner seeding requires OWNER_NAME, a valid OWNER_EMAIL, and OWNER_PASSWORD between 16 and 72 bytes.'
             );
         }
 
-        $ownerRole = Role::where('slug', 'owner')->firstOrFail();
+        $existingOwner = User::query()
+            ->where('email', $email)
+            ->with('role')
+            ->first();
 
-        $owner = User::firstOrCreate(
-            ['email' => $email],
-            [
-                'name' => $name,
-                'role_id' => $ownerRole->id,
-                'password' => Hash::make($password),
-            ]
-        );
+        if ($existingOwner) {
+            if ($existingOwner->role?->slug !== 'owner') {
+                throw new RuntimeException(
+                    'OWNER_EMAIL is already assigned to a non-owner account. No account changes were made.'
+                );
+            }
 
-        // Email yang sudah digunakan role lain tidak boleh menjadi akun Owner.
-        if ((int) $owner->role_id !== (int) $ownerRole->id) {
-            throw new RuntimeException(
-                'OWNER_EMAIL sudah digunakan oleh akun yang bukan Owner. ' .
-                'Gunakan email khusus untuk akun Owner.'
-            );
+            // Never reset an existing owner's password during routine seeding.
+            return;
         }
+
+        $ownerRole = Role::query()
+            ->where('slug', 'owner')
+            ->firstOrFail();
+
+        // User::password uses Laravel's hashed cast.
+        User::create([
+            'name' => $name,
+            'email' => $email,
+            'role_id' => $ownerRole->id,
+            'password' => $password,
+        ]);
     }
 }
