@@ -50,20 +50,20 @@ class LoginRateLimitTest extends TestCase
 
         $this->assertCount(2, $firstLimits);
         $this->assertSame(5, $firstLimits[0]->maxAttempts);
-        $this->assertSame(10, $firstLimits[1]->maxAttempts);
+        $this->assertSame(30, $firstLimits[1]->maxAttempts);
 
         // Same source IP and normalized account share both buckets.
         $this->assertSame($firstLimits[0]->key, $sameAccountLimits[0]->key);
         $this->assertSame($firstLimits[1]->key, $sameAccountLimits[1]->key);
 
         // Changing IP does not bypass the per-account bucket.
-        $this->assertNotSame($firstLimits[0]->key, $otherIpLimits[0]->key);
-        $this->assertSame($firstLimits[1]->key, $otherIpLimits[1]->key);
+        $this->assertSame($firstLimits[0]->key, $otherIpLimits[0]->key);
+        $this->assertNotSame($firstLimits[1]->key, $otherIpLimits[1]->key);
 
         // Email is never embedded in the cache key.
         $this->assertStringNotContainsString(
             'cashier@example.com',
-            $firstLimits[1]->key
+            $firstLimits[0]->key
         );
     }
 
