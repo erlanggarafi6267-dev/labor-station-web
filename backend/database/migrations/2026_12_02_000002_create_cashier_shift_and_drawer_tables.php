@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
@@ -27,6 +28,13 @@ return new class extends Migration
             $table->index(['user_id', 'status', 'opened_at']);
             $table->index(['status', 'opened_at']);
         });
+
+        if (in_array(DB::getDriverName(), ['pgsql', 'sqlite'], true)) {
+            DB::statement(
+                "CREATE UNIQUE INDEX cashier_shifts_one_open_per_user "
+                . "ON cashier_shifts (user_id) WHERE status = 'OPEN'"
+            );
+        }
 
         Schema::create('cash_drawer_movements', function (Blueprint $table) {
             $table->id();
@@ -75,6 +83,10 @@ return new class extends Migration
             $table->dropIndex(['cashier_shift_id', 'method']);
             $table->dropConstrainedForeignId('cashier_shift_id');
         });
+
+        if (in_array(DB::getDriverName(), ['pgsql', 'sqlite'], true)) {
+            DB::statement('DROP INDEX IF EXISTS cashier_shifts_one_open_per_user');
+        }
 
         Schema::dropIfExists('cash_drawer_movements');
         Schema::dropIfExists('cashier_shifts');
