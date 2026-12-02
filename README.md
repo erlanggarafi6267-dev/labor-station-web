@@ -79,6 +79,8 @@ labor-station/
 | Preparation Options | Support Hot and Iced options for eligible drinks |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
+| Cashier Shift | Open/close cashier shifts and reconcile opening cash, expected cash, and physical cash |
+| Cash Drawer Ledger | Record cash payments, cash refunds, cash-in, and cash-out movements with auditability |
 
 *Features and implementation details may evolve during development.*
 
@@ -212,6 +214,7 @@ Technical documentation is available in the `documentation/` directory and opera
 - API Documentation
 - User Roles and Permissions
 - Transaction Flow
+- Cashier Shift & Cash Drawer Workflow (`documentation/CASHIER_SHIFT_WORKFLOW.md`)
 - Production Operations & Release Gate (`backend/OPERATIONS.md`)
 
 ## Security

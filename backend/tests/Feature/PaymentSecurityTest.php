@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CashierShift;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -15,7 +16,8 @@ class PaymentSecurityTest extends TestCase
 
     private function createCashier(
         string $email,
-        bool $hasPermission = true
+        bool $hasPermission = true,
+        bool $openShift = true
     ): User {
         $role = Role::create([
             'name' => 'Staff',
@@ -36,6 +38,16 @@ class PaymentSecurityTest extends TestCase
             );
 
             $user->permissions()->attach($permission->id);
+        }
+
+        if ($openShift) {
+            CashierShift::create([
+                'user_id' => $user->id,
+                'opened_by' => $user->id,
+                'status' => 'OPEN',
+                'opening_cash' => 100000,
+                'opened_at' => now(),
+            ]);
         }
 
         return $user;
@@ -89,6 +101,9 @@ class PaymentSecurityTest extends TestCase
 
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
+            'cashier_shift_id' => CashierShift::where('user_id', $user->id)
+                ->where('status', 'OPEN')
+                ->value('id'),
             'verified_by' => $user->id,
             'method' => 'CASH',
             'amount' => 15000,
@@ -106,6 +121,30 @@ class PaymentSecurityTest extends TestCase
             'action' => 'TRANSACTION_PAYMENT_RECORDED',
             'entity_type' => 'TRANSACTION',
             'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_cash_payment_requires_an_open_shift(): void
+    {
+        $user = $this->createCashier(
+            'cash-without-shift@example.com',
+            true,
+            false
+        );
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 20000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('shift');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Models\CashierShift;
 use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
@@ -23,12 +24,22 @@ class TransactionStockUsageSecurityTest extends TestCase
             ['name' => ucfirst($roleSlug)]
         );
 
-        return User::create([
+        $user = User::create([
             'name' => ucfirst($roleSlug) . ' Test',
             'email' => $email,
             'password' => 'TestPassword2026!',
             'role_id' => $role->id,
         ]);
+
+        CashierShift::create([
+            'user_id' => $user->id,
+            'opened_by' => $user->id,
+            'status' => 'OPEN',
+            'opening_cash' => 100000,
+            'opened_at' => now(),
+        ]);
+
+        return $user;
     }
 
     private function createPaidCompletedTransaction(User $user): Transaction

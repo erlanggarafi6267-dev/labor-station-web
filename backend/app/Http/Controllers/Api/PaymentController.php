@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\CashierShift;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -133,7 +134,24 @@ class PaymentController extends Controller
             $cashReceived = null;
             $changeAmount = null;
 
+            $cashierShiftId = null;
+
             if ($validated['method'] === 'CASH') {
+                $cashierShift = CashierShift::query()
+                    ->where('user_id', $actor->id)
+                    ->where('status', 'OPEN')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$cashierShift) {
+                    throw ValidationException::withMessages([
+                        'shift' => [
+                            'Buka shift kasir terlebih dahulu sebelum menerima pembayaran tunai.',
+                        ],
+                    ]);
+                }
+
+                $cashierShiftId = $cashierShift->id;
                 $cashReceived = (int) $validated['cash_received'];
 
                 if ($cashReceived < $total) {
@@ -149,6 +167,7 @@ class PaymentController extends Controller
 
             $payment = $transaction->payment()->create([
                 'verified_by' => $actor->id,
+                'cashier_shift_id' => $cashierShiftId,
                 'method' => $validated['method'],
                 'amount' => $total,
                 'cash_received' => $cashReceived,
@@ -169,6 +188,7 @@ class PaymentController extends Controller
                 'metadata' => [
                     'invoice_number' => $transaction->invoice_number,
                     'payment_id' => $payment->id,
+                    'cashier_shift_id' => $payment->cashier_shift_id,
                     'method' => $payment->method,
                     'amount' => $payment->amount,
                     'cash_received' => $payment->cash_received,

@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\CashierShift;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class RefundSecurityTest extends TestCase
@@ -31,6 +33,14 @@ class RefundSecurityTest extends TestCase
             );
             $user->permissions()->attach($permission->id);
         }
+
+        CashierShift::create([
+            'user_id' => $user->id,
+            'opened_by' => $user->id,
+            'status' => 'OPEN',
+            'opening_cash' => 100000,
+            'opened_at' => now(),
+        ]);
 
         return $user;
     }
@@ -101,11 +111,66 @@ class RefundSecurityTest extends TestCase
 
         $this->assertDatabaseCount('stock_movements', 0);
 
+        $refundId = DB::table('refunds')
+            ->where('transaction_id', $transaction->id)
+            ->value('id');
+
+        $this->assertDatabaseHas('cash_drawer_movements', [
+            'refund_id' => $refundId,
+            'type' => 'OUT',
+            'amount' => 15000,
+        ]);
+
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $cashier->id,
             'action' => 'TRANSACTION_REFUNDED',
             'entity_type' => 'TRANSACTION',
             'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_refund_requires_an_open_cashier_shift(): void
+    {
+        $cashier = $this->createCashier('refund-without-shift@example.com');
+        CashierShift::where('user_id', $cashier->id)->delete();
+        $transaction = $this->createPaidTransaction($cashier, method: 'QRIS');
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund tanpa shift aktif.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('shift');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('cash_drawer_movements', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+    }
+
+    public function test_refund_rejects_amount_above_available_drawer_cash(): void
+    {
+        $cashier = $this->createCashier('refund-insufficient-drawer@example.com');
+        $transaction = $this->createPaidTransaction(
+            $cashier,
+            total: 150000,
+            method: 'QRIS'
+        );
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Saldo laci tidak cukup.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('cash_drawer_movements', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
         ]);
     }
 
