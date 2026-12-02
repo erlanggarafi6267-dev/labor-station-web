@@ -40,7 +40,10 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
             $table->string('code_snapshot', 32);
             $table->unsignedBigInteger('discount_amount');
-            $table->timestamp('redeemed_at');
+            $table->string('status', 10)->default('RESERVED');
+            $table->timestamp('reserved_until')->nullable();
+            $table->timestamp('redeemed_at')->nullable();
+            $table->timestamp('released_at')->nullable();
             $table->timestamps();
 
             $table->index(['promotion_id', 'redeemed_at']);
@@ -77,6 +80,18 @@ return new class extends Migration
                 . "CHECK (discount_amount > 0)"
             );
             DB::statement(
+                "ALTER TABLE promotion_redemptions ADD CONSTRAINT promotion_redemptions_status_check "
+                . "CHECK (status IN ('RESERVED', 'REDEEMED', 'RELEASED'))"
+            );
+            DB::statement(
+                "ALTER TABLE promotion_redemptions ADD CONSTRAINT promotion_redemptions_lifecycle_check "
+                . "CHECK ("
+                . "(status = 'RESERVED' AND reserved_until IS NOT NULL AND redeemed_at IS NULL AND released_at IS NULL) "
+                . "OR (status = 'REDEEMED' AND reserved_until IS NULL AND redeemed_at IS NOT NULL AND released_at IS NULL) "
+                . "OR (status = 'RELEASED' AND reserved_until IS NULL AND redeemed_at IS NULL AND released_at IS NOT NULL)"
+                . ")"
+            );
+            DB::statement(
                 "ALTER TABLE transactions ADD CONSTRAINT transactions_promotion_snapshot_check "
                 . "CHECK ((promotion_id IS NULL AND promotion_code_snapshot IS NULL) "
                 . "OR (promotion_id IS NOT NULL AND promotion_code_snapshot IS NOT NULL))"
@@ -89,6 +104,8 @@ return new class extends Migration
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_promotion_snapshot_check');
             DB::statement('ALTER TABLE promotion_redemptions DROP CONSTRAINT IF EXISTS promotion_redemptions_discount_positive_check');
+            DB::statement('ALTER TABLE promotion_redemptions DROP CONSTRAINT IF EXISTS promotion_redemptions_lifecycle_check');
+            DB::statement('ALTER TABLE promotion_redemptions DROP CONSTRAINT IF EXISTS promotion_redemptions_status_check');
             DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_usage_limit_check');
             DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_dates_check');
             DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_discount_value_check');
