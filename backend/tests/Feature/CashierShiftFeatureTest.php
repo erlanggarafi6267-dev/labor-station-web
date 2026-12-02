@@ -300,6 +300,34 @@ class CashierShiftFeatureTest extends TestCase
         $this->assertDatabaseCount('cash_drawer_movements', 0);
     }
 
+    public function test_shift_management_permission_implies_view_but_not_the_reverse(): void
+    {
+        $manager = $this->createStaff(
+            'shift-manager-only@example.com',
+            ['cashier_shift.manage']
+        );
+        $viewer = $this->createStaff(
+            'shift-viewer-only@example.com',
+            ['cashier_shift.view']
+        );
+
+        $this->assertTrue($manager->hasPermission('cashier_shift.view'));
+        $this->assertTrue($manager->hasPermission('cashier_shift.manage'));
+        $this->assertTrue($viewer->hasPermission('cashier_shift.view'));
+        $this->assertFalse($viewer->hasPermission('cashier_shift.manage'));
+
+        $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/cashier-shifts/current')
+            ->assertOk()
+            ->assertJsonPath('data', null);
+
+        $this->actingAs($viewer, 'sanctum')
+            ->postJson('/api/cashier-shifts/open', [
+                'opening_cash' => 10000,
+            ])
+            ->assertForbidden();
+    }
+
     public function test_guest_cannot_access_cashier_shifts(): void
     {
         $this->getJson('/api/cashier-shifts/current')
