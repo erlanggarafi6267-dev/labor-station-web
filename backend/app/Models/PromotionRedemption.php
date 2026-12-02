@@ -13,14 +13,19 @@ class PromotionRedemption extends Model
         'user_id',
         'code_snapshot',
         'discount_amount',
+        'status',
+        'reserved_until',
         'redeemed_at',
+        'released_at',
     ];
 
     protected function casts(): array
     {
         return [
             'discount_amount' => 'integer',
+            'reserved_until' => 'datetime',
             'redeemed_at' => 'datetime',
+            'released_at' => 'datetime',
         ];
     }
 
