@@ -344,6 +344,7 @@ class PromotionSecurityTest extends TestCase
         ]);
         $promotion = $this->createPromotion($cashier, [
             'code' => 'LIMITED',
+            'discount_type' => 'FIXED',
             'discount_value' => 1000,
             'min_order_amount' => 15000,
             'usage_limit' => 1,
