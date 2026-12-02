@@ -20,7 +20,7 @@ class CashierShiftFeatureTest extends TestCase
         'cashier_shift.view',
         'cashier_shift.manage',
     ]): User {
-        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $role = Role::firstOrCreate(['slug' => 'staff'], ['name' => 'Staff']);
 
         $user = User::create([
             'name' => 'Cashier ' . $email,
