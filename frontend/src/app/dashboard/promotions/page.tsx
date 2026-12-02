@@ -74,7 +74,7 @@ const emptyForm = (): PromotionForm => ({
   discount_value: "10",
   max_discount: "",
   min_order_amount: "0",
-  starts_at: localDateTimeValue(new Date()),
+  starts_at: "",
   ends_at: "",
   usage_limit: "",
   is_active: true,
