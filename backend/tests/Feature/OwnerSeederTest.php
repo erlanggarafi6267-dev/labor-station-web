@@ -120,6 +120,48 @@ class OwnerSeederTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
+    public function test_mixed_case_email_owned_by_staff_cannot_be_promoted(): void
+    {
+        $staffRole = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $staff = User::create([
+            'name' => 'Existing Staff',
+            'email' => 'OWNER@Example.COM',
+            'password' => 'ExistingStaffPassword2026!',
+            'role_id' => $staffRole->id,
+        ]);
+
+        Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $this->configureOwner(
+            email: 'owner@example.com'
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'OWNER_EMAIL is already assigned to a non-owner account.'
+        );
+
+        try {
+            (new OwnerSeeder())->run();
+        } finally {
+            $staff->refresh();
+
+            $this->assertSame('staff', $staff->role->slug);
+            $this->assertSame('Existing Staff', $staff->name);
+            $this->assertTrue(
+                Hash::check('ExistingStaffPassword2026!', $staff->password)
+            );
+            $this->assertDatabaseCount('users', 1);
+        }
+    }
+
     public function test_seeder_rejects_invalid_email(): void
     {
         Role::create([
