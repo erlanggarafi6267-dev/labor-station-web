@@ -47,6 +47,12 @@ return new class extends Migration
                 ->unique()
                 ->constrained('refunds')
                 ->restrictOnDelete();
+            $table->uuid('idempotency_key')->nullable();
+            $table->char('request_hash', 64)->nullable();
+            $table->unique(
+                ['cashier_shift_id', 'idempotency_key'],
+                'cash_drawer_movements_shift_idempotency_unique'
+            );
             $table->string('type', 3);
             $table->unsignedBigInteger('amount');
             $table->string('reason', 500);
