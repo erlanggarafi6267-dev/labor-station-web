@@ -157,6 +157,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/customers', [CustomerController::class, 'store'])
         ->middleware('permission:customer.manage');
 
+    Route::get('/customers/lookup', [CustomerController::class, 'lookup'])
+        ->middleware('permission:customer.view');
+
     Route::get('/customers/{id}', [CustomerController::class, 'show'])
         ->middleware('permission:customer.view');
 
