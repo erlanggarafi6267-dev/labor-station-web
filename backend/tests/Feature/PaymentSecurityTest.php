@@ -101,6 +101,9 @@ class PaymentSecurityTest extends TestCase
 
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
+            'cashier_shift_id' => CashierShift::where('user_id', $user->id)
+                ->where('status', 'OPEN')
+                ->value('id'),
             'verified_by' => $user->id,
             'method' => 'CASH',
             'amount' => 15000,
