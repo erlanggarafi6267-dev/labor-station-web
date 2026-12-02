@@ -63,6 +63,8 @@ export default function CustomersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<CustomerForm>(emptyForm);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
 
   const loadCustomers = useCallback(async () => {
     setLoading(true);
@@ -73,6 +75,7 @@ export default function CustomersPage() {
         search,
         status,
         per_page: "100",
+        page: String(page),
       });
       const response = await apiRequest(`/customers?${params.toString()}`);
 
@@ -88,6 +91,7 @@ export default function CustomersPage() {
 
       setCustomers(payload.data.data || []);
       setTotal(payload.data.total || 0);
+      setLastPage(payload.data.last_page || 1);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -97,7 +101,7 @@ export default function CustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, status]);
+  }, [search, status, page]);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -300,7 +304,7 @@ export default function CustomersPage() {
               Status
               <select
                 value={status}
-                onChange={(event) => setStatus(event.target.value as typeof status)}
+                onChange={(event) => { setPage(1); setStatus(event.target.value as typeof status); }}
                 className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]"
               >
                 <option value="active">Aktif</option>
@@ -310,7 +314,7 @@ export default function CustomersPage() {
             </label>
             <button
               type="button"
-              onClick={() => setSearch(searchInput)}
+              onClick={() => { setPage(1); setSearch(searchInput); }}
               disabled={loading}
               className="self-end rounded-xl border border-[#ddc9b5] px-4 py-3 text-sm font-semibold text-[#69452d] hover:bg-[#f5eee6] disabled:opacity-50"
             >
@@ -386,9 +390,32 @@ export default function CustomersPage() {
                 ))}
               </tbody>
             </table>
-            <p className="mt-3 text-xs text-[#a18b77]">
-              Menampilkan maksimal 100 pelanggan per halaman.
-            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[#a18b77]">
+                Menampilkan {customers.length} data pada halaman ini dari {total} pelanggan.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-semibold text-[#69452d] disabled:opacity-40"
+                >
+                  Sebelumnya
+                </button>
+                <span className="text-xs font-semibold text-[#80664e]">
+                  {page} / {lastPage}
+                </span>
+                <button
+                  type="button"
+                  disabled={page >= lastPage || loading}
+                  onClick={() => setPage((current) => Math.min(lastPage, current + 1))}
+                  className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-semibold text-[#69452d] disabled:opacity-40"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 
