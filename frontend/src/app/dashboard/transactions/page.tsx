@@ -746,11 +746,19 @@ export default function TransactionsPage() {
             <h1 className="text-xl font-bold">Transaksi Kasir</h1>
           </div>
 
-          <div className="sm:text-right">
+          <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+            <a
+              href="/dashboard/promotions"
+              className="rounded-xl border border-[#dfc7b0] bg-white px-4 py-2.5 text-sm font-semibold text-[#69452d] hover:bg-[#f5eee5]"
+            >
+              Promosi
+            </a>
+            <div className="sm:text-right">
             <p className="font-semibold">LABOR_STATION</p>
             <p className="text-xs text-[#a47b5d]">
               Coffee Station Management
             </p>
+            </div>
           </div>
         </div>
       </header>
