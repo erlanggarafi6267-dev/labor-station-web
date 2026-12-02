@@ -205,13 +205,14 @@ Environment files are maintained locally and must not be committed to Git.
 
 ## Documentation
 
-Technical documentation is available in the `documentation/` directory.
+Technical documentation is available in the `documentation/` directory and operational guidance is maintained in `backend/OPERATIONS.md`.
 
 - System Architecture
 - Database Design
 - API Documentation
 - User Roles and Permissions
 - Transaction Flow
+- Production Operations & Release Gate (`backend/OPERATIONS.md`)
 
 ## Security
 
