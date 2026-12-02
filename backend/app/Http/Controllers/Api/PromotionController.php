@@ -221,7 +221,7 @@ class PromotionController extends Controller
                 );
             }
 
-            return $promotion->fresh()->loadCount('redemptions');
+            return $this->loadUsageCount($promotion->fresh());
         }, 3);
 
         return response()->json([
@@ -306,6 +306,10 @@ class PromotionController extends Controller
             throw ValidationException::withMessages([
                 'max_discount' => ['Batas maksimum hanya berlaku untuk diskon persentase.'],
             ]);
+        }
+
+        if ($validated['discount_type'] === 'FIXED') {
+            $validated['max_discount'] = null;
         }
 
         $validated['name'] = trim($validated['name']);
