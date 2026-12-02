@@ -104,7 +104,7 @@ class OwnerSeederTest extends TestCase
         (new OwnerSeeder())->run();
     }
 
-    public function test_seeder_rejects_password_shorter_than_twelve_characters(): void
+    public function test_seeder_rejects_password_shorter_than_sixteen_characters(): void
     {
         Role::create([
             'name' => 'Owner',
@@ -120,6 +120,39 @@ class OwnerSeederTest extends TestCase
         (new OwnerSeeder())->run();
     }
 
+
+    public function test_seeder_rejects_names_exceeding_database_limit(): void
+    {
+        $this->configureOwner(
+            name: str_repeat('A', 256)
+        );
+
+        $this->expectException(RuntimeException::class);
+
+        (new OwnerSeeder())->run();
+    }
+
+    public function test_seeder_rejects_email_exceeding_database_limit(): void
+    {
+        $this->configureOwner(
+            email: str_repeat('a', 245) . '@example.com'
+        );
+
+        $this->expectException(RuntimeException::class);
+
+        (new OwnerSeeder())->run();
+    }
+
+    public function test_seeder_rejects_passwords_over_bcrypt_byte_limit(): void
+    {
+        $this->configureOwner(
+            password: str_repeat('a', 73)
+        );
+
+        $this->expectException(RuntimeException::class);
+
+        (new OwnerSeeder())->run();
+    }
 
     public function test_seeder_rejects_email_already_used_by_non_owner(): void
     {
