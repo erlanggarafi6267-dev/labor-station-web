@@ -281,6 +281,129 @@ class PromotionSecurityTest extends TestCase
         ]);
     }
 
+    public function test_payment_finalizes_reserved_promotion_redemption(): void
+    {
+        $cashier = $this->createStaff('promotion-payment@example.com', [
+            'transaction.create',
+            'transaction.payment',
+            'promotion.view',
+        ]);
+        $this->createPromotion($cashier);
+
+        $transactionResponse = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions', $this->transactionPayload([
+                'promotion_code' => 'SAVE10',
+            ]))
+            ->assertCreated();
+
+        $transactionId = $transactionResponse->json('data.id');
+
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $transactionId,
+            'status' => 'RESERVED',
+        ]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transactionId}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 10800,
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $transactionId,
+            'status' => 'REDEEMED',
+            'reserved_until' => null,
+        ]);
+    }
+
+    public function test_cancelled_transaction_releases_reserved_promotion_quota(): void
+    {
+        $cashier = $this->createStaff('promotion-cancel-release@example.com', [
+            'transaction.create',
+            'promotion.view',
+            'transaction.status.update',
+        ]);
+        $this->createPromotion($cashier, ['usage_limit' => 1]);
+
+        $first = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions', $this->transactionPayload([
+                'promotion_code' => 'SAVE10',
+            ]))
+            ->assertCreated();
+
+        $firstId = $first->json('data.id');
+
+        $this->actingAs($cashier, 'sanctum')
+            ->patchJson("/api/transactions/{$firstId}/status", [
+                'order_status' => 'CANCELLED',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $firstId,
+            'status' => 'RELEASED',
+        ]);
+
+        $second = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions', $this->transactionPayload([
+                'promotion_code' => 'SAVE10',
+            ]))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $second->json('data.id'),
+            'status' => 'RESERVED',
+        ]);
+    }
+
+    public function test_expired_reservation_does_not_consume_quota_and_payment_rechecks_capacity(): void
+    {
+        $cashier = $this->createStaff('promotion-expired-reservation@example.com', [
+            'transaction.create',
+            'transaction.payment',
+            'promotion.view',
+        ]);
+        $this->createPromotion($cashier, ['usage_limit' => 1]);
+
+        $first = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions', $this->transactionPayload([
+                'promotion_code' => 'SAVE10',
+            ]))
+            ->assertCreated();
+        $firstId = $first->json('data.id');
+
+        $this->travel(16)->minutes();
+
+        $second = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions', $this->transactionPayload([
+                'promotion_code' => 'SAVE10',
+            ]))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $firstId,
+            'status' => 'RESERVED',
+        ]);
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $second->json('data.id'),
+            'status' => 'RESERVED',
+        ]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$firstId}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 10800,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('promotion_code');
+
+        $this->assertDatabaseHas('promotion_redemptions', [
+            'transaction_id' => $firstId,
+            'status' => 'RESERVED',
+        ]);
+    }
+
     public function test_promotion_cannot_be_redeemed_without_promotion_view_permission(): void
     {
         $creator = $this->createStaff('promotion-owner@example.com', [
