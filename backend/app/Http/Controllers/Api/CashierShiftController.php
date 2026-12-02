@@ -286,6 +286,7 @@ class CashierShiftController extends Controller
             'type' => ['required', 'in:IN,OUT'],
             'amount' => ['required', 'integer', 'min:1', 'max:' . self::MAX_CASH],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'idempotency_key' => ['required', 'uuid'],
         ]);
 
         $reason = trim($validated['reason']);
@@ -296,13 +297,15 @@ class CashierShiftController extends Controller
         }
 
         $actorId = (int) $request->user()->id;
+        $idempotencyKey = strtolower($validated['idempotency_key']);
 
-        $movement = DB::transaction(function () use (
+        $result = DB::transaction(function () use (
             $actorId,
             $id,
             $validated,
-            $reason
-        ): CashDrawerMovement {
+            $reason,
+            $idempotencyKey
+        ): array {
             $actor = User::query()
                 ->with('role')
                 ->lockForUpdate()
@@ -324,14 +327,39 @@ class CashierShiftController extends Controller
             // Apply ownership scope before lookup to avoid BOLA/ID enumeration.
             $shift = $shiftQuery->findOrFail($id);
 
+            $amount = (int) $validated['amount'];
+            $requestHash = hash('sha256', implode("\0", [
+                (string) $actor->id,
+                (string) $shift->id,
+                $validated['type'],
+                (string) $amount,
+                $reason,
+            ]));
+
+            // A retry with the same key and same payload returns the original
+            // ledger entry. Reusing the key for a different operation conflicts.
+            $existingMovement = $shift->movements()
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existingMovement) {
+                if (!hash_equals((string) $existingMovement->request_hash, $requestHash)) {
+                    abort(409, 'Idempotency key sudah digunakan untuk pergerakan kas yang berbeda.');
+                }
+
+                return [
+                    'movement' => $existingMovement,
+                    'created' => false,
+                ];
+            }
+
             if ($shift->status !== 'OPEN') {
                 throw ValidationException::withMessages([
                     'shift' => ['Pergerakan kas hanya dapat dicatat pada shift terbuka.'],
                 ]);
             }
 
-            $expectedCash = $this->calculateExpectedCash($shift);
-            $amount = (int) $validated['amount'];
+            $expectedCash = CashDrawerBalance::calculate($shift);
 
             if ($validated['type'] === 'OUT' && $amount > $expectedCash) {
                 throw ValidationException::withMessages([
@@ -351,6 +379,8 @@ class CashierShiftController extends Controller
                 'type' => $validated['type'],
                 'amount' => $amount,
                 'reason' => $reason,
+                'idempotency_key' => $idempotencyKey,
+                'request_hash' => $requestHash,
                 'movement_at' => now(),
             ]);
 
@@ -368,11 +398,18 @@ class CashierShiftController extends Controller
                 'created_at' => now(),
             ]);
 
-            return $movement;
+            return [
+                'movement' => $movement,
+                'created' => true,
+            ];
         }, 3);
 
+        $movement = $result['movement'];
+
         return response()->json([
-            'message' => 'Pergerakan kas berhasil dicatat.',
+            'message' => $result['created']
+                ? 'Pergerakan kas berhasil dicatat.'
+                : 'Pergerakan kas sebelumnya sudah tercatat.',
             'data' => [
                 'id' => $movement->id,
                 'type' => $movement->type,
@@ -380,7 +417,7 @@ class CashierShiftController extends Controller
                 'reason' => $movement->reason,
                 'movement_at' => $movement->movement_at,
             ],
-        ], 201);
+        ], $result['created'] ? 201 : 200);
     }
 
     private function authorizeShiftAccess(Request $request, string $permission): User
