@@ -185,6 +185,52 @@ class TransactionAuthorizationTest extends TestCase
             ->assertJsonMissingPath('data.payment.verified_by');
     }
 
+    public function test_cashier_receives_change_for_the_payment_receipt_but_not_general_transaction_reads(): void
+    {
+        $staff = $this->createUser(
+            'cashier-receipt-privacy@example.com',
+            [
+                'transaction.create',
+                'transaction.payment',
+                'transaction.view',
+            ]
+        );
+
+        $createResponse = $this->actingAs($staff, 'sanctum')
+            ->postJson('/api/transactions', $this->validManualOrder())
+            ->assertCreated();
+
+        $transactionId = $createResponse->json('data.id');
+
+        $this->actingAs($staff, 'sanctum')
+            ->postJson("/api/transactions/{$transactionId}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 40000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.payment.cash_received', 40000)
+            ->assertJsonPath('data.payment.change_amount', 4000)
+            ->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.platform_deduction')
+            ->assertJsonMissingPath('data.net_payout');
+
+        // The receipt response is narrowly scoped to the actor who completed
+        // the payment. General list/detail responses keep tender fields private.
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertOk()
+            ->assertJsonMissingPath('data.data.0.payment.cash_received')
+            ->assertJsonMissingPath('data.data.0.payment.change_amount')
+            ->assertJsonMissingPath('data.data.0.payment.verified_by');
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson("/api/transactions/{$transactionId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.payment.cash_received')
+            ->assertJsonMissingPath('data.payment.change_amount')
+            ->assertJsonMissingPath('data.payment.verified_by');
+    }
+
     public function test_owner_transaction_list_and_detail_retain_payout_fields(): void
     {
         $ownerRole = Role::create([
