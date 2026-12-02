@@ -96,12 +96,17 @@ class CashierShiftController extends Controller
                 'cashier:id,name',
                 'opener:id,name',
                 'closer:id,name',
-                'movements.user:id,name',
+                'movements' => fn ($query) => $query
+                    ->with('user:id,name')
+                    ->orderByDesc('movement_at')
+                    ->orderByDesc('id')
+                    ->limit(100),
                 'payments' => fn ($query) => $query
                     ->where('method', 'CASH')
                     ->with('transaction:id,invoice_number')
-                    ->orderBy('paid_at')
-                    ->orderBy('id'),
+                    ->orderByDesc('paid_at')
+                    ->orderByDesc('id')
+                    ->limit(100),
             ]);
 
         if (!$isOwner) {
