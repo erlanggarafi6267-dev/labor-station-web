@@ -73,6 +73,15 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 15 | Menghapus Pengeluaran | `expense.delete` | Menghapus pengeluaran |
 | 16 | Melihat Audit Log | `audit.view` | Permission untuk akses audit log |
 | 17 | Mengatur Permission Pengguna | `permission.manage` | Permission untuk pengaturan hak akses |
+| 18 | Melihat Data Pelanggan | `customer.view` | Melihat direktori dan detail pelanggan |
+| 19 | Mengelola Data Pelanggan | `customer.manage` | Membuat, memperbarui, dan mengubah status pelanggan |
+
+## 3.1 Customer Permission Relationship
+
+- `customer.view` memberikan akses baca terhadap direktori pelanggan.
+- `customer.manage` secara implisit mencakup akses baca agar pengelola dapat memeriksa data yang dikelolanya.
+- Akses baca tidak memberikan kemampuan mutasi.
+- Pemilihan customer ID saat membuat transaksi juga memerlukan `customer.view`; nama manual tetap dapat digunakan tanpa membuka data kontak pelanggan.
 
 ## 4. Permission Management
 
