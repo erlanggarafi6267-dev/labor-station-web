@@ -52,6 +52,7 @@ function errorMessage(payload: ApiResult<unknown>, fallback: string) {
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"active" | "inactive" | "all">("active");
   const [loading, setLoading] = useState(true);
@@ -289,8 +290,8 @@ export default function CustomersPage() {
             <label className="text-sm font-semibold">
               Cari pelanggan
               <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
                 placeholder="Nama, nomor telepon, atau email"
                 className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]"
               />
@@ -309,11 +310,11 @@ export default function CustomersPage() {
             </label>
             <button
               type="button"
-              onClick={() => void loadCustomers()}
+              onClick={() => setSearch(searchInput)}
               disabled={loading}
               className="self-end rounded-xl border border-[#ddc9b5] px-4 py-3 text-sm font-semibold text-[#69452d] hover:bg-[#f5eee6] disabled:opacity-50"
             >
-              {loading ? "Memuat..." : "Refresh"}
+              {loading ? "Memuat..." : "Cari"}
             </button>
           </div>
 
