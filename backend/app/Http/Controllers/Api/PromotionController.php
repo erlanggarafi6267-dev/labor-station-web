@@ -28,7 +28,20 @@ class PromotionController extends Controller
         ]);
 
         $promotions = Promotion::query()
-            ->withCount('redemptions')
+            ->withCount([
+                'redemptions as redemptions_count' => function ($query) {
+                    $now = now();
+                    $query->where(function ($usageQuery) use ($now) {
+                        $usageQuery
+                            ->where('status', 'REDEEMED')
+                            ->orWhere(function ($reservedQuery) use ($now) {
+                                $reservedQuery
+                                    ->where('status', 'RESERVED')
+                                    ->where('reserved_until', '>', $now);
+                            });
+                    });
+                },
+            ])
             ->when(
                 isset($validated['search']) && $validated['search'] !== '',
                 function ($query) use ($validated) {
@@ -66,7 +79,20 @@ class PromotionController extends Controller
         $this->authorizePromotionAccess($request, 'promotion.view');
 
         $promotion = Promotion::query()
-            ->withCount('redemptions')
+            ->withCount([
+                'redemptions as redemptions_count' => function ($query) {
+                    $now = now();
+                    $query->where(function ($usageQuery) use ($now) {
+                        $usageQuery
+                            ->where('status', 'REDEEMED')
+                            ->orWhere(function ($reservedQuery) use ($now) {
+                                $reservedQuery
+                                    ->where('status', 'RESERVED')
+                                    ->where('reserved_until', '>', $now);
+                            });
+                    });
+                },
+            ])
             ->findOrFail($id);
 
         return response()->json([
@@ -103,7 +129,7 @@ class PromotionController extends Controller
                 ['changed_fields' => array_keys($validated)]
             );
 
-            return $promotion->loadCount('redemptions');
+            return $this->loadUsageCount($promotion);
         }, 3);
 
         return response()->json([
@@ -146,7 +172,7 @@ class PromotionController extends Controller
                 ['changed_fields' => array_keys($validated)]
             );
 
-            return $promotion->fresh()->loadCount('redemptions');
+            return $this->loadUsageCount($promotion->fresh());
         }, 3);
 
         return response()->json([
@@ -308,6 +334,25 @@ class PromotionController extends Controller
         }
 
         return $actor;
+    }
+
+    private function loadUsageCount(Promotion $promotion): Promotion
+    {
+        $now = now();
+
+        return $promotion->loadCount([
+            'redemptions as redemptions_count' => function ($query) use ($now) {
+                $query->where(function ($usageQuery) use ($now) {
+                    $usageQuery
+                        ->where('status', 'REDEEMED')
+                        ->orWhere(function ($reservedQuery) use ($now) {
+                            $reservedQuery
+                                ->where('status', 'RESERVED')
+                                ->where('reserved_until', '>', $now);
+                        });
+                });
+            },
+        ]);
     }
 
     private function promotionPayload(Promotion $promotion): array
