@@ -310,6 +310,13 @@ class TransactionController extends Controller
                 abort(403, 'Kamu tidak memiliki izin untuk membuat transaksi.');
             }
 
+            if (
+                !empty($validated['promotion_code'])
+                && !$actor->hasPermission('promotion.view')
+            ) {
+                abort(403, 'Kamu tidak memiliki izin untuk menggunakan kode promosi.');
+            }
+
             $subtotal = 0;
             $preparedItems = [];
 
