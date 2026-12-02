@@ -192,7 +192,9 @@ A successful `pg_dump` or `pg_restore` command alone is not proof of recoverabil
 
 Release is blocked until all applicable items are evidenced:
 
-- [ ] CI is green on the exact candidate commit (backend tests, Composer audit, npm audit, lint, TypeScript, production build).
+- [ ] CI is green on the exact candidate commit (backend tests on supported PHP versions, Composer audit, npm audit, lint, TypeScript, production build, and PostgreSQL integrity checks).
+- [ ] Default and release branches are protected: require pull requests, require all relevant CI checks, dismiss stale approvals, require conversation resolution, and prohibit force-push/deletion for normal contributors.
+- [ ] Any credential ever committed to the public repository or its Git history has been rotated at the provider, and affected sessions/tokens have been revoked. History cleanup, if required, is coordinated separately and is never treated as a substitute for credential rotation.
 - [ ] Production configuration has been reviewed without exposing secrets.
 - [ ] Database migrations have been rehearsed against a production-equivalent PostgreSQL version and a recent sanitized backup.
 - [ ] Backup completion and a successful restore drill are evidenced.
@@ -208,4 +210,6 @@ Release is blocked until all applicable items are evidenced:
 - CI currently validates migrations through the Laravel test suite using SQLite. This does not replace a PostgreSQL migration rehearsal.
 - The application supports PostgreSQL configuration and defaults production PostgreSQL TLS to `require`; prefer explicit `verify-full` with the provider CA for hostname and certificate verification.
 - The backup and restore commands above are operational instructions, not evidence that backups or restore drills have been executed.
+- The repository history contains an earlier hardcoded Owner bootstrap password on the default branch. Treat it as compromised: rotate any matching credential, revoke affected sessions/tokens, and do not reuse it. The current engineering branch uses explicit one-time `OWNER_SEED_*` configuration, but that does not rewrite or remediate the default branch history by itself.
+- Branch protection is a repository-level control and must be enabled by a repository administrator; a green workflow alone does not prevent direct pushes or force-pushes.
 - No deployment is authorized by this document. Merge, production migration, and deployment require explicit release approval.
