@@ -51,7 +51,7 @@ labor-station/
 
 | Technology | Version |
 |---|---|
-| PHP | 8.3+ |
+| PHP | 8.4.1+ |
 | Laravel | 13 |
 | Laravel Sanctum | 4 |
 | Composer | Dependency Manager |
@@ -108,7 +108,7 @@ labor-station/
 Make sure the following tools are installed:
 
 - Node.js and npm
-- PHP 8.3 or newer
+- PHP 8.4.1 or newer
 - Composer
 - PostgreSQL
 - Git
