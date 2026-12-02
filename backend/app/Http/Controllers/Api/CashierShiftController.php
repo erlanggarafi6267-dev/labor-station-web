@@ -39,7 +39,7 @@ class CashierShiftController extends Controller
 
         $validated = $request->validate([
             'status' => ['nullable', 'in:OPEN,CLOSED'],
-            'user_id' => ['nullable', 'integer', 'min:1', 'exists:users,id'],
+            'user_id' => ['nullable', 'integer', 'min:1'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
@@ -90,7 +90,8 @@ class CashierShiftController extends Controller
     {
         $actor = $this->authorizeShiftAccess($request, 'cashier_shift.view');
 
-        $shift = CashierShift::query()
+        $isOwner = $actor->role?->slug === 'owner';
+        $shiftQuery = CashierShift::query()
             ->with([
                 'cashier:id,name',
                 'opener:id,name',
@@ -101,17 +102,14 @@ class CashierShiftController extends Controller
                     ->with('transaction:id,invoice_number')
                     ->orderBy('paid_at')
                     ->orderBy('id'),
-            ])
-            ->findOrFail($id);
+            ]);
 
-        if (
-            $actor->role?->slug !== 'owner'
-            && (int) $shift->user_id !== (int) $actor->id
-        ) {
-            throw new AuthorizationException(
-                'Kamu hanya dapat melihat detail shift milikmu sendiri.'
-            );
+        if (!$isOwner) {
+            $shiftQuery->where('user_id', $actor->id);
         }
+
+        // Scope the query before resolving the identifier to avoid BOLA/ID enumeration.
+        $shift = $shiftQuery->findOrFail($id);
 
         $payload = $this->shiftPayload($shift);
         $payload['cash_payments'] = $shift->payments->map(fn ($payment) => [
@@ -221,16 +219,15 @@ class CashierShiftController extends Controller
                 );
             }
 
-            $shift = CashierShift::query()
-                ->lockForUpdate()
-                ->findOrFail($id);
-
             $isOwner = $actor->role?->slug === 'owner';
-            if (!$isOwner && (int) $shift->user_id !== (int) $actor->id) {
-                throw new AuthorizationException(
-                    'Kamu hanya dapat menutup shift milikmu sendiri.'
-                );
+            $shiftQuery = CashierShift::query()->lockForUpdate();
+
+            if (!$isOwner) {
+                $shiftQuery->where('user_id', $actor->id);
             }
+
+            // Apply ownership scope before lookup to avoid BOLA/ID enumeration.
+            $shift = $shiftQuery->findOrFail($id);
 
             if ($shift->status !== 'OPEN') {
                 throw ValidationException::withMessages([
@@ -317,16 +314,15 @@ class CashierShiftController extends Controller
                 );
             }
 
-            $shift = CashierShift::query()
-                ->lockForUpdate()
-                ->findOrFail($id);
-
             $isOwner = $actor->role?->slug === 'owner';
-            if (!$isOwner && (int) $shift->user_id !== (int) $actor->id) {
-                throw new AuthorizationException(
-                    'Kamu hanya dapat mengubah kas pada shift milikmu sendiri.'
-                );
+            $shiftQuery = CashierShift::query()->lockForUpdate();
+
+            if (!$isOwner) {
+                $shiftQuery->where('user_id', $actor->id);
             }
+
+            // Apply ownership scope before lookup to avoid BOLA/ID enumeration.
+            $shift = $shiftQuery->findOrFail($id);
 
             if ($shift->status !== 'OPEN') {
                 throw ValidationException::withMessages([
