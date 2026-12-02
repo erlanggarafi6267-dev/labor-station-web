@@ -22,8 +22,12 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend tests (PHPUnit / SQLite)
+    name: Backend tests (PHPUnit / SQLite, PHP ${{ matrix.php-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.3', '8.5']
     defaults:
       run:
         working-directory: backend
@@ -37,7 +41,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: '8.5'
+          php-version: ${{ matrix.php-version }}
           extensions: mbstring, pdo_sqlite, sqlite3, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
           coverage: none
 
