@@ -220,7 +220,14 @@ class TransactionController extends Controller
                 'string',
                 'min:3',
                 'max:32',
-                'regex:/\\A[A-Z0-9_-]{3,32}\\z/',
+                function ($attribute, $value, $fail) {
+                    if (
+                        $value !== null
+                        && !preg_match('/\\A[A-Z0-9_-]{3,32}\\z/', $value)
+                    ) {
+                        $fail('Kode promosi hanya boleh berisi huruf kapital, angka, underscore, dan tanda hubung.');
+                    }
+                },
             ],
 
             'customer_name' => [
