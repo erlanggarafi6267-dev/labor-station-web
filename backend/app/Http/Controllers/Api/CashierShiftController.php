@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\CashDrawerMovement;
 use App\Models\CashierShift;
 use App\Models\User;
+use App\Support\CashDrawerBalance;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -355,50 +356,7 @@ class CashierShiftController extends Controller
 
     private function calculateExpectedCash(CashierShift $shift): int
     {
-        $expected = (int) $shift->opening_cash;
-
-        foreach (
-            $shift->payments()
-                ->where('method', 'CASH')
-                ->orderBy('id')
-                ->cursor() as $payment
-        ) {
-            $amount = (int) $payment->amount;
-            if ($amount > self::MAX_CASH - $expected) {
-                throw ValidationException::withMessages([
-                    'cash' => ['Akumulasi kas melebihi kapasitas penyimpanan.'],
-                ]);
-            }
-            $expected += $amount;
-        }
-
-        foreach (
-            $shift->movements()->orderBy('id')->cursor() as $movement
-        ) {
-            $amount = (int) $movement->amount;
-
-            if ($movement->type === 'IN') {
-                if ($amount > self::MAX_CASH - $expected) {
-                    throw ValidationException::withMessages([
-                        'cash' => ['Akumulasi kas melebihi kapasitas penyimpanan.'],
-                    ]);
-                }
-                $expected += $amount;
-            } elseif ($movement->type === 'OUT') {
-                if ($amount > $expected) {
-                    throw ValidationException::withMessages([
-                        'cash' => ['Ledger kas menunjukkan saldo negatif.'],
-                    ]);
-                }
-                $expected -= $amount;
-            } else {
-                throw ValidationException::withMessages([
-                    'cash' => ['Jenis pergerakan kas tidak valid.'],
-                ]);
-            }
-        }
-
-        return $expected;
+        return CashDrawerBalance::calculate($shift);
     }
 
     private function shiftPayload(CashierShift $shift): array
