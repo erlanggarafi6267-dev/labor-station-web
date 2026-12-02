@@ -637,6 +637,9 @@ export default function CashierShiftsPage() {
                   </div>
                 </div>
 
+                <p className="mt-5 text-xs text-[#a18b77]">
+                  Buku kas menampilkan maksimal 100 pembayaran tunai dan 100 pergerakan terbaru. Saldo rekonsiliasi tetap dihitung dari seluruh ledger shift.
+                </p>
                 <div className="mt-6 grid gap-6 lg:grid-cols-2">
                   <div>
                     <h3 className="font-extrabold">Pembayaran Tunai</h3>
