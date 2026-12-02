@@ -139,3 +139,20 @@ Pemilik memiliki akses khusus melalui middleware `role:owner`.
 - `{id}` merupakan parameter identitas data yang dituju.
 - Dokumentasi ini merangkum endpoint dan middleware berdasarkan definisi route backend.
 - Format request, response, validasi, dan contoh payload perlu disesuaikan dengan implementasi masing-masing controller sebelum dijadikan kontrak API final.
+## 12. Promotion Management API
+
+Seluruh endpoint membutuhkan autentikasi Sanctum.
+
+| Method | Endpoint | Permission | Keterangan |
+|---|---|---|---|
+| GET | `/promotions` | `promotion.view` | Daftar, pencarian, filter, dan kuota terpakai |
+| GET | `/promotions/{id}` | `promotion.view` | Detail aturan promosi |
+| POST | `/promotions` | `promotion.manage` | Membuat promosi |
+| PUT | `/promotions/{id}` | `promotion.manage` | Memperbarui aturan promosi |
+| PATCH | `/promotions/{id}/status` | `promotion.manage` | Mengaktifkan/nonaktifkan promosi |
+
+Pembuatan transaksi menerima field opsional `promotion_code`. Backend menghitung `discount` dan `total`; nilai finansial dari browser tidak dipercaya. Kode promo harus aktif, berada dalam periode, memenuhi minimum belanja, dan memiliki kuota.
+
+Saat transaksi dibuat, kuota direservasi selama 15 menit. Payment sukses memfinalisasi redemption; pembatalan transaksi unpaid melepas reservation; reservation yang kedaluwarsa tidak lagi mengonsumsi kuota. Pembayaran setelah reservation kedaluwarsa memeriksa ulang ketersediaan sebelum dilanjutkan.
+
+Detail aturan tersedia di [Promotions & Discounts](PROMOTIONS_AND_DISCOUNTS.md).

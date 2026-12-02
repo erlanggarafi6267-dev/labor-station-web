@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\PromotionRedemption;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -158,6 +159,23 @@ class OrderStatusController extends Controller
 
             $transaction->update($updates);
 
+            $promotionReservationReleased = false;
+            if ($newStatus === 'CANCELLED') {
+                $redemption = PromotionRedemption::query()
+                    ->where('transaction_id', $transaction->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($redemption && $redemption->status === 'RESERVED') {
+                    $redemption->update([
+                        'status' => 'RELEASED',
+                        'reserved_until' => null,
+                        'released_at' => now(),
+                    ]);
+                    $promotionReservationReleased = true;
+                }
+            }
+
             AuditLog::create([
                 'user_id' => $actor->id,
                 'action' => 'UPDATE_TRANSACTION_STATUS',
@@ -167,6 +185,7 @@ class OrderStatusController extends Controller
                     'invoice_number' => $transaction->invoice_number,
                     'before' => $currentStatus,
                     'after' => $newStatus,
+                    'promotion_reservation_released' => $promotionReservationReleased,
                 ],
                 'created_at' => now(),
             ]);

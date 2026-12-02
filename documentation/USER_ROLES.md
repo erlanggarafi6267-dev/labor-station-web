@@ -73,6 +73,14 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 15 | Menghapus Pengeluaran | `expense.delete` | Menghapus pengeluaran |
 | 16 | Melihat Audit Log | `audit.view` | Permission untuk akses audit log |
 | 17 | Mengatur Permission Pengguna | `permission.manage` | Permission untuk pengaturan hak akses |
+| 18 | Melihat Promosi | `promotion.view` | Melihat aturan dan menggunakan kode promosi |
+| 19 | Mengelola Promosi | `promotion.manage` | Membuat, memperbarui, dan mengubah status promosi |
+
+## 3.1 Promotion Permission Relationship
+
+- `promotion.view` diperlukan untuk melihat aturan dan menggunakan kode promosi saat checkout.
+- `promotion.manage` secara implisit mencakup akses baca agar pengelola dapat memeriksa aturan yang dikelolanya.
+- Permission baca tidak memberikan kemampuan mutasi.
 
 ## 4. Permission Management
 
