@@ -262,6 +262,8 @@ class PromotionController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
+        $validated['code'] = mb_strtoupper(trim($validated['code']));
+
         if (
             $validated['discount_type'] === 'PERCENTAGE'
             && (int) $validated['discount_value'] > 100
