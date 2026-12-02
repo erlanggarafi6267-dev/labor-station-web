@@ -149,17 +149,19 @@ export default function TransactionsPage() {
 
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  const [cashShiftOpen, setCashShiftOpen] = useState<boolean | null>(null);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const response = await apiRequest(
-        `/products?sales_channel=${channel}`
-      );
+      const [response, shiftResponse] = await Promise.all([
+        apiRequest(`/products?sales_channel=${channel}`),
+        apiRequest("/cashier-shifts/current"),
+      ]);
 
-      if (response.status === 401) {
+      if (response.status === 401 || shiftResponse.status === 401) {
         window.location.replace("/");
         return;
       }
@@ -172,6 +174,14 @@ export default function TransactionsPage() {
 
       if (!response.ok) {
         throw new Error(result.message || "Gagal memuat katalog.");
+      }
+
+      if (shiftResponse.ok) {
+        const shiftResult = await shiftResponse.json();
+        setCashShiftOpen(Boolean(shiftResult.data));
+      } else {
+        // A missing view permission is not treated as proof that no shift exists.
+        setCashShiftOpen(null);
       }
 
       const list: Product[] = result.data?.products || [];
@@ -432,6 +442,11 @@ export default function TransactionsPage() {
   // Memproses pembayaran pada invoice yang sama.
   const confirmPayment = async () => {
     if (!pendingTransaction) return;
+
+    if (paymentMethod === "CASH" && cashShiftOpen === false) {
+      setError("Shift kasir belum dibuka. Buka shift terlebih dahulu sebelum menerima pembayaran tunai.");
+      return;
+    }
 
     if (paymentMethod === "CASH" && !cashValid) {
       setError("Uang diterima kurang dari total pembayaran.");
@@ -1163,6 +1178,19 @@ export default function TransactionsPage() {
                 </div>
               )}
             </div>
+
+            {paymentMethod === "CASH" && cashShiftOpen === false && (
+              <div role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-bold">Shift kasir belum aktif</p>
+                <p className="mt-1">Pembayaran tunai harus tercatat pada shift yang sedang dibuka.</p>
+                <a
+                  href="/dashboard/shifts"
+                  className="mt-3 inline-flex rounded-lg bg-[#69452d] px-4 py-2 font-semibold text-white hover:bg-[#543923]"
+                >
+                  Buka Shift Kasir
+                </a>
+              </div>
+            )}
 
             {isCash && (
               <div className="mt-4">
