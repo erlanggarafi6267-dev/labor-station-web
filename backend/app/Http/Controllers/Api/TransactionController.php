@@ -208,7 +208,7 @@ class TransactionController extends Controller
             'customer_id' => [
                 'nullable',
                 'integer',
-                'exists:customers,id',
+                'min:1',
             ],
 
             'customer_name' => [
@@ -300,6 +300,10 @@ class TransactionController extends Controller
 
             $customer = null;
             if (!empty($validated['customer_id'])) {
+                if (!$actor->hasPermission('customer.view')) {
+                    abort(403, 'Kamu tidak memiliki izin untuk memilih data pelanggan.');
+                }
+
                 $customer = Customer::query()
                     ->where('is_active', true)
                     ->lockForUpdate()
