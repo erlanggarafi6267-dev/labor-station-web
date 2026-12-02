@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
@@ -53,10 +54,47 @@ return new class extends Migration
             $table->string('promotion_code_snapshot', 32)->nullable();
             $table->index(['promotion_id', 'created_at']);
         });
+
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement(
+                "ALTER TABLE promotions ADD CONSTRAINT promotions_discount_type_check "
+                . "CHECK (discount_type IN ('PERCENTAGE', 'FIXED'))"
+            );
+            DB::statement(
+                "ALTER TABLE promotions ADD CONSTRAINT promotions_discount_value_check "
+                . "CHECK (discount_value > 0 AND (discount_type <> 'PERCENTAGE' OR discount_value <= 100))"
+            );
+            DB::statement(
+                "ALTER TABLE promotions ADD CONSTRAINT promotions_dates_check "
+                . "CHECK (ends_at IS NULL OR ends_at >= starts_at)"
+            );
+            DB::statement(
+                "ALTER TABLE promotions ADD CONSTRAINT promotions_usage_limit_check "
+                . "CHECK (usage_limit IS NULL OR usage_limit > 0)"
+            );
+            DB::statement(
+                "ALTER TABLE promotion_redemptions ADD CONSTRAINT promotion_redemptions_discount_positive_check "
+                . "CHECK (discount_amount > 0)"
+            );
+            DB::statement(
+                "ALTER TABLE transactions ADD CONSTRAINT transactions_promotion_snapshot_check "
+                . "CHECK ((promotion_id IS NULL AND promotion_code_snapshot IS NULL) "
+                . "OR (promotion_id IS NOT NULL AND promotion_code_snapshot IS NOT NULL))"
+            );
+        }
     }
 
     public function down(): void
     {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_promotion_snapshot_check');
+            DB::statement('ALTER TABLE promotion_redemptions DROP CONSTRAINT IF EXISTS promotion_redemptions_discount_positive_check');
+            DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_usage_limit_check');
+            DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_dates_check');
+            DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_discount_value_check');
+            DB::statement('ALTER TABLE promotions DROP CONSTRAINT IF EXISTS promotions_discount_type_check');
+        }
+
         Schema::table('transactions', function (Blueprint $table) {
             $table->dropIndex(['promotion_id', 'created_at']);
             $table->dropConstrainedForeignId('promotion_id');
