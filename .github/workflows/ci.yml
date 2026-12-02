@@ -166,6 +166,8 @@ jobs:
 
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, payout_status, created_at, updated_at) VALUES ('CI-PAYOUT-INTEGRITY', ${USER_ID}, 'GRABFOOD', 'COMPLETED', 'PAID', 50000, 0, 50000, 'PENDING', NOW(), NOW()) RETURNING id;")
 
+          CASH_TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-CASH-INTEGRITY', ${USER_ID}, 'OFFLINE', 'NEW', 'UNPAID', 50000, 0, 50000, NOW(), NOW()) RETURNING id;")
+
           psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 5000, net_payout = 45000, payout_status = 'PAID_OUT' WHERE id = ${TRANSACTION_ID};"
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 50001, net_payout = -1 WHERE id = ${TRANSACTION_ID};" > /tmp/payout-check.log 2>&1; then
@@ -175,14 +177,14 @@ jobs:
 
           grep -q "transactions_payout_amounts_consistent_check" /tmp/payout-check.log
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 999, NOW(), NOW(), NOW());" > /tmp/cash-change-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${CASH_TRANSACTION_ID}, 'CASH', 50000, 60000, 999, NOW(), NOW(), NOW());" > /tmp/cash-change-check.log 2>&1; then
             echo "CASH payment with an inconsistent change amount unexpectedly persisted."
             exit 1
           fi
 
           grep -q "payments_amount_and_cash_consistent_check" /tmp/cash-change-check.log
 
-          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${CASH_TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, NULL, 'INVALID', NULL, 'CI invalid item type', 1000, 1, 1000, NOW(), NOW());" > /tmp/item-type-check.log 2>&1; then
             echo "Invalid transaction item type unexpectedly persisted."
@@ -250,6 +252,27 @@ jobs:
           fi
 
           grep -q "product_prices_sales_channel_check" /tmp/product-price-channel-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());" > /tmp/grabfood-cash-method-check.log 2>&1; then
+            echo "Offline CASH payment for GrabFood transaction unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "Payment method is incompatible with transaction sales channel" /tmp/grabfood-cash-method-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, paid_at, created_at, updated_at) VALUES (${CASH_TRANSACTION_ID}, 'GRAB_PLATFORM', 50000, NOW(), NOW(), NOW());" > /tmp/offline-grab-platform-method-check.log 2>&1; then
+            echo "GRAB_PLATFORM payment for OFFLINE transaction unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "Payment method is incompatible with transaction sales channel" /tmp/offline-grab-platform-method-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET sales_channel = 'GRABFOOD' WHERE id = ${CASH_TRANSACTION_ID};" > /tmp/transaction-channel-payment-check.log 2>&1; then
+            echo "Transaction sales channel changed to conflict with its existing CASH payment."
+            exit 1
+          fi
+
+          grep -q "Transaction sales channel is incompatible with existing payment method" /tmp/transaction-channel-payment-check.log
 
           PAYMENT_TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-PAYMENT-METHOD-INTEGRITY', ${USER_ID}, 'OFFLINE', 'NEW', 'UNPAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
 
