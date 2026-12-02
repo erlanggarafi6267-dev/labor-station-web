@@ -86,6 +86,54 @@ class CashierShiftController extends Controller
         ]);
     }
 
+    public function show(Request $request, int $id): JsonResponse
+    {
+        $actor = $this->authorizeShiftAccess($request, 'cashier_shift.view');
+
+        $shift = CashierShift::query()
+            ->with([
+                'cashier:id,name',
+                'opener:id,name',
+                'closer:id,name',
+                'movements.user:id,name',
+                'payments' => fn ($query) => $query
+                    ->where('method', 'CASH')
+                    ->with('transaction:id,invoice_number')
+                    ->orderBy('paid_at')
+                    ->orderBy('id'),
+            ])
+            ->findOrFail($id);
+
+        if (
+            $actor->role?->slug !== 'owner'
+            && (int) $shift->user_id !== (int) $actor->id
+        ) {
+            throw new AuthorizationException(
+                'Kamu hanya dapat melihat detail shift milikmu sendiri.'
+            );
+        }
+
+        $payload = $this->shiftPayload($shift);
+        $payload['cash_payments'] = $shift->payments->map(fn ($payment) => [
+            'id' => $payment->id,
+            'invoice_number' => $payment->transaction?->invoice_number,
+            'amount' => (int) $payment->amount,
+            'paid_at' => $payment->paid_at?->toIso8601String(),
+        ])->values()->all();
+        $payload['cash_movements'] = $shift->movements->map(fn ($movement) => [
+            'id' => $movement->id,
+            'type' => $movement->type,
+            'amount' => (int) $movement->amount,
+            'reason' => $movement->reason,
+            'movement_at' => $movement->movement_at?->toIso8601String(),
+            'recorded_by' => $movement->user
+                ? ['id' => $movement->user->id, 'name' => $movement->user->name]
+                : null,
+        ])->values()->all();
+
+        return response()->json(['data' => $payload]);
+    }
+
     public function open(Request $request): JsonResponse
     {
         $validated = $request->validate([
