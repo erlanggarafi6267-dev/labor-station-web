@@ -89,6 +89,37 @@ class OwnerSeederTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
+    public function test_existing_owner_with_mixed_case_email_is_not_duplicated(): void
+    {
+        $role = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $existingPassword = 'ExistingOwnerPassword2026!';
+
+        $owner = User::create([
+            'name' => 'Existing Mixed Case Owner',
+            'email' => 'OWNER@Example.COM',
+            'password' => $existingPassword,
+            'role_id' => $role->id,
+        ]);
+
+        $this->configureOwner(
+            email: 'owner@example.com',
+            password: 'AnotherStrongPassword2026!'
+        );
+
+        (new OwnerSeeder())->run();
+
+        $owner->refresh();
+
+        $this->assertSame('Existing Mixed Case Owner', $owner->name);
+        $this->assertTrue(Hash::check($existingPassword, $owner->password));
+        $this->assertFalse(Hash::check('AnotherStrongPassword2026!', $owner->password));
+        $this->assertDatabaseCount('users', 1);
+    }
+
     public function test_seeder_rejects_invalid_email(): void
     {
         Role::create([
