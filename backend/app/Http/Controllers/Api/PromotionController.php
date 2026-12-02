@@ -228,7 +228,7 @@ class PromotionController extends Controller
                 function ($attribute, $value, $fail) {
                     if (
                         !is_string($value)
-                        || !preg_match('/\\A[A-Z0-9_-]{3,32}\\z/', $value)
+                        || !preg_match('/^[A-Z0-9_-]+$/D', trim(mb_strtoupper($value)))
                     ) {
                         $fail('Kode promosi hanya boleh berisi huruf kapital, angka, underscore, dan tanda hubung.');
                     }
