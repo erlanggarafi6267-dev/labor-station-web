@@ -11,6 +11,8 @@ class CashDrawerMovement extends Model
         'cashier_shift_id',
         'user_id',
         'refund_id',
+        'idempotency_key',
+        'request_hash',
         'type',
         'amount',
         'reason',
