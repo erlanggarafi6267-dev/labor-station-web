@@ -291,19 +291,28 @@ class CustomerController extends Controller
 
     private function normalizeContactInput(Request $request): void
     {
-        $name = $request->input('name');
-        $phone = $request->input('phone_e164');
-        $email = $request->input('email');
+        $normalized = [];
 
-        $request->merge([
-            'name' => is_string($name) ? trim($name) : $name,
-            'phone_e164' => is_string($phone) && trim($phone) !== ''
+        if ($request->exists('name')) {
+            $name = $request->input('name');
+            $normalized['name'] = is_string($name) ? trim($name) : $name;
+        }
+
+        if ($request->exists('phone_e164')) {
+            $phone = $request->input('phone_e164');
+            $normalized['phone_e164'] = is_string($phone) && trim($phone) !== ''
                 ? trim($phone)
-                : null,
-            'email' => is_string($email) && trim($email) !== ''
+                : null;
+        }
+
+        if ($request->exists('email')) {
+            $email = $request->input('email');
+            $normalized['email'] = is_string($email) && trim($email) !== ''
                 ? mb_strtolower(trim($email))
-                : null,
-        ]);
+                : null;
+        }
+
+        $request->merge($normalized);
     }
 
     private function customerPayload(Customer $customer, bool $includeNotes): array
