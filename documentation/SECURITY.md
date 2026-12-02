@@ -12,6 +12,17 @@ backend environment file before running the owner seeder:
 The seeder creates the owner only when the email does not already exist. Re-running
 the seeder will not reset an existing owner's password.
 
+For a new database, create the baseline roles before creating the owner:
+
+1. Configure the three values in the untracked backend environment file.
+2. Run `php artisan db:seed --class=RoleSeeder`.
+3. Run `php artisan db:seed --class=OwnerSeeder`.
+4. Remove `OWNER_PASSWORD` from the runtime environment after bootstrap, then
+   rebuild the cached configuration if configuration caching is enabled.
+
+Run these commands from the backend directory. Do not pass passwords as command-line
+arguments or commit the populated environment file.
+
 Never commit `.env`, real credentials, access tokens, session cookies, or database
 dumps containing personal or production data.
 
