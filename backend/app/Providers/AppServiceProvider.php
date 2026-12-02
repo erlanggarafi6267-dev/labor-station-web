@@ -31,8 +31,12 @@ class AppServiceProvider extends ServiceProvider
             );
 
             return [
-                Limit::perMinute(5)->by('login-ip:'.$request->ip()),
-                Limit::perMinute(10)->by('login-email:'.$emailKey),
+                // Limit each normalized account independently so shared office
+                // or cafe NAT addresses do not lock out every cashier.
+                Limit::perMinute(5)->by('login-email:'.$emailKey),
+                // Keep a broader IP ceiling to slow distributed account-name
+                // spraying without imposing an unnecessarily low shared-IP cap.
+                Limit::perMinute(30)->by('login-ip:'.$request->ip()),
             ];
         });
     }
