@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureUserHasPermission;
+use App\Models\CashierShift;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -39,6 +40,14 @@ class OrderStatusSecurityTest extends TestCase
 
             $user->permissions()->attach($permission->id);
         }
+
+        CashierShift::create([
+            'user_id' => $user->id,
+            'opened_by' => $user->id,
+            'status' => 'OPEN',
+            'opening_cash' => 100000,
+            'opened_at' => now(),
+        ]);
 
         return $user;
     }
