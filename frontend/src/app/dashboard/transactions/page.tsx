@@ -12,10 +12,6 @@ type PaymentMethod = "CASH" | "QRIS" | "TRANSFER" | "GRAB_PLATFORM";
 type CustomerOption = {
   id: number;
   name: string;
-  phone_e164: string | null;
-  email: string | null;
-  is_active: boolean;
-  transaction_count: number;
 };
 
 type Product = {
@@ -168,7 +164,7 @@ export default function TransactionsPage() {
     try {
       const [response, customersResponse] = await Promise.all([
         apiRequest(`/products?sales_channel=${channel}`),
-        apiRequest("/customers?status=active&per_page=100").catch(() => null),
+        apiRequest("/customers/lookup").catch(() => null),
       ]);
 
       if (
@@ -1005,7 +1001,7 @@ export default function TransactionsPage() {
                   <option value="">Pelanggan umum / nama manual</option>
                   {customers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
-                      {customer.name}{customer.phone_e164 ? ` · ${customer.phone_e164}` : ""}
+                      {customer.name}
                     </option>
                   ))}
                 </select>
