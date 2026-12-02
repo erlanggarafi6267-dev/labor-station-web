@@ -138,6 +138,59 @@ class PromotionSecurityTest extends TestCase
         $this->assertDatabaseCount('promotions', 1);
     }
 
+    public function test_percentage_value_and_fixed_discount_cap_are_validated(): void
+    {
+        $manager = $this->createStaff('promotion-value-validation@example.com', [
+            'promotion.manage',
+        ]);
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/promotions', $this->createPromotionPayload([
+                'code' => 'TOOHIGH',
+                'discount_value' => 101,
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('discount_value');
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/promotions', $this->createPromotionPayload([
+                'code' => 'FIXEDCAP',
+                'discount_type' => 'FIXED',
+                'discount_value' => 2000,
+                'max_discount' => 1000,
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('max_discount');
+
+        $this->assertDatabaseCount('promotions', 0);
+    }
+
+    public function test_partial_promotion_update_does_not_reactivate_inactive_promotion(): void
+    {
+        $manager = $this->createStaff('promotion-preserve-status@example.com', [
+            'promotion.manage',
+        ]);
+        $promotion = $this->createPromotion($manager, [
+            'is_active' => false,
+        ]);
+        $payload = $this->createPromotionPayload([
+            'code' => $promotion->code,
+            'name' => $promotion->name,
+            'is_active' => false,
+        ]);
+        unset($payload['is_active']);
+
+        $this->actingAs($manager, 'sanctum')
+            ->putJson("/api/promotions/{$promotion->id}", $payload)
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('promotions', [
+            'id' => $promotion->id,
+            'is_active' => false,
+        ]);
+    }
+
     public function test_percentage_promotion_is_calculated_by_backend_and_capped(): void
     {
         $cashier = $this->createStaff('promotion-percentage@example.com', [
