@@ -87,7 +87,7 @@ export default function CashierShiftsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const [openingCash, setOpeningCash] = useState("100000");
+  const [openingCash, setOpeningCash] = useState("");
   const [openingNotes, setOpeningNotes] = useState("");
   const [movementType, setMovementType] = useState<"IN" | "OUT">("IN");
   const [movementAmount, setMovementAmount] = useState("");
