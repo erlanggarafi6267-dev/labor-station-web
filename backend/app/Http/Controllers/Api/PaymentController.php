@@ -207,11 +207,18 @@ class PaymentController extends Controller
                 'payout_date',
             ]);
 
-            $payment?->makeHidden([
-                'cash_received',
-                'change_amount',
-                'verified_by',
-            ]);
+            // A cashier who just recorded a CASH payment needs the server-
+            // calculated change for the customer receipt. Keep the verifier
+            // identity private and keep tender fields hidden for non-cash
+            // payment methods and all other transaction read endpoints.
+            if ($payment?->method === 'CASH') {
+                $payment->makeVisible([
+                    'cash_received',
+                    'change_amount',
+                ]);
+            }
+
+            $payment?->makeHidden(['verified_by']);
         }
 
         return response()->json([
