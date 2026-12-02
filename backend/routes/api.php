@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CashierShiftController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\PaymentController;
@@ -43,6 +44,23 @@ Route::middleware('auth:sanctum')->group(function () {
     | INVENTORY MANAGEMENT
     |--------------------------------------------------------------------------
     */
+
+    Route::prefix('cashier-shifts')->group(function () {
+        Route::get('/current', [CashierShiftController::class, 'current'])
+            ->middleware('permission:cashier_shift.view');
+
+        Route::get('/', [CashierShiftController::class, 'index'])
+            ->middleware('permission:cashier_shift.view');
+
+        Route::post('/open', [CashierShiftController::class, 'open'])
+            ->middleware('permission:cashier_shift.manage');
+
+        Route::post('/{id}/close', [CashierShiftController::class, 'close'])
+            ->middleware('permission:cashier_shift.manage');
+
+        Route::post('/{id}/movements', [CashierShiftController::class, 'movement'])
+            ->middleware('permission:cashier_shift.manage');
+    });
 
     Route::prefix('inventory')->group(function () {
 
