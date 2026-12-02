@@ -67,6 +67,14 @@ class User extends Authenticatable
             return false;
         }
 
+        // Managing customer records necessarily includes reading the directory.
+        if (
+            $permission === 'customer.view'
+            && $this->permissions()->where('slug', 'customer.manage')->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)

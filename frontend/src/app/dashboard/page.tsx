@@ -106,6 +106,7 @@ const navigation = [
   { label: "Transaksi", icon: "▤", href: "/dashboard/transactions" },
   { label: "Riwayat Transaksi", icon: "◷", href: "/dashboard/history" },
   { label: "Produk", icon: "◈", href: "/dashboard/products" },
+  { label: "Pelanggan", icon: "♙", href: "/dashboard/customers" },
   { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
   { label: "Pengeluaran", icon: "◉", href: "/dashboard/expenses" },
   { label: "Laporan", icon: "▥", href: "/dashboard/reports" },

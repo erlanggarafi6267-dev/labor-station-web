@@ -139,3 +139,21 @@ Pemilik memiliki akses khusus melalui middleware `role:owner`.
 - `{id}` merupakan parameter identitas data yang dituju.
 - Dokumentasi ini merangkum endpoint dan middleware berdasarkan definisi route backend.
 - Format request, response, validasi, dan contoh payload perlu disesuaikan dengan implementasi masing-masing controller sebelum dijadikan kontrak API final.
+## 12. Customer Management API
+
+Semua endpoint membutuhkan autentikasi Sanctum.
+
+| Method | Endpoint | Permission | Keterangan |
+|---|---|---|---|
+| GET | `/customers` | `customer.view` | Daftar, pencarian, filter status, pagination |
+| GET | `/customers/lookup` | `customer.view` | Lookup POS dengan payload minimal ID dan nama |
+| GET | `/customers/{id}` | `customer.view` | Detail profil pelanggan |
+| POST | `/customers` | `customer.manage` | Membuat profil pelanggan |
+| PUT | `/customers/{id}` | `customer.manage` | Memperbarui profil pelanggan |
+| PATCH | `/customers/{id}/status` | `customer.manage` | Mengaktifkan/nonaktifkan pelanggan |
+
+Permission `customer.manage` mencakup kemampuan membaca direktori. Nomor telepon harus menggunakan format E.164. Email dinormalisasi ke lowercase.
+
+Saat checkout, `customer_id` opsional. Jika diberikan, backend memeriksa permission `customer.view`, mengunci row pelanggan, memastikan status aktif, dan mengambil nama snapshot langsung dari database. Nama dari browser tidak dipercaya untuk customer terdaftar. Jika customer ID tidak diberikan, kasir tetap dapat mengisi nama manual.
+
+Endpoint lookup POS hanya mengembalikan ID dan nama. Nomor telepon, email, dan catatan internal tidak disertakan pada respons transaksi. Detail implementasi dan kebijakan privasi tersedia di [Customer Management](CUSTOMER_MANAGEMENT.md).

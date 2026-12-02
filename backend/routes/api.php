@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\OwnerDashboardPreferenceController;
 use App\Http\Controllers\Api\ProductCatalogController;
 use App\Http\Controllers\Api\ProductManagementController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\TransactionStockUsageController;
@@ -142,6 +143,31 @@ Route::middleware('auth:sanctum')->group(function () {
 
             Route::delete('/{id}', [CategoryController::class, 'destroy']);
         });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | CUSTOMER MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/customers', [CustomerController::class, 'index'])
+        ->middleware('permission:customer.view');
+
+    Route::post('/customers', [CustomerController::class, 'store'])
+        ->middleware('permission:customer.manage');
+
+    Route::get('/customers/lookup', [CustomerController::class, 'lookup'])
+        ->middleware('permission:customer.view');
+
+    Route::get('/customers/{id}', [CustomerController::class, 'show'])
+        ->middleware('permission:customer.view');
+
+    Route::put('/customers/{id}', [CustomerController::class, 'update'])
+        ->middleware('permission:customer.manage');
+
+    Route::patch('/customers/{id}/status', [CustomerController::class, 'updateStatus'])
+        ->middleware('permission:customer.manage');
 
 
     /*
