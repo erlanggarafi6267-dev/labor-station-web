@@ -63,6 +63,7 @@ type Transaction = {
   payment_status: string;
   subtotal: number;
   discount: number;
+  promotion_code_snapshot?: string | null;
   total: number;
   notes: string | null;
   created_at: string;
@@ -123,6 +124,7 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState("");
 
   const [customerName, setCustomerName] = useState("");
+  const [promotionCode, setPromotionCode] = useState("");
   const [notes, setNotes] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -358,6 +360,7 @@ export default function TransactionsPage() {
         method: "POST",
         body: JSON.stringify({
           customer_name: customerName.trim() || null,
+          promotion_code: promotionCode.trim() || null,
           sales_channel: channel,
           notes: notes.trim() || null,
           items: cart.map((item) =>
@@ -505,6 +508,7 @@ export default function TransactionsPage() {
 
       setCart([]);
       setCustomerName("");
+      setPromotionCode("");
       setNotes("");
       setManualName("");
       setManualPrice("");
@@ -964,6 +968,24 @@ export default function TransactionsPage() {
 
             <div className="mt-4">
               <label className="mb-2 block text-xs font-semibold text-[#8c6b51]">
+                Kode Promosi (Opsional)
+              </label>
+              <input
+                value={promotionCode}
+                onChange={(event) => setPromotionCode(event.target.value.toUpperCase())}
+                disabled={Boolean(pendingTransaction)}
+                maxLength={32}
+                autoCapitalize="characters"
+                placeholder="Contoh: HEMAT10"
+                className="w-full rounded-xl border border-[#e4d1bd] px-3 py-3 text-sm uppercase"
+              />
+              <p className="mt-1 text-[11px] leading-4 text-[#98785e]">
+                Diskon dan kelayakan kode dihitung ulang oleh server saat pesanan disimpan.
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <label className="mb-2 block text-xs font-semibold text-[#8c6b51]">
                 Catatan Pesanan
               </label>
               <textarea
@@ -1118,6 +1140,11 @@ export default function TransactionsPage() {
               <p className="text-xs text-[#98785e]">
                 Total yang harus dibayar
               </p>
+              {pendingTransaction.promotion_code_snapshot && (
+                <p className="text-xs font-bold text-emerald-800">
+                  Promo {pendingTransaction.promotion_code_snapshot} · Diskon {rupiah(pendingTransaction.discount)}
+                </p>
+              )}
               <p className="mt-1 text-2xl font-extrabold text-[#4b2d1c]">
                 {rupiah(paymentTotal)}
               </p>
