@@ -187,7 +187,7 @@ export default function TransactionsPage() {
 
       if (customersResponse?.ok) {
         const customerResult = await customersResponse.json();
-        setCustomers(customerResult.data?.data || []);
+        setCustomers(customerResult.data || []);
       } else {
         // Customer selection is optional; manual customer names remain available
         // when this cashier does not have directory read permission.
