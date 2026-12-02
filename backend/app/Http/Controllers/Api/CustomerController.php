@@ -73,6 +73,33 @@ class CustomerController extends Controller
         ]);
     }
 
+    public function lookup(Request $request): JsonResponse
+    {
+        $this->authorizeCustomerAccess($request, 'customer.view');
+
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $customers = Customer::query()
+            ->select(['id', 'name'])
+            ->where('is_active', true)
+            ->when(
+                isset($validated['search']) && $validated['search'] !== '',
+                function ($query) use ($validated) {
+                    $pattern = '%' . mb_strtolower($validated['search']) . '%';
+                    $query->whereRaw('LOWER(name) LIKE ?', [$pattern]);
+                }
+            )
+            ->orderBy('name')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'data' => $customers,
+        ]);
+    }
+
     public function show(Request $request, int $id): JsonResponse
     {
         $this->authorizeCustomerAccess($request, 'customer.view');
