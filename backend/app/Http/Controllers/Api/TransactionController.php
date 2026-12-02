@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Customer;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
@@ -69,7 +70,7 @@ class TransactionController extends Controller
             : 'payment:id,transaction_id,method,amount,reference_number,paid_at';
 
         $transactions = Transaction::query()
-            ->with(['items', $paymentRelation, 'refund'])
+            ->with(['items', $paymentRelation, 'refund', 'customer:id,name'])
             ->when(
                 !empty($validated['sales_channel']),
                 fn ($query) => $query->where(
@@ -129,6 +130,7 @@ class TransactionController extends Controller
     {
         $relations = [
             'items.product',
+            'customer:id,name',
             'refund.processor:id,name',
             'user:id,name',
         ];
@@ -203,6 +205,12 @@ class TransactionController extends Controller
          * Maksimal 100 baris item per transaksi.
          */
         $validated = $request->validate([
+            'customer_id' => [
+                'nullable',
+                'integer',
+                'exists:customers,id',
+            ],
+
             'customer_name' => [
                 'nullable',
                 'string',
@@ -289,6 +297,26 @@ class TransactionController extends Controller
             if (!$actor->hasPermission('transaction.create')) {
                 abort(403, 'Kamu tidak memiliki izin untuk membuat transaksi.');
             }
+
+            $customer = null;
+            if (!empty($validated['customer_id'])) {
+                $customer = Customer::query()
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->find($validated['customer_id']);
+
+                if (!$customer) {
+                    throw ValidationException::withMessages([
+                        'customer_id' => [
+                            'Pelanggan tidak ditemukan atau sudah tidak aktif.',
+                        ],
+                    ]);
+                }
+            }
+
+            $customerId = $customer?->id;
+            $customerNameSnapshot = $customer?->name
+                ?? ($validated['customer_name'] ?? null);
 
             $subtotal = 0;
             $preparedItems = [];
@@ -504,8 +532,8 @@ class TransactionController extends Controller
                  */
                 'user_id' => $actor->id,
 
-                'customer_name' =>
-                    $validated['customer_name'] ?? null,
+                'customer_id' => $customerId,
+                'customer_name' => $customerNameSnapshot,
 
                 'sales_channel' => $validated['sales_channel'],
 
@@ -532,6 +560,7 @@ class TransactionController extends Controller
                 'metadata' => [
                     'invoice_number' => $transaction->invoice_number,
                     'sales_channel' => $transaction->sales_channel,
+                    'customer_id' => $transaction->customer_id,
                     'total' => $transaction->total,
                     'item_count' => count($preparedItems),
                 ],
@@ -543,6 +572,7 @@ class TransactionController extends Controller
 
         $transaction->load([
             'items.product',
+            'customer:id,name',
             'payment',
         ]);
 
