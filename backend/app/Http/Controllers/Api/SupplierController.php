@@ -143,7 +143,7 @@ class SupplierController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         $this->normalizeInput($request);
-        $validated = $this->validateSupplierInput($request, $id);
+        $validated = $this->validateSupplierInput($request, $id, true);
 
         if ($validated === []) {
             throw ValidationException::withMessages([
@@ -242,7 +242,8 @@ class SupplierController extends Controller
 
     private function validateSupplierInput(
         Request $request,
-        ?int $ignoreId = null
+        ?int $ignoreId = null,
+        bool $isUpdate = false
     ): array {
         $phoneUnique = Rule::unique('suppliers', 'phone_e164');
         $emailUnique = Rule::unique('suppliers', 'email');
@@ -253,7 +254,9 @@ class SupplierController extends Controller
         }
 
         return $request->validate([
-            'name' => ['required', 'string', 'max:150'],
+            'name' => $isUpdate
+                ? ['sometimes', 'required', 'string', 'max:150']
+                : ['required', 'string', 'max:150'],
             'contact_person' => ['sometimes', 'nullable', 'string', 'max:150'],
             'phone_e164' => [
                 'sometimes',
@@ -279,7 +282,7 @@ class SupplierController extends Controller
             ],
             'address' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
-        ]) + [];
+        ]);
     }
 
     private function normalizeInput(Request $request): void
