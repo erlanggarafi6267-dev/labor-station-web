@@ -142,7 +142,9 @@ export default function CashierShiftsPage() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    queueMicrotask(() => {
+      void loadData();
+    });
   }, [loadData]);
 
   const loadDetail = async (shiftId: number) => {
