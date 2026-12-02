@@ -232,6 +232,23 @@ class CustomerManagementSecurityTest extends TestCase
         $this->assertDatabaseCount('customers', 1);
     }
 
+    public function test_pos_customer_lookup_returns_only_minimal_name_data(): void
+    {
+        $staff = $this->createStaff('customer-lookup@example.com', [
+            'customer.view',
+        ]);
+        $customer = $this->createCustomer($staff);
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/customers/lookup')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $customer->id)
+            ->assertJsonPath('data.0.name', 'Ayu Pratama')
+            ->assertJsonMissingPath('data.0.phone_e164')
+            ->assertJsonMissingPath('data.0.email')
+            ->assertJsonMissingPath('data.0.notes');
+    }
+
     public function test_customer_endpoints_reject_guests_and_users_without_customer_permissions(): void
     {
         $this->getJson('/api/customers')->assertUnauthorized();
