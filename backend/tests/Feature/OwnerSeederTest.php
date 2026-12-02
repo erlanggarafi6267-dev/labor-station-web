@@ -178,7 +178,7 @@ class OwnerSeederTest extends TestCase
 
     $this->expectException(RuntimeException::class);
     $this->expectExceptionMessage(
-        'OWNER_EMAIL sudah digunakan oleh akun yang bukan Owner.'
+        'OWNER_EMAIL is already assigned to a non-owner account.'
     );
 
     try {
