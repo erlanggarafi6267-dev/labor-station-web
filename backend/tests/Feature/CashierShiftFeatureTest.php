@@ -223,6 +223,38 @@ class CashierShiftFeatureTest extends TestCase
         ]);
     }
 
+    public function test_cashier_cannot_resolve_or_mutate_another_users_shift_id(): void
+    {
+        $cashierA = $this->createStaff('shift-bola-a@example.com');
+        $cashierB = $this->createStaff('shift-bola-b@example.com');
+        $foreignShift = $this->openShift($cashierB);
+
+        $this->actingAs($cashierA, 'sanctum')
+            ->getJson("/api/cashier-shifts/{$foreignShift->id}")
+            ->assertNotFound();
+
+        $this->actingAs($cashierA, 'sanctum')
+            ->postJson("/api/cashier-shifts/{$foreignShift->id}/close", [
+                'closing_cash' => 10000,
+            ])
+            ->assertNotFound();
+
+        $this->actingAs($cashierA, 'sanctum')
+            ->postJson("/api/cashier-shifts/{$foreignShift->id}/movements", [
+                'type' => 'IN',
+                'amount' => 1000,
+                'reason' => 'Percobaan akses shift lain.',
+            ])
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('cashier_shifts', [
+            'id' => $foreignShift->id,
+            'status' => 'OPEN',
+            'closing_cash' => null,
+        ]);
+        $this->assertDatabaseCount('cash_drawer_movements', 0);
+    }
+
     public function test_cashier_without_shift_permission_is_forbidden(): void
     {
         $cashier = $this->createStaff('shift-no-permission@example.com', []);
