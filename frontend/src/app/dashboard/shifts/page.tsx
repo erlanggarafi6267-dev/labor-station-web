@@ -79,6 +79,7 @@ function getError(payload: ApiResult<unknown>, fallback: string) {
 
 export default function CashierShiftsPage() {
   const [current, setCurrent] = useState<Shift | null>(null);
+  const [canManage, setCanManage] = useState(false);
   const [history, setHistory] = useState<Paginated<Shift> | null>(null);
   const [detail, setDetail] = useState<ShiftDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,17 +100,19 @@ export default function CashierShiftsPage() {
     setError("");
 
     try {
-      const [currentResponse, historyResponse] = await Promise.all([
+      const [meResponse, currentResponse, historyResponse] = await Promise.all([
+        apiRequest("/me"),
         apiRequest("/cashier-shifts/current"),
         apiRequest("/cashier-shifts?per_page=20"),
       ]);
 
-      if (currentResponse.status === 401 || historyResponse.status === 401) {
+      if (meResponse.status === 401 || currentResponse.status === 401 || historyResponse.status === 401) {
         window.location.replace("/");
         return;
       }
 
-      const [currentPayload, historyPayload] = await Promise.all([
+      const [mePayload, currentPayload, historyPayload] = await Promise.all([
+        meResponse.json(),
         currentResponse.json() as Promise<ApiResult<Shift | null>>,
         historyResponse.json() as Promise<ApiResult<Paginated<Shift>>>,
       ]);
@@ -123,6 +126,8 @@ export default function CashierShiftsPage() {
         );
       }
 
+      const permissions = (mePayload as { user?: { permissions?: string[] } }).user?.permissions || [];
+      setCanManage(permissions.includes("*") || permissions.includes("cashier_shift.manage"));
       setCurrent(currentPayload.data ?? null);
       setHistory(historyPayload.data ?? null);
     } catch (cause) {
@@ -358,6 +363,11 @@ export default function CashierShiftsPage() {
                     </div>
                   </div>
 
+                  {!canManage && (
+                    <p className="mt-7 rounded-xl bg-[#f5eee6] p-4 text-sm text-[#80664e]">
+                      Akun ini hanya memiliki akses baca untuk shift kasir.
+                    </p>
+                  )}
                   <form onSubmit={submitMovement} className="mt-7 border-t border-[#eadccf] pt-6">
                     <h3 className="text-lg font-extrabold">Pergerakan Kas</h3>
                     <p className="mt-1 text-sm text-[#92775f]">
@@ -404,7 +414,7 @@ export default function CashierShiftsPage() {
                     </label>
                     <button
                       type="submit"
-                      disabled={saving}
+                      disabled={saving || !canManage}
                       className="mt-4 w-full rounded-xl bg-[#69452d] px-5 py-3 font-bold text-white transition hover:bg-[#543923] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                     >
                       {saving ? "Menyimpan..." : "Catat Pergerakan Kas"}
@@ -451,7 +461,7 @@ export default function CashierShiftsPage() {
                     </label>
                     <button
                       type="submit"
-                      disabled={saving || closingCash === ""}
+                      disabled={saving || closingCash === "" || !canManage}
                       className="mt-4 w-full rounded-xl bg-[#9a3f2f] px-5 py-3 font-bold text-white transition hover:bg-[#7d3226] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {saving ? "Memproses..." : "Tutup Shift dan Rekonsiliasi"}
@@ -459,7 +469,7 @@ export default function CashierShiftsPage() {
                   </form>
                 </div>
               </section>
-            ) : (
+            ) : canManage ? (
               <section className="rounded-3xl border border-[#d8c4ad] bg-[#fffaf4] p-5 shadow-sm sm:p-8">
                 <div className="max-w-2xl">
                   <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
@@ -497,7 +507,7 @@ export default function CashierShiftsPage() {
                     <div className="sm:col-span-2">
                       <button
                         type="submit"
-                        disabled={saving || openingCash === ""}
+                        disabled={saving || openingCash === "" || !canManage}
                         className="w-full rounded-xl bg-[#315b3a] px-5 py-3 font-bold text-white transition hover:bg-[#24482d] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                       >
                         {saving ? "Membuka shift..." : "Buka Shift Kasir"}
@@ -505,6 +515,10 @@ export default function CashierShiftsPage() {
                     </div>
                   </form>
                 </div>
+              </section>
+            ) : (
+              <section className="rounded-3xl border border-[#eadccf] bg-[#fffaf4] p-6 text-sm text-[#80664e]">
+                Belum ada shift aktif. Akun ini memiliki akses baca, tetapi tidak memiliki izin membuka shift.
               </section>
             )}
 
