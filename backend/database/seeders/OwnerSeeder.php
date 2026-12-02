@@ -29,7 +29,7 @@ class OwnerSeeder extends Seeder
         }
 
         $existingOwner = User::query()
-            ->where('email', $email)
+            ->whereRaw('LOWER(email) = ?', [$email])
             ->with('role')
             ->first();
 
