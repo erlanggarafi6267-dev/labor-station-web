@@ -294,6 +294,12 @@ class TransactionController extends Controller
             ],
         ]);
 
+        if (isset($validated['promotion_code'])) {
+            $validated['promotion_code'] = mb_strtoupper(
+                trim($validated['promotion_code'])
+            );
+        }
+
         /*
          * Seluruh proses transaksi berada di dalam database
          * transaction agar data tidak tersimpan setengah jalan.
