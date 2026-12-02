@@ -641,6 +641,7 @@ export default function TransactionsPage() {
         <div class="divider"></div>
         <div class="line"><span>Subtotal</span><span>${rupiah(receipt.subtotal)}</span></div>
         <div class="line"><span>Diskon</span><span>${rupiah(receipt.discount)}</span></div>
+        ${receipt.promotion_code_snapshot ? `<div class="line"><span>Promo</span><span>${escapeHtml(receipt.promotion_code_snapshot)}</span></div>` : ""}
         <div class="line total"><span>TOTAL</span><span>${rupiah(receipt.total)}</span></div>
 
         <div class="divider"></div>
@@ -1367,6 +1368,12 @@ export default function TransactionsPage() {
                     <span>Diskon</span>
                     <span>{rupiah(receipt.discount)}</span>
                   </div>
+                  {receipt.promotion_code_snapshot && (
+                    <div className="flex justify-between text-emerald-800">
+                      <span>Kode Promo</span>
+                      <span className="font-bold">{receipt.promotion_code_snapshot}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between pt-2 text-sm font-extrabold">
                     <span>TOTAL</span>
                     <span>{rupiah(receipt.total)}</span>
