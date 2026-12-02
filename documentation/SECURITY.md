@@ -7,7 +7,7 @@ backend environment file before running the owner seeder:
 
 - `OWNER_NAME`
 - `OWNER_EMAIL`
-- `OWNER_PASSWORD` (at least 12 characters; use a unique random password)
+- `OWNER_PASSWORD` (16–72 bytes; use a unique random password)
 
 The seeder creates the owner only when the email does not already exist. Re-running
 the seeder will not reset an existing owner's password.
