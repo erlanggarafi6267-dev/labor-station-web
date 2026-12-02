@@ -80,6 +80,13 @@ WHERE sales_channel NOT IN ('OFFLINE', 'GRABFOOD')
 SELECT id, transaction_id, method FROM payments
 WHERE method NOT IN ('CASH', 'QRIS', 'TRANSFER', 'GRAB_PLATFORM');
 
+-- Payment methods must match their transaction sales channel.
+SELECT p.id, p.transaction_id, p.method, t.sales_channel
+FROM payments AS p
+JOIN transactions AS t ON t.id = p.transaction_id
+WHERE (t.sales_channel = 'GRABFOOD' AND p.method <> 'GRAB_PLATFORM')
+   OR (t.sales_channel = 'OFFLINE' AND p.method = 'GRAB_PLATFORM');
+
 SELECT id, product_id, sales_channel FROM product_prices
 WHERE sales_channel NOT IN ('OFFLINE', 'GRABFOOD');
 
@@ -190,7 +197,7 @@ Release is blocked until all applicable items are evidenced:
 - [ ] Database migrations have been rehearsed against a production-equivalent PostgreSQL version and a recent sanitized backup.
 - [ ] Backup completion and a successful restore drill are evidenced.
 - [ ] Owner/cashier authorization, object-level access, payment, refund, payout, and stock ledger regression tests pass.
-- [ ] PostgreSQL audit-log append-only trigger and financial/stock check-constraint migrations are applied and verified with controlled UPDATE/DELETE, invalid-stock, and inconsistent-payout rejection tests using the production application database role.
+- [ ] PostgreSQL audit-log append-only trigger, financial/stock check constraints, canonical-state constraints, and payment-channel consistency triggers are applied and verified with controlled mutation/rejection tests using the production application database role.
 - [ ] HTTPS, trusted proxy behavior, CORS, CSRF, secure cookies, HSTS, and database network restrictions are verified in the target environment.
 - [ ] Centralized logs, alert routing, retention, access control, and incident ownership are configured.
 - [ ] Rollback procedure and responsible operator are identified.
