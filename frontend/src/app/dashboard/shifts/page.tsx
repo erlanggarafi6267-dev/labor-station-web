@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { apiRequest } from "@/lib/api";
 
@@ -92,6 +92,7 @@ export default function CashierShiftsPage() {
   const [movementType, setMovementType] = useState<"IN" | "OUT">("IN");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
+  const movementKeyRef = useRef<string | null>(null);
   const [closingCash, setClosingCash] = useState("");
   const [closingNotes, setClosingNotes] = useState("");
 
@@ -207,6 +208,9 @@ export default function CashierShiftsPage() {
     setNotice("");
 
     try {
+      const idempotencyKey = movementKeyRef.current || crypto.randomUUID();
+      movementKeyRef.current = idempotencyKey;
+
       const response = await apiRequest(
         `/cashier-shifts/${current.id}/movements`,
         {
@@ -215,6 +219,7 @@ export default function CashierShiftsPage() {
             type: movementType,
             amount: Number(movementAmount),
             reason: movementReason.trim(),
+            idempotency_key: idempotencyKey,
           }),
         }
       );
@@ -226,6 +231,7 @@ export default function CashierShiftsPage() {
 
       setMovementAmount("");
       setMovementReason("");
+      movementKeyRef.current = null;
       setNotice(
         movementType === "IN"
           ? "Kas masuk berhasil dicatat."
@@ -380,7 +386,7 @@ export default function CashierShiftsPage() {
                         Jenis
                         <select
                           value={movementType}
-                          onChange={(event) => setMovementType(event.target.value as "IN" | "OUT")}
+                          onChange={(event) => { movementKeyRef.current = null; setMovementType(event.target.value as "IN" | "OUT"); }}
                           className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]"
                         >
                           <option value="IN">Kas Masuk</option>
@@ -396,7 +402,7 @@ export default function CashierShiftsPage() {
                           step="1"
                           required
                           value={movementAmount}
-                          onChange={(event) => setMovementAmount(event.target.value)}
+                          onChange={(event) => { movementKeyRef.current = null; setMovementAmount(event.target.value); }}
                           className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]"
                           placeholder="Contoh: 50000"
                         />
@@ -406,7 +412,7 @@ export default function CashierShiftsPage() {
                       Keterangan
                       <input
                         value={movementReason}
-                        onChange={(event) => setMovementReason(event.target.value)}
+                        onChange={(event) => { movementKeyRef.current = null; setMovementReason(event.target.value); }}
                         minLength={3}
                         maxLength={500}
                         required
