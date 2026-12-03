@@ -83,13 +83,13 @@ class InventoryValuationController extends Controller
             ];
         }
 
-        usort(
-            $rows,
-            static fn (array $left, array $right): int =>
-                (($right['inventory_value'] === null ? -1 : (float) $right['inventory_value'])
-                    <=> ($left['inventory_value'] === null ? -1 : (float) $left['inventory_value']))
-                ?: strcmp($left['name'], $right['name'])
-        );
+        usort($rows, static function (array $left, array $right): int {
+            $leftValue = StockCost::parseMoneyCents($left['inventory_value']) ?? -1;
+            $rightValue = StockCost::parseMoneyCents($right['inventory_value']) ?? -1;
+
+            return ($rightValue <=> $leftValue)
+                ?: strcmp($left['name'], $right['name']);
+        });
 
         $totalCount = count($rows);
 
