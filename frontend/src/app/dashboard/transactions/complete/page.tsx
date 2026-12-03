@@ -300,7 +300,6 @@ export default function CompleteOrdersPage() {
       setManualQuantity("");
       setLoadingSuggestions(true);
       setError("");
-      setSuccess("");
 
       try {
         const result = await request<SuggestionsResponse>(
@@ -566,7 +565,10 @@ export default function CompleteOrdersPage() {
             <select
               id="ready-transaction"
               value={selectedTransactionId}
-              onChange={(event) => setSelectedTransactionId(event.target.value)}
+              onChange={(event) => {
+                setSuccess("");
+                setSelectedTransactionId(event.target.value);
+              }}
               disabled={loading || transactions.length === 0}
               className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
             >
