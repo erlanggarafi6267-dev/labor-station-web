@@ -11,6 +11,7 @@ use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionIngredientUsage;
 use App\Models\User;
 use App\Support\StockQuantity;
+use App\Support\StockCost;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -356,6 +357,25 @@ class TransactionInventoryController extends Controller
                 $before = $runningStock[$ingredient->id];
                 $after = $before - $line['quantity_milli'];
 
+                $unitCostSnapshotCents = StockCost::parseMoneyCents(
+                    $ingredient->average_unit_cost
+                );
+
+                try {
+                    $lineCostSnapshotCents = $unitCostSnapshotCents === null
+                        ? null
+                        : StockCost::calculateLineCostCents(
+                            $line['quantity_milli'],
+                            $unitCostSnapshotCents
+                        );
+                } catch (\\OverflowException) {
+                    throw ValidationException::withMessages([
+                        'usages' => [
+                            'Biaya pemakaian bahan baku melebihi batas perhitungan yang aman.',
+                        ],
+                    ]);
+                }
+
                 $movement = StockMovement::create([
                     'ingredient_id' => $ingredient->id,
                     'transaction_id' => $transaction->id,
@@ -378,6 +398,8 @@ class TransactionInventoryController extends Controller
                     'stock_movement_id' => $movement->id,
                     'quantity' => $this->formatMilliUnits($line['quantity_milli']),
                     'unit_snapshot' => $ingredient->unit,
+                    'unit_cost_snapshot_cents' => $unitCostSnapshotCents,
+                    'line_cost_snapshot_cents' => $lineCostSnapshotCents,
                 ]);
 
                 $runningStock[$ingredient->id] = $after;
