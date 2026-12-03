@@ -231,7 +231,7 @@ class ProductRecipeController extends Controller
             }
 
             $recipes = ProductRecipe::query()
-                ->with('ingredient:id,name,unit,is_active')
+                ->with('ingredient:id,name,unit,is_active,average_unit_cost')
                 ->where('product_id', $product->id)
                 ->orderBy('temperature_key')
                 ->orderBy('ingredient_id')
