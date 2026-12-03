@@ -340,7 +340,10 @@ class StockReceiptController extends Controller
                     ->first();
 
                 if ($existingReceipt) {
-                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                    if (
+                        (int) $existingReceipt->received_by !== $actor->id
+                        || !hash_equals($existingReceipt->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
                     }
 
@@ -697,7 +700,10 @@ class StockReceiptController extends Controller
                     ->first();
 
                 if ($existingReceipt) {
-                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                    if (
+                        (int) $existingReceipt->received_by !== $actorId
+                        || !hash_equals($existingReceipt->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
                     }
 
