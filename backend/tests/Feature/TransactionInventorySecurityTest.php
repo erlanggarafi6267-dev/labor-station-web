@@ -382,4 +382,44 @@ class TransactionInventorySecurityTest extends TestCase
         ]);
         $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
     }
+
+    public function test_completion_cannot_bypass_stale_sale_time_recipe_unit_snapshot(): void
+    {
+        $owner = $this->createUser('owner', 'owner-stale-snapshot@example.com');
+        $transaction = $this->createPaidReadyTransaction($owner);
+        $item = $this->createCatalogItem($transaction, 'ICED');
+        $ingredient = $this->createIngredient('Stale Unit Ingredient', '10.000', 'gram');
+
+        $item->update([
+            'recipe_snapshot' => [[
+                'ingredient_id' => $ingredient->id,
+                'ingredient_name_snapshot' => $ingredient->name,
+                'temperature_key' => 'ICED',
+                'quantity_per_unit' => '1.000',
+                'unit_snapshot' => 'gram',
+            ]],
+        ]);
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/complete", [
+                'usages' => [],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('recipes');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'READY',
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'kg',
+            'current_stock' => '10.000',
+        ]);
+    }
+
 }
