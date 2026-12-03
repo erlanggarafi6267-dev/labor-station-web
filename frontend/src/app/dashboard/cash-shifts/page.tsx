@@ -15,14 +15,14 @@ type CashShift = {
   closed_at: string | null;
   opening_notes: string | null;
   closing_notes: string | null;
-  opening_cash: number;
-  cash_sales: number;
-  cash_refunds: number;
-  cash_in: number;
-  cash_out: number;
-  expected_cash: number;
-  closing_cash: number | null;
-  variance: number | null;
+  opening_cash: string;
+  cash_sales: string;
+  cash_refunds: string;
+  cash_in: string;
+  cash_out: string;
+  expected_cash: string;
+  closing_cash: string | null;
+  variance: string | null;
   movement_count: number;
   movements?: CashMovement[];
 };
@@ -30,7 +30,7 @@ type CashShift = {
 type CashMovement = {
   id: number;
   type: "IN" | "OUT";
-  amount: number;
+  amount: string;
   reason: string;
   recorded_by: { id: number; name: string } | null;
   created_at: string;
@@ -48,12 +48,12 @@ type Paginated<T> = {
   last_page: number;
 };
 
-const rupiah = (value: number | null | undefined) =>
+const rupiah = (value: string | number | null | undefined) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     maximumFractionDigits: 0,
-  }).format(Number(value || 0));
+  }).format(BigInt(String(value ?? "0")));
 
 function getError(payload: ApiResult<unknown>, fallback: string) {
   return Object.values(payload.errors || {}).flat()[0] || payload.message || fallback;
@@ -161,7 +161,7 @@ export default function CashShiftsPage() {
         method: "POST",
         body: JSON.stringify({
           idempotency_key: window.crypto.randomUUID(),
-          opening_cash: Number(openingCash),
+          opening_cash: openingCash,
           opening_notes: openingNotes.trim() || null,
         }),
       });
@@ -195,7 +195,7 @@ export default function CashShiftsPage() {
         body: JSON.stringify({
           idempotency_key: window.crypto.randomUUID(),
           type: movementType,
-          amount: Number(movementAmount),
+          amount: movementAmount,
           reason: movementReason.trim(),
         }),
       });
@@ -232,7 +232,7 @@ export default function CashShiftsPage() {
       const response = await apiRequest(`/cash-shifts/${currentShift.id}/close`, {
         method: "POST",
         body: JSON.stringify({
-          closing_cash: Number(closingCash),
+          closing_cash: closingCash,
           closing_notes: closingNotes.trim() || null,
         }),
       });
@@ -269,8 +269,8 @@ export default function CashShiftsPage() {
   };
 
   const variance = currentShift
-    ? Number(closingCash || 0) - currentShift.expected_cash
-    : 0;
+    ? BigInt(closingCash || "0") - BigInt(currentShift.expected_cash)
+    : 0n;
 
   return (
     <main className="min-h-screen bg-[#f5eee6] text-[#392619]">
@@ -319,7 +319,7 @@ export default function CashShiftsPage() {
                 ].map(([label, value]) => (
                   <div key={String(label)} className="rounded-2xl border border-[#eadccf] bg-white p-4">
                     <p className="text-xs font-semibold text-[#92775f]">{label}</p>
-                    <p className="mt-2 text-lg font-black tabular-nums">{rupiah(Number(value))}</p>
+                    <p className="mt-2 text-lg font-black tabular-nums">{rupiah(String(value))}</p>
                   </div>
                 ))}
                 <div className="rounded-2xl bg-[#69452d] p-4 text-white">
@@ -367,8 +367,8 @@ export default function CashShiftsPage() {
                     <input type="number" required min="0" max="9223372036854775807" step="1" value={closingCash} onChange={(event) => setClosingCash(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
                   </label>
                   {closingCash !== "" && (
-                    <p className={variance < 0 ? "text-sm font-bold text-red-700" : variance > 0 ? "text-sm font-bold text-emerald-700" : "text-sm font-bold text-[#69452d]"}>
-                      Perkiraan selisih: {rupiah(variance)}
+                    <p className={variance < 0n ? "text-sm font-bold text-red-700" : variance > 0 ? "text-sm font-bold text-emerald-700" : "text-sm font-bold text-[#69452d]"}>
+                      Perkiraan selisih: {rupiah(variance.toString())}
                     </p>
                   )}
                   <label className="block text-sm font-semibold">
