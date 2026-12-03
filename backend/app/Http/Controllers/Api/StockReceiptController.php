@@ -93,6 +93,14 @@ class StockReceiptController extends Controller
         // Reject before request validation can reveal ingredient IDs or state.
         $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
 
+        if ($request->exists('supplier_id') && $request->exists('supplier_name')) {
+            throw ValidationException::withMessages([
+                'supplier_name' => [
+                    'Gunakan supplier_id atau supplier_name manual, bukan keduanya.',
+                ],
+            ]);
+        }
+
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
             'supplier_id' => ['nullable', 'integer', 'min:1', 'exists:suppliers,id'],
