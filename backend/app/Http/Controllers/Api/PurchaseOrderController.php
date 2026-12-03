@@ -288,7 +288,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Purchase order berhasil dibuat sebagai draft.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ], 201);
     }
 
@@ -403,7 +403,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Draft purchase order berhasil diperbarui.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ]);
     }
 
@@ -457,7 +457,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Purchase order berhasil disetujui.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ]);
     }
 
@@ -498,7 +498,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Purchase order berhasil dibatalkan. Riwayat penerimaan yang sudah terjadi tetap dipertahankan.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ]);
     }
 
