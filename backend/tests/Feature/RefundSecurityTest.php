@@ -143,6 +143,31 @@ class RefundSecurityTest extends TestCase
         ]);
     }
 
+    public function test_refund_permission_without_cash_shift_permission_is_not_enough(): void
+    {
+        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $cashier = User::create([
+            'name' => 'Refund Only Cashier',
+            'email' => 'refund-only-cashier@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+        $permission = Permission::firstOrCreate(
+            ['slug' => 'transaction.refund'],
+            ['name' => 'Memproses Refund Transaksi']
+        );
+        $cashier->permissions()->attach($permission->id);
+        $transaction = $this->createPaidTransaction($cashier);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Tidak memiliki izin kas laci.',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('refunds', 0);
+    }
+
     public function test_cash_refund_requires_an_open_shift_and_sufficient_drawer_balance(): void
     {
         $noShiftCashier = $this->createCashier(
