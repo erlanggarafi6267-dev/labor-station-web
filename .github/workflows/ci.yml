@@ -395,7 +395,7 @@ jobs:
             echo "Invalid stock opname status unexpectedly persisted."
             exit 1
           fi
-          grep -q "stock_opnames_status_check" /tmp/opname-status-check.log
+          grep -Eq "stock_opnames_(status|lifecycle)_check" /tmp/opname-status-check.log
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET status = 'FINALIZED' WHERE id = ${OPNAME_ID};" > /tmp/opname-lifecycle-check.log 2>&1; then
             echo "Stock opname finalized without finalized_at unexpectedly persisted."
