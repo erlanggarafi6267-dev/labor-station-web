@@ -204,7 +204,9 @@ class StockOpnameSecurityTest extends TestCase
             ->assertCreated();
 
         $opnameId = $created->json('data.id');
-        $sugar->update(['current_stock' => '6.000']);
+        // The second ingredient is stale: the first item's adjustment must
+        // roll back when a later item fails snapshot validation.
+        $milk->update(['current_stock' => '4.000']);
 
         $this->actingAs($manager, 'sanctum')
             ->postJson("/api/inventory/opnames/{$opnameId}/finalize")
@@ -217,11 +219,11 @@ class StockOpnameSecurityTest extends TestCase
         ]);
         $this->assertDatabaseHas('ingredients', [
             'id' => $sugar->id,
-            'current_stock' => '6.000',
+            'current_stock' => '5.000',
         ]);
         $this->assertDatabaseHas('ingredients', [
             'id' => $milk->id,
-            'current_stock' => '3.000',
+            'current_stock' => '4.000',
         ]);
         $this->assertDatabaseCount('stock_movements', 0);
     }
