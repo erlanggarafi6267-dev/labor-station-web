@@ -261,3 +261,19 @@ Pemilik memiliki akses khusus melalui middleware `role:owner`.
 - `{id}` merupakan parameter identitas data yang dituju.
 - Dokumentasi ini merangkum endpoint dan middleware berdasarkan definisi route backend.
 - Format request, response, validasi, dan contoh payload perlu disesuaikan dengan implementasi masing-masing controller sebelum dijadikan kontrak API final.
+
+## Stock Opname API
+
+Semua endpoint membutuhkan Sanctum authentication. `inventory.view` dapat membaca daftar dan detail; `inventory.stock.manage` dapat membuat, finalisasi, dan membatalkan draft.
+
+| Method | Endpoint | Permission | Keterangan |
+|---|---|---|---|
+| GET | `/inventory/opnames` | `inventory.view` | Daftar dan filter status |
+| GET | `/inventory/opnames/{id}` | `inventory.view` | Detail snapshot dan adjustment |
+| POST | `/inventory/opnames` | `inventory.stock.manage` | Membuat draft hitung fisik |
+| POST | `/inventory/opnames/{id}/finalize` | `inventory.stock.manage` | Menerapkan selisih secara atomik |
+| PATCH | `/inventory/opnames/{id}/cancel` | `inventory.stock.manage` | Membatalkan draft |
+
+Draft menyimpan snapshot saldo sistem, hasil hitung fisik, dan selisih tanpa mengubah stok. Finalisasi mengunci bahan baku dalam urutan ID dan memeriksa snapshot. Jika saldo berubah sejak draft dibuat, backend menolak finalisasi dengan HTTP 409 dan tidak menerapkan adjustment parsial. Draft bersifat immutable; koreksi dilakukan dengan membatalkan draft dan membuat hitung ulang.
+
+Detail lifecycle dan aturan integritas ada di [Stock Opname](STOCK_OPNAME.md).
