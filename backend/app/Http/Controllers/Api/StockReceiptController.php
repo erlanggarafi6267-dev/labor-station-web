@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
+use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderItem;
 use App\Models\StockMovement;
 use App\Models\StockReceipt;
 use App\Models\StockReceiptItem;
@@ -93,19 +95,52 @@ class StockReceiptController extends Controller
         // Reject before request validation can reveal ingredient IDs or state.
         $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
 
-        if ($request->exists('supplier_id') && $request->exists('supplier_name')) {
-            throw ValidationException::withMessages([
-                'supplier_name' => [
-                    'Gunakan supplier_id atau supplier_name manual, bukan keduanya.',
-                ],
-            ]);
+        $isPurchaseOrderReceipt = $request->filled('purchase_order_id');
+
+        if ($isPurchaseOrderReceipt) {
+            if ($request->exists('supplier_id') || $request->exists('supplier_name')) {
+                throw ValidationException::withMessages([
+                    'purchase_order_id' => [
+                        'Identitas pemasok penerimaan purchase order diambil langsung dari purchase order.',
+                    ],
+                ]);
+            }
+
+            foreach ((array) $request->input('items', []) as $index => $line) {
+                if (array_key_exists('ingredient_id', $line) || array_key_exists('unit_cost', $line)) {
+                    throw ValidationException::withMessages([
+                        'items.' . $index => [
+                            'Bahan baku dan harga penerimaan purchase order harus berasal dari item purchase order.',
+                        ],
+                    ]);
+                }
+            }
+        } else {
+            if ($request->exists('supplier_id') && $request->exists('supplier_name')) {
+                throw ValidationException::withMessages([
+                    'supplier_name' => [
+                        'Gunakan supplier_id atau supplier_name manual, bukan keduanya.',
+                    ],
+                ]);
+            }
+
+            foreach ((array) $request->input('items', []) as $index => $line) {
+                if (array_key_exists('purchase_order_item_id', $line)) {
+                    throw ValidationException::withMessages([
+                        'items.' . $index . '.purchase_order_item_id' => [
+                            'Item purchase order hanya boleh digunakan bersama purchase_order_id.',
+                        ],
+                    ]);
+                }
+            }
         }
 
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'supplier_id' => ['nullable', 'integer', 'min:1', 'exists:suppliers,id'],
+            'purchase_order_id' => ['nullable', 'integer', 'min:1', 'exists:purchase_orders,id'],
+            'supplier_id' => ['nullable', 'required_without_all:purchase_order_id,supplier_name', 'integer', 'min:1', 'exists:suppliers,id'],
             'supplier_name' => [
-                'required_without:supplier_id',
+                'required_without_all:supplier_id,purchase_order_id',
                 'nullable',
                 'string',
                 'max:150',
@@ -124,11 +159,20 @@ class StockReceiptController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.ingredient_id' => [
-                'required',
+                'required_without:purchase_order_id',
+                'nullable',
                 'integer',
                 'min:1',
                 'distinct',
                 'exists:ingredients,id',
+            ],
+            'items.*.purchase_order_item_id' => [
+                'required_with:purchase_order_id',
+                'nullable',
+                'integer',
+                'min:1',
+                'distinct',
+                'exists:purchase_order_items,id',
             ],
             'items.*.quantity' => [
                 'required',
@@ -143,11 +187,12 @@ class StockReceiptController extends Controller
                 },
             ],
             'items.*.unit_cost' => [
-                'required',
+                'required_without:purchase_order_id',
+                'nullable',
                 'string',
                 'max:15',
                 function ($attribute, $value, $fail) {
-                    if ($this->parseMoneyCents($value) === null) {
+                    if ($value !== null && $this->parseMoneyCents($value) === null) {
                         $fail('Harga per satuan harus berupa angka positif atau nol dengan maksimal 2 desimal.');
                     }
                 },
