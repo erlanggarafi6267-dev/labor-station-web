@@ -59,7 +59,7 @@ const localToday = () => {
 };
 const emptyForm = (): OrderForm => ({
   supplier_id: "",
-  ordered_at: localToday(),
+  ordered_at: "",
   expected_at: "",
   notes: "",
   items: [emptyItem()],
@@ -186,7 +186,7 @@ export default function PurchaseOrdersPage() {
   const openCreate = () => {
     setEditingId(null);
     setIdempotencyKey(window.crypto.randomUUID());
-    setForm(emptyForm());
+    setForm({ ...emptyForm(), ordered_at: localToday() });
     setFormOpen(true);
     setError("");
     setSuccess("");
