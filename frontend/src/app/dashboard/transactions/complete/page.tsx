@@ -138,6 +138,8 @@ export default function CompleteOrdersPage() {
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [suggestionsReady, setSuggestionsReady] = useState(false);
+  const [refreshToken, setRefreshToken] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -269,6 +271,7 @@ export default function CompleteOrdersPage() {
       } else {
         setSelectedTransactionId("");
       }
+      setRefreshToken((current) => current + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat antrean transaksi.");
     } finally {
@@ -282,9 +285,11 @@ export default function CompleteOrdersPage() {
       if (!transactionId) {
         setUsageLines([]);
         setItemsWithoutSnapshot([]);
+        setSuggestionsReady(false);
         return;
       }
 
+      setSuggestionsReady(false);
       setLoadingSuggestions(true);
       setError("");
       setSuccess("");
@@ -313,9 +318,11 @@ export default function CompleteOrdersPage() {
           }))
         );
         setItemsWithoutSnapshot(data.items_without_recipe_snapshot || []);
+        setSuggestionsReady(true);
       } catch (err) {
         setUsageLines([]);
         setItemsWithoutSnapshot([]);
+        setSuggestionsReady(false);
         setError(err instanceof Error ? err.message : "Gagal memuat saran pemakaian.");
       } finally {
         setLoadingSuggestions(false);
@@ -332,7 +339,7 @@ export default function CompleteOrdersPage() {
     if (!authChecking && authorized) {
       void loadSuggestions(selectedTransactionId);
     }
-  }, [authChecking, authorized, loadSuggestions, selectedTransactionId]);
+  }, [authChecking, authorized, loadSuggestions, refreshToken, selectedTransactionId]);
 
   const updateQuantity = (id: string, value: string) => {
     setUsageLines((current) => current.map((line) =>
@@ -442,6 +449,7 @@ export default function CompleteOrdersPage() {
 
       setUsageLines([]);
       setItemsWithoutSnapshot([]);
+      setSuggestionsReady(false);
       setSelectedTransactionId("");
 
       const refreshed = await loadTransactions();
@@ -745,7 +753,7 @@ export default function CompleteOrdersPage() {
             <button
               type="button"
               onClick={() => void completeTransaction()}
-              disabled={submitting || loadingSuggestions || usageLines.some((line) => !QUANTITY_PATTERN.test(line.quantity) || Number(line.quantity) <= 0)}
+              disabled={submitting || loadingSuggestions || !suggestionsReady || usageLines.some((line) => !QUANTITY_PATTERN.test(line.quantity) || Number(line.quantity) <= 0)}
               className="shrink-0 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? "Menyelesaikan..." : "Selesaikan pesanan"}
