@@ -15,6 +15,7 @@ return new class extends Migration
             $table->string('idempotency_key', 36)->unique();
             $table->char('request_hash', 64);
             $table->foreignId('supplier_id')->constrained('suppliers')->restrictOnDelete();
+            $table->string('supplier_name_snapshot', 150);
             $table->string('status', 24)->default('DRAFT');
             $table->date('ordered_at');
             $table->date('expected_at')->nullable();
