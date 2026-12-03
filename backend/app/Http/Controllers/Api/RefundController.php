@@ -159,6 +159,12 @@ class RefundController extends Controller
                     ->lockForUpdate()
                     ->get();
 
+                $transactionItems = $transaction->items()
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
                 $movementIds = $usageRecords->pluck('stock_movement_id')->filter()->unique()->values();
                 $originalMovements = empty($movementIds->all())
                     ? collect()
@@ -188,6 +194,7 @@ class RefundController extends Controller
                 foreach ($usageRecords as $usageRecord) {
                     $ingredient = $ingredients->get($usageRecord->ingredient_id);
                     $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
+                    $transactionItem = $transactionItems->get($usageRecord->transaction_item_id);
                     $quantity = $this->toMilliUnits($usageRecord->quantity);
                     $movementQuantity = $originalMovement
                         ? $this->toMilliUnits($originalMovement->quantity)
@@ -196,6 +203,9 @@ class RefundController extends Controller
                     if (
                         !$ingredient
                         || !$originalMovement
+                        || !$transactionItem
+                        || $usageRecord->transaction_item_name_snapshot !== $transactionItem->product_name_snapshot
+                        || $usageRecord->temperature_snapshot !== $transactionItem->temperature
                         || $originalMovement->type !== 'OUT'
                         || (int) $originalMovement->transaction_id !== (int) $transaction->id
                         || (int) $originalMovement->ingredient_id !== (int) $usageRecord->ingredient_id
