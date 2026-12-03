@@ -12,6 +12,7 @@ class ProductRecipe extends Model
         'ingredient_id',
         'temperature_key',
         'quantity_per_unit',
+        'unit_snapshot',
     ];
 
     protected function casts(): array
