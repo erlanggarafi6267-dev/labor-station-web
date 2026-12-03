@@ -53,6 +53,8 @@ type Receipt = {
   id: number;
   receipt_number: string;
   supplier_id?: number | null;
+  purchase_order_id?: number | null;
+  purchase_order_number?: string | null;
   supplier_name: string;
   supplier_invoice_number: string | null;
   received_at: string;
@@ -746,6 +748,7 @@ export default function StockReceiptsPage() {
                           {receipt.supplier_name}
                         </p>
                         <p className="mt-1 text-xs text-[#92775f]">{receipt.receipt_number}</p>
+                        {receipt.purchase_order_number && <p className="mt-1 text-[11px] font-bold text-violet-700">PO: {receipt.purchase_order_number}</p>}
                       </div>
                       <p className="shrink-0 text-sm font-black text-[#69452d]">
                         {formatRupiah(receipt.total_amount)}
@@ -819,6 +822,12 @@ export default function StockReceiptsPage() {
                 <p className="text-xs text-[#92775f]">Pemasok</p>
                 <p className="mt-1 font-bold">{selectedReceipt.supplier_name}</p>
               </div>
+              {selectedReceipt.purchase_order_number && (
+                <div>
+                  <p className="text-xs text-[#92775f]">Purchase Order</p>
+                  <p className="mt-1 font-bold">{selectedReceipt.purchase_order_number}</p>
+                </div>
+              )}
               <div>
                 <p className="text-xs text-[#92775f]">Nomor faktur</p>
                 <p className="mt-1 font-bold">{selectedReceipt.supplier_invoice_number || "—"}</p>
