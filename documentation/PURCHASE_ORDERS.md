@@ -33,7 +33,7 @@ Approval is separate from draft management. Possessing manage does not grant app
 ## Data and Calculation Rules
 
 - PO number is generated server-side and is not client-controlled.
-- Creation requires a UUID idempotency key. Reusing the key with the same normalized payload returns the same document; using it with a different payload is rejected.
+- Creation requires a UUID idempotency key bound to the creating user. Reusing the key with the same normalized payload by that same user returns the same document; payload changes or replay by another user are rejected with HTTP 409.
 - Supplier ID and supplier-name snapshot are stored. Renaming a supplier later does not rewrite historical PO documents.
 - Ingredient name and unit are stored as snapshots.
 - Quantity is a positive decimal with up to 3 decimal places.
