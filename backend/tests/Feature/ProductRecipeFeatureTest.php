@@ -430,4 +430,54 @@ class ProductRecipeFeatureTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 0);
         $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
     }
+
+    public function test_recipe_suggestions_reject_when_ingredient_unit_changed_after_recipe_saved(): void
+    {
+        $owner = $this->createUser('owner', 'recipe-unit-change@example.com');
+        $product = $this->createProduct(['HOT', 'ICED']);
+        $ingredient = $this->createIngredient('Gula Unit Recipe');
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}/recipe", [
+                'recipes' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'temperature_key' => 'HOT',
+                    'quantity_per_unit' => '1.000',
+                ]],
+            ])
+            ->assertOk();
+
+        $transaction = $this->createReadyPaidTransaction($owner);
+        TransactionItem::create([
+            'transaction_id' => $transaction->id,
+            'product_id' => $product->id,
+            'item_type' => 'CATALOG',
+            'temperature' => 'HOT',
+            'product_name_snapshot' => $product->name,
+            'unit_price' => 30000,
+            'quantity' => 1,
+            'subtotal' => 30000,
+        ]);
+
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}/inventory-suggestions")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('recipes');
+
+        $this->assertDatabaseHas('product_recipes', [
+            'product_id' => $product->id,
+            'ingredient_id' => $ingredient->id,
+            'unit_snapshot' => 'gram',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'kg',
+            'current_stock' => '20.000',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
 }
