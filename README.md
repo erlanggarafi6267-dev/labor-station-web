@@ -83,6 +83,7 @@ labor-station/
 | Stock Receiving | Record supplier invoices, ingredient purchase costs, stock IN movements, idempotent retries, and immutable receiving history |
 | Supplier Management | Maintain supplier contacts and active status, link supplier identities to stock receipts, and prevent duplicate invoices per supplier |
 | Purchase Orders | Draft, approve, revise, cancel, and partially receive supplier orders with quantity reconciliation against stock receipts |
+| Cashier Shifts & Cash Drawer | Track opening cash, cash sales, refunds, manual cash movements, and closing variance with server-side reconciliation |
 | Expense Management | Record, filter, update, and audit operational expenses |
 | Financial Reports | Review sales, payment confirmations, refunds, payouts, and expenses by event date |
 
@@ -225,6 +226,7 @@ Technical documentation is available in the `documentation/` directory.
 - API Documentation
 - User Roles and Permissions
 - Transaction Flow
+- Cashier Shifts & Cash Drawer (`documentation/CASHIER_SHIFTS.md`)
 
 ## Security
 
