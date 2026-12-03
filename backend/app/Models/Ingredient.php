@@ -6,6 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class Ingredient extends Model
 {
+    protected $hidden = [
+        'average_unit_cost',
+    ];
+
     protected $fillable = [
         'name',
         'unit',
