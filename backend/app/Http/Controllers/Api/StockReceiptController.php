@@ -498,6 +498,7 @@ class StockReceiptController extends Controller
                     'idempotency_key' => $idempotencyKey,
                     'request_hash' => $requestHash,
                     'supplier_id' => $supplierId,
+                    'purchase_order_id' => $purchaseOrder?->id,
                     'supplier_name' => $supplierName,
                     'supplier_key' => $supplierKey,
                     'supplier_invoice_number' => $supplierInvoice,
@@ -556,12 +557,34 @@ class StockReceiptController extends Controller
                         'stock_receipt_id' => $receipt->id,
                         'ingredient_id' => $ingredient->id,
                         'stock_movement_id' => $movement->id,
+                        'purchase_order_item_id' => $line['purchase_order_item_id'] ?? null,
                         'ingredient_name_snapshot' => $ingredient->name,
                         'unit_snapshot' => $ingredient->unit,
                         'quantity' => $quantityFormatted,
                         'unit_cost' => $unitCostFormatted,
                         'line_total' => $lineTotalFormatted,
                     ]);
+
+                    if ($purchaseOrder !== null) {
+                        $purchaseOrderItem = $purchaseOrderItems->get(
+                            $line['purchase_order_item_id']
+                        );
+                        $receivedQuantity = StockQuantity::parse(
+                            (string) $purchaseOrderItem->received_quantity
+                        );
+
+                        if ($receivedQuantity === null) {
+                            throw ValidationException::withMessages([
+                                'items' => ['Saldo penerimaan purchase order tidak valid.'],
+                            ]);
+                        }
+
+                        $purchaseOrderItem->update([
+                            'received_quantity' => StockQuantity::format(
+                                $receivedQuantity + $quantity
+                            ),
+                        ]);
+                    }
 
                     $auditItems[] = [
                         'ingredient_id' => $ingredient->id,
@@ -576,6 +599,40 @@ class StockReceiptController extends Controller
                     ];
                 }
 
+                if ($purchaseOrder !== null) {
+                    $allItemsReceived = $purchaseOrderItems->every(
+                        function (PurchaseOrderItem $purchaseOrderItem): bool {
+                            $ordered = StockQuantity::parse(
+                                (string) $purchaseOrderItem->ordered_quantity
+                            );
+                            $received = StockQuantity::parse(
+                                (string) $purchaseOrderItem->received_quantity
+                            );
+
+                            return $ordered !== null
+                                && $received !== null
+                                && $received >= $ordered;
+                        }
+                    );
+
+                    $purchaseOrder->update([
+                        'status' => $allItemsReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED',
+                    ]);
+
+                    AuditLog::create([
+                        'user_id' => $actor->id,
+                        'action' => 'RECEIVE_PURCHASE_ORDER_STOCK',
+                        'entity_type' => 'PURCHASE_ORDER',
+                        'entity_id' => $purchaseOrder->id,
+                        'metadata' => [
+                            'po_number' => $purchaseOrder->po_number,
+                            'stock_receipt_id' => $receipt->id,
+                            'status' => $allItemsReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED',
+                        ],
+                        'created_at' => now(),
+                    ]);
+                }
+
                 AuditLog::create([
                     'user_id' => $actor->id,
                     'action' => 'RECEIVE_STOCK',
@@ -584,6 +641,8 @@ class StockReceiptController extends Controller
                     'metadata' => [
                         'receipt_number' => $receipt->receipt_number,
                         'supplier_id' => $supplierId,
+                        'purchase_order_id' => $purchaseOrder?->id,
+                        'purchase_order_number' => $purchaseOrder?->po_number,
                         'supplier_name' => $supplierName,
                         'supplier_invoice_number' => $supplierInvoice,
                         'total_amount' => $receipt->total_amount,
