@@ -77,6 +77,13 @@ const rupiah = (value: number) =>
     maximumFractionDigits: 0,
   }).format(Number(value || 0));
 
+const rupiahExact = (value: string) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(BigInt(value));
+
 type ApiErrorResponse = {
   message?: string;
   errors?: Record<string, string[]>;
@@ -1238,7 +1245,7 @@ export default function TransactionsPage() {
                 ) : cashShift ? (
                   <>
                     <p className="font-bold">Shift aktif: {cashShift.shift_number}</p>
-                    <p className="mt-1">Saldo kas ekspektasi: {rupiah(Number(cashShift.expected_cash))}</p>
+                    <p className="mt-1">Saldo kas ekspektasi: {rupiahExact(cashShift.expected_cash)}</p>
                   </>
                 ) : (
                   <>
