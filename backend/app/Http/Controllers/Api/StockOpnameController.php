@@ -75,6 +75,7 @@ class StockOpnameController extends Controller
                 'creator:id,name',
                 'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
             ])
+            ->withCount('items')
             ->findOrFail($id);
 
         return response()->json([
@@ -319,6 +320,10 @@ class StockOpnameController extends Controller
 
                 if (!$ingredient || !$ingredient->is_active) {
                     abort(409, 'Bahan baku nonaktif atau tidak tersedia. Stock opname tidak dapat difinalisasi.');
+                }
+
+                if ($ingredient->unit !== $item->unit_snapshot) {
+                    abort(409, 'Satuan bahan baku berubah sejak draft dibuat. Batalkan draft dan lakukan hitung ulang.');
                 }
 
                 $currentMilli = StockQuantity::parse((string) $ingredient->current_stock);
