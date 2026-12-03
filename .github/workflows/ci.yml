@@ -5,10 +5,12 @@ on:
     branches:
       - security/rbac-permission-management
       - main
+      - feature/supplier-management
   push:
     branches:
       - feature/offline-refund-module
       - feature/supplier-management
+      - fix/supplier-management-ci
 
 permissions:
   contents: read
