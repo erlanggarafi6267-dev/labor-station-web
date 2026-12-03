@@ -6,8 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\CashMovement;
 use App\Models\CashShift;
-use App\Models\Payment;
-use App\Models\Refund;
 use App\Models\User;
 use App\Services\CashDrawerLedger;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -496,7 +494,7 @@ class CashShiftController extends Controller
             $shift->status === 'CLOSED'
             && (int) $shift->expected_cash !== $summary['expected_cash']
         ) {
-            throw new \\LogicException('Closed cash shift ledger no longer matches its recorded reconciliation.');
+            throw new \LogicException('Closed cash shift ledger no longer matches its recorded reconciliation.');
         }
 
         $payload = [
