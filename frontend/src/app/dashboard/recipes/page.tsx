@@ -43,6 +43,8 @@ type Recipe = {
   } | null;
   temperature_key: "ALL" | "HOT" | "ICED";
   quantity_per_unit: string;
+  unit_snapshot: string;
+  unit_changed: boolean;
 };
 
 type RecipeDraft = {
@@ -97,6 +99,7 @@ export default function ProductRecipesPage() {
   const [selectedProductId, setSelectedProductId] = useState("");
   const [temperatureOptions, setTemperatureOptions] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<RecipeDraft[]>([]);
+  const [unitSnapshotWarning, setUnitSnapshotWarning] = useState(false);
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -139,6 +142,7 @@ export default function ProductRecipesPage() {
       if (!productId) {
         setDrafts([]);
         setTemperatureOptions([]);
+        setUnitSnapshotWarning(false);
         return;
       }
 
@@ -158,6 +162,7 @@ export default function ProductRecipesPage() {
 
         const options = data.product.temperature_options || [];
         setTemperatureOptions(options);
+        setUnitSnapshotWarning(data.recipes.some((recipe) => recipe.unit_changed));
         setDrafts(
           data.recipes.map((recipe) => ({
             ingredient_id: String(recipe.ingredient_id),
@@ -308,6 +313,7 @@ export default function ProductRecipesPage() {
       const data = result.data;
       if (data) {
         setTemperatureOptions(data.product.temperature_options || []);
+        setUnitSnapshotWarning(data.recipes.some((recipe) => recipe.unit_changed));
         setDrafts(
           data.recipes.map((recipe) => ({
             ingredient_id: String(recipe.ingredient_id),
@@ -375,6 +381,12 @@ export default function ProductRecipesPage() {
             </Link>
           </div>
         </header>
+
+        {unitSnapshotWarning && (
+          <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-900">
+            Satuan salah satu bahan baku berubah sejak resep disimpan. Periksa kembali jumlah per unit, lalu simpan ulang resep untuk memperbarui snapshot satuan sebelum transaksi dapat diselesaikan.
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
