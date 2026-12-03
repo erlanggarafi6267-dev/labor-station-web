@@ -285,11 +285,10 @@ class CashShiftController extends Controller
                     ]);
                 }
 
-                $summary = $this->ledger->summary($shift);
-                if ($type === 'OUT' && $amount > $summary['expected_cash']) {
-                    throw ValidationException::withMessages([
-                        'amount' => ['Pengeluaran kas melebihi saldo kas laci yang tersedia.'],
-                    ]);
+                if ($type === 'OUT') {
+                    $this->ledger->assertSufficientCash($shift, $amount);
+                } else {
+                    $this->ledger->assertCanAddCash($shift, $amount);
                 }
 
                 $movement = CashMovement::create([
