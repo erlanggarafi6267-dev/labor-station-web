@@ -96,7 +96,7 @@ class StockReceiptController extends Controller
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
             'supplier_id' => ['nullable', 'integer', 'min:1', 'exists:suppliers,id'],
-            'supplier_name' => ['required_without:supplier_id', 'nullable', 'string', 'max:150'],
+            'supplier_name' => ['required_without:supplier_id', 'prohibited_with:supplier_id', 'nullable', 'string', 'max:150'],
             'supplier_invoice_number' => ['nullable', 'string', 'max:100'],
             'received_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
