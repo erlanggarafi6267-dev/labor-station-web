@@ -457,6 +457,13 @@ class ProductRecipeFeatureTest extends TestCase
             'unit_price' => 30000,
             'quantity' => 1,
             'subtotal' => 30000,
+            'recipe_snapshot' => [[
+                'ingredient_id' => $ingredient->id,
+                'ingredient_name_snapshot' => $ingredient->name,
+                'temperature_key' => 'HOT',
+                'quantity_per_unit' => '1.000',
+                'unit_snapshot' => $ingredient->unit,
+            ]],
         ]);
 
         $ingredient->update(['unit' => 'kg']);
