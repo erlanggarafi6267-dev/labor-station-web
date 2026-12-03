@@ -400,4 +400,58 @@ class StockReceiptFeatureTest extends TestCase
             ->assertJsonPath('data.items.0.ingredient_name', $ingredient->name)
             ->assertJsonMissingPath('data.items.0.stock_movement.user.email');
     }
+
+    public function test_receipt_updates_weighted_average_cost_when_existing_cost_basis_is_known(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-weighted-cost@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient('5.000');
+        $ingredient->update(['average_unit_cost' => '100.00']);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'Supplier Cost Weighted',
+                'INV-WEIGHTED-001',
+                '2.500',
+                '12000.00'
+            ))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+            'average_unit_cost' => '4066.67',
+        ]);
+    }
+
+    public function test_receipt_does_not_invent_cost_basis_for_existing_unvalued_opening_stock(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-unknown-cost@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient('5.000');
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'Supplier Cost Unknown',
+                'INV-UNKNOWN-001',
+                '2.500',
+                '12000.00'
+            ))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+            'average_unit_cost' => null,
+        ]);
+    }
+
 }
