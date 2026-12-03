@@ -1,0 +1,170 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Ingredient;
+use App\Models\Permission;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class InventoryValuationFeatureTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createUser(string $email, string $roleSlug, array $permissions = []): User
+    {
+        $role = Role::firstOrCreate(
+            ['slug' => $roleSlug],
+            ['name' => ucfirst($roleSlug)]
+        );
+
+        $user = User::create([
+            'name' => 'Inventory Valuation User',
+            'email' => $email,
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+
+        foreach ($permissions as $slug) {
+            $permission = Permission::firstOrCreate(
+                ['slug' => $slug],
+                ['name' => ucwords(str_replace('.', ' ', $slug))]
+            );
+            $user->permissions()->attach($permission->id);
+        }
+
+        return $user;
+    }
+
+    private function createIngredient(string $name, string $stock = '10.000'): Ingredient
+    {
+        return Ingredient::create([
+            'name' => $name,
+            'unit' => 'gram',
+            'current_stock' => $stock,
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_owner_can_set_cost_basis_and_view_inventory_valuation(): void
+    {
+        $owner = $this->createUser('inventory-valuation-owner@example.com', 'owner');
+        $ingredient = $this->createIngredient('Gula Valuation');
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/inventory/{$ingredient->id}/cost", [
+                'average_unit_cost' => '100.00',
+                'reason' => 'Cost basis diverifikasi dari invoice pembelian.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.average_unit_cost', '100.00')
+            ->assertJsonPath('data.inventory_value', '1000.00')
+            ->assertJsonPath('data.cost_basis_known', true);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'average_unit_cost' => '100.00',
+            'current_stock' => '10.000',
+        ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'SET_INGREDIENT_COST_BASIS',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/inventory/valuation')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_ingredients', 1)
+            ->assertJsonPath('data.summary.valued_ingredients', 1)
+            ->assertJsonPath('data.summary.unvalued_ingredients', 0)
+            ->assertJsonPath('data.summary.valuation_completeness_percent', 100)
+            ->assertJsonPath('data.summary.total_inventory_value', '1000.00')
+            ->assertJsonPath('data.ingredients.0.average_unit_cost', '100.00')
+            ->assertJsonPath('data.ingredients.0.inventory_value', '1000.00');
+    }
+
+    public function test_owner_valuation_marks_opening_stock_without_verified_cost_as_unvalued(): void
+    {
+        $owner = $this->createUser('inventory-valuation-unknown@example.com', 'owner');
+        $this->createIngredient('Bahan Tanpa Cost');
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/inventory/valuation')
+            ->assertOk()
+            ->assertJsonPath('data.summary.valued_ingredients', 0)
+            ->assertJsonPath('data.summary.unvalued_ingredients', 1)
+            ->assertJsonPath('data.summary.valuation_completeness_percent', 0)
+            ->assertJsonPath('data.summary.total_inventory_value', '0.00')
+            ->assertJsonPath('data.ingredients.0.cost_basis_known', false)
+            ->assertJsonPath('data.ingredients.0.average_unit_cost', null)
+            ->assertJsonPath('data.ingredients.0.inventory_value', null);
+    }
+
+    public function test_non_owner_cannot_set_or_view_inventory_costs_even_with_inventory_permissions(): void
+    {
+        $staff = $this->createUser(
+            'inventory-valuation-staff@example.com',
+            'staff',
+            ['inventory.manage', 'inventory.view']
+        );
+        $ingredient = $this->createIngredient('Bahan Rahasia Cost');
+
+        $this->actingAs($staff, 'sanctum')
+            ->patchJson("/api/inventory/{$ingredient->id}/cost", [
+                'average_unit_cost' => '100.00',
+                'reason' => 'Tidak berwenang menetapkan cost basis.',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/inventory/valuation')
+            ->assertForbidden();
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/inventory')
+            ->assertOk()
+            ->assertJsonMissingPath('data.data.0.average_unit_cost');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'average_unit_cost' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'SET_INGREDIENT_COST_BASIS',
+            'entity_id' => $ingredient->id,
+        ]);
+    }
+
+    public function test_cost_basis_requires_a_reason_and_nonnegative_money_precision(): void
+    {
+        $owner = $this->createUser('inventory-valuation-validation@example.com', 'owner');
+        $ingredient = $this->createIngredient('Bahan Cost Validation');
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/inventory/{$ingredient->id}/cost", [
+                'average_unit_cost' => '-1.00',
+                'reason' => 'Biaya negatif.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('average_unit_cost');
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/inventory/{$ingredient->id}/cost", [
+                'average_unit_cost' => '100.123',
+                'reason' => '',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['average_unit_cost', 'reason']);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'average_unit_cost' => null,
+        ]);
+    }
+}
