@@ -229,7 +229,7 @@ class PurchaseOrderController extends Controller
                     ]
                 );
 
-                return $order->load(['supplier:id,name', 'items.ingredient:id,name,unit']);
+                return $order->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
             }, 3);
         } catch (QueryException $exception) {
             $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
@@ -364,7 +364,7 @@ class PurchaseOrderController extends Controller
                 ]
             );
 
-            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit']);
+            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
         }, 3);
 
         return response()->json([
@@ -418,7 +418,7 @@ class PurchaseOrderController extends Controller
                 ['status' => 'APPROVED']
             );
 
-            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit']);
+            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'approver:id,name']);
         }, 3);
 
         return response()->json([
@@ -459,7 +459,7 @@ class PurchaseOrderController extends Controller
                 ]
             );
 
-            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit']);
+            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'canceller:id,name']);
         }, 3);
 
         return response()->json([
