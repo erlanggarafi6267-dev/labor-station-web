@@ -25,7 +25,8 @@ return new class extends Migration
                 . 'ADD CONSTRAINT transaction_ingredient_usages_cost_snapshot_check '
                 . 'CHECK ('
                 . '(unit_cost_snapshot_cents IS NULL AND line_cost_snapshot_cents IS NULL) '
-                . 'OR (unit_cost_snapshot_cents >= 0 AND line_cost_snapshot_cents >= 0)'
+                . 'OR (unit_cost_snapshot_cents IS NOT NULL AND line_cost_snapshot_cents IS NOT NULL '
+                . 'AND unit_cost_snapshot_cents >= 0 AND line_cost_snapshot_cents >= 0)'
                 . ')'
             );
 
