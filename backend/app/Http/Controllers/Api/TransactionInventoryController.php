@@ -225,6 +225,20 @@ class TransactionInventoryController extends Controller
                         abort(409, 'Baris snapshot resep transaksi tidak valid.');
                     }
 
+                    $expectedTemperatureKey = $item->temperature
+                        ? strtoupper((string) $item->temperature)
+                        : 'ALL';
+                    if (($snapshotLine['temperature_key'] ?? null) !== $expectedTemperatureKey) {
+                        abort(409, 'Varian suhu pada snapshot resep tidak sesuai dengan item transaksi.');
+                    }
+
+                    $expectedTemperatureKey = $item->temperature
+                        ? strtoupper((string) $item->temperature)
+                        : 'ALL';
+                    if (($snapshotLine['temperature_key'] ?? null) !== $expectedTemperatureKey) {
+                        abort(409, 'Varian suhu pada snapshot resep tidak sesuai dengan item transaksi.');
+                    }
+
                     $ingredientId = (int) ($snapshotLine['ingredient_id'] ?? 0);
                     $unitSnapshot = (string) ($snapshotLine['unit_snapshot'] ?? '');
                     $quantityPerUnit = StockQuantity::parse(
