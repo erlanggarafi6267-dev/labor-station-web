@@ -12,6 +12,7 @@ use App\Models\TransactionIngredientUsage;
 use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionItem;
 use App\Models\User;
+use App\Support\StockCost;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -89,6 +90,10 @@ class RefundSecurityTest extends TestCase
         ]);
 
         $quantityMilli = (int) round((float) $quantity * 1000);
+        $unitCostSnapshotCents = StockCost::parseMoneyCents($ingredient->average_unit_cost);
+        $lineCostSnapshotCents = $unitCostSnapshotCents === null
+            ? null
+            : StockCost::calculateLineCostCents($quantityMilli, $unitCostSnapshotCents);
         $stockBefore = (int) round((float) $ingredient->current_stock * 1000);
         $stockAfter = $stockBefore - $quantityMilli;
 
@@ -119,6 +124,8 @@ class RefundSecurityTest extends TestCase
             'stock_movement_id' => $movement->id,
             'quantity' => $quantity,
             'unit_snapshot' => $ingredient->unit,
+            'unit_cost_snapshot_cents' => $unitCostSnapshotCents,
+            'line_cost_snapshot_cents' => $lineCostSnapshotCents,
         ]);
 
         $ingredient->update([
@@ -350,6 +357,7 @@ class RefundSecurityTest extends TestCase
             'unit' => 'gram',
             'current_stock' => '10.000',
             'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
             'is_active' => true,
         ]);
 
@@ -372,6 +380,7 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.000',
+            'average_unit_cost' => '100.00',
         ]);
         $this->assertDatabaseHas('transaction_inventory_restorations', [
             'transaction_id' => $transaction->id,
@@ -382,6 +391,8 @@ class RefundSecurityTest extends TestCase
             'usage_id' => $usage->id,
             'quantity' => '1.250',
             'unit_snapshot' => 'gram',
+            'unit_cost_snapshot_cents' => 10000,
+            'line_cost_snapshot_cents' => 12500,
         ]);
         $this->assertDatabaseHas('stock_movements', [
             'ingredient_id' => $ingredient->id,
@@ -416,6 +427,7 @@ class RefundSecurityTest extends TestCase
             'unit' => 'gram',
             'current_stock' => '10.000',
             'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
             'is_active' => true,
         ]);
 
