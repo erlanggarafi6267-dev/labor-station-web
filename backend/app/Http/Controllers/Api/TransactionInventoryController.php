@@ -5,8 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
-use App\Models\Product;
-use App\Models\ProductRecipe;
 use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\TransactionInventoryConsumption;
@@ -223,6 +221,10 @@ class TransactionInventoryController extends Controller
                 }
 
                 foreach ($snapshot as $snapshotLine) {
+                    if (!is_array($snapshotLine)) {
+                        abort(409, 'Baris snapshot resep transaksi tidak valid.');
+                    }
+
                     $ingredientId = (int) ($snapshotLine['ingredient_id'] ?? 0);
                     $unitSnapshot = (string) ($snapshotLine['unit_snapshot'] ?? '');
                     $quantityPerUnit = StockQuantity::parse(
