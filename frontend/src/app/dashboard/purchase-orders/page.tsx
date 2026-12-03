@@ -67,11 +67,15 @@ const rupiah = (value: string | number) =>
 const emptyItem = (): FormItem => ({ ingredient_id: "", quantity: "1.000", unit_cost: "0.00" });
 const emptyForm = (): OrderForm => ({
   supplier_id: "",
-  ordered_at: new Date().toISOString().slice(0, 10),
+  ordered_at: "",
   expected_at: "",
   notes: "",
   items: [emptyItem()],
 });
+const localDateValue = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 const localDateTimeValue = () => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -122,7 +126,7 @@ export default function PurchaseOrdersPage() {
   const [receiveIdempotencyKey, setReceiveIdempotencyKey] = useState("");
   const [receiveForm, setReceiveForm] = useState<ReceiveForm>({
     supplier_invoice_number: "",
-    received_at: localDateTimeValue(),
+    received_at: "",
     notes: "",
     items: [],
   });
@@ -204,7 +208,7 @@ export default function PurchaseOrdersPage() {
   const openCreate = () => {
     setEditingId(null);
     setIdempotencyKey(window.crypto.randomUUID());
-    setForm(emptyForm());
+    setForm({ ...emptyForm(), ordered_at: localDateValue() });
     setFormOpen(true);
     setError("");
     setSuccess("");
