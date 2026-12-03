@@ -80,6 +80,9 @@ class StockReceiptController extends Controller
     {
         $this->authorizeInventoryPermission($request, 'inventory.view');
 
+        $canViewCosts = $request->user()->role?->slug === 'owner'
+            || $request->user()->hasPermission('inventory.stock.manage');
+
         $receipt = StockReceipt::query()
             ->with([
                 'receivedBy:id,name',
