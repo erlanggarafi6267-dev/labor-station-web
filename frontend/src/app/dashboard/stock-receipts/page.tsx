@@ -455,9 +455,10 @@ export default function StockReceiptsPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard/suppliers" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
+            {canViewPurchaseOrders && <Link href="/dashboard/purchase-orders" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">Purchase Order</Link>}
+            {canViewSuppliers && <Link href="/dashboard/suppliers" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
               Pemasok
-            </Link>
+            </Link>}
             <Link href="/dashboard/inventory" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
               ← Inventaris
             </Link>
