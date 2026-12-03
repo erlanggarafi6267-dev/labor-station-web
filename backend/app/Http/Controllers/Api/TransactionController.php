@@ -149,6 +149,13 @@ class TransactionController extends Controller
         if ($isOwner) {
             $relations[] = 'stockUsage.recorder:id,name';
             $relations[] = 'stockUsage.items.ingredient:id,name,unit';
+            $relations[] = 'stockUsage.items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at';
+            $relations[] = 'inventoryConsumption.recorder:id,name';
+            $relations[] = 'inventoryConsumption.usages.ingredient:id,name,unit';
+            $relations[] = 'inventoryConsumption.usages.stockMovement:id,type,quantity,stock_before,stock_after,movement_at';
+            $relations[] = 'inventoryRestoration.restorer:id,name';
+            $relations[] = 'inventoryRestoration.items.usage';
+            $relations[] = 'inventoryRestoration.items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at';
         }
 
         $transaction = Transaction::with($relations)->findOrFail($id);
