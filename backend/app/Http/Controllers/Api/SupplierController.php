@@ -89,14 +89,17 @@ class SupplierController extends Controller
 
     public function show(Request $request, int $id): JsonResponse
     {
-        $this->authorizeSupplierAccess($request, 'supplier.view');
+        $actor = $this->authorizeSupplierAccess($request, 'supplier.view');
 
         $supplier = Supplier::query()
             ->withCount('stockReceipts')
             ->findOrFail($id);
 
         return response()->json([
-            'data' => $this->supplierPayload($supplier, true),
+            'data' => $this->supplierPayload(
+                $supplier,
+                $actor->hasPermission('supplier.manage')
+            ),
         ]);
     }
 
@@ -319,22 +322,28 @@ class SupplierController extends Controller
     ): User {
         $actorId = (int) $request->user()->id;
 
-        $authorized = DB::transaction(function () use ($actorId, $permission): bool {
+        $actor = DB::transaction(function () use ($actorId, $permission): User {
             $actor = User::query()
                 ->with('role')
                 ->lockForUpdate()
                 ->findOrFail($actorId);
 
-            return $actor->hasPermission($permission);
+            if (!$actor->hasPermission($permission)) {
+                throw new AuthorizationException(
+                    'Kamu tidak memiliki izin untuk mengakses data pemasok.'
+                );
+            }
+
+            return $actor;
         });
 
-        if (!$authorized) {
+        if (!$actor) {
             throw new AuthorizationException(
                 'Kamu tidak memiliki izin untuk mengakses data pemasok.'
             );
         }
 
-        return $request->user();
+        return $actor;
     }
 
     private function supplierPayload(Supplier $supplier, bool $includePrivate): array
