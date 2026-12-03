@@ -70,8 +70,10 @@ export default function CashShiftsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [openingCash, setOpeningCash] = useState("0");
+  const [openIdempotencyKey, setOpenIdempotencyKey] = useState("");
   const [openingNotes, setOpeningNotes] = useState("");
   const [movementType, setMovementType] = useState<"IN" | "OUT">("IN");
+  const [movementIdempotencyKey, setMovementIdempotencyKey] = useState("");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementReason, setMovementReason] = useState("");
   const [closingCash, setClosingCash] = useState("");
@@ -157,10 +159,12 @@ export default function CashShiftsPage() {
     setSuccess("");
 
     try {
+      const requestKey = openIdempotencyKey || window.crypto.randomUUID();
+      setOpenIdempotencyKey(requestKey);
       const response = await apiRequest("/cash-shifts/open", {
         method: "POST",
         body: JSON.stringify({
-          idempotency_key: window.crypto.randomUUID(),
+          idempotency_key: requestKey,
           opening_cash: openingCash,
           opening_notes: openingNotes.trim() || null,
         }),
@@ -172,6 +176,8 @@ export default function CashShiftsPage() {
       }
 
       setSuccess("Shift kasir berhasil dibuka. Pembayaran tunai sekarang dapat diproses.");
+      setCurrentShift(payload.data);
+      setOpenIdempotencyKey("");
       setOpeningCash("0");
       setOpeningNotes("");
       await loadData();
@@ -190,10 +196,12 @@ export default function CashShiftsPage() {
     setSuccess("");
 
     try {
+      const requestKey = movementIdempotencyKey || window.crypto.randomUUID();
+      setMovementIdempotencyKey(requestKey);
       const response = await apiRequest(`/cash-shifts/${currentShift.id}/movements`, {
         method: "POST",
         body: JSON.stringify({
-          idempotency_key: window.crypto.randomUUID(),
+          idempotency_key: requestKey,
           type: movementType,
           amount: movementAmount,
           reason: movementReason.trim(),
@@ -206,6 +214,7 @@ export default function CashShiftsPage() {
       }
 
       setSuccess(movementType === "IN" ? "Kas masuk berhasil dicatat." : "Kas keluar berhasil dicatat.");
+      setMovementIdempotencyKey("");
       setMovementAmount("");
       setMovementReason("");
       await loadData();
@@ -338,16 +347,16 @@ export default function CashShiftsPage() {
                     <p className="mt-1 text-xs text-[#92775f]">Catat setoran atau pengeluaran non-penjualan dengan alasan yang jelas.</p>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setMovementType("IN")} className={movementType === "IN" ? "rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white" : "rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 text-sm font-bold text-[#69452d]"}>Kas Masuk</button>
-                    <button type="button" onClick={() => setMovementType("OUT")} className={movementType === "OUT" ? "rounded-xl bg-red-700 px-4 py-3 text-sm font-bold text-white" : "rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 text-sm font-bold text-[#69452d]"}>Kas Keluar</button>
+                    <button type="button" onClick={() => { setMovementIdempotencyKey(""); setMovementType("IN"); }} className={movementType === "IN" ? "rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white" : "rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 text-sm font-bold text-[#69452d]"}>Kas Masuk</button>
+                    <button type="button" onClick={() => { setMovementIdempotencyKey(""); setMovementType("OUT"); }} className={movementType === "OUT" ? "rounded-xl bg-red-700 px-4 py-3 text-sm font-bold text-white" : "rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 text-sm font-bold text-[#69452d]"}>Kas Keluar</button>
                   </div>
                   <label className="block text-sm font-semibold">
                     Nominal (Rp) *
-                    <input type="number" required min="1" max="9223372036854775807" step="1" value={movementAmount} onChange={(event) => setMovementAmount(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
+                    <input type="number" required min="1" max="9223372036854775807" step="1" value={movementAmount} disabled={busy} onChange={(event) => { setMovementIdempotencyKey(""); setMovementAmount(event.target.value); }} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
                   </label>
                   <label className="block text-sm font-semibold">
                     Alasan *
-                    <textarea required minLength={3} maxLength={500} rows={2} value={movementReason} onChange={(event) => setMovementReason(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" placeholder="Contoh: uang kecil tambahan / pembelian kebutuhan kasir" />
+                    <textarea required minLength={3} maxLength={500} rows={2} value={movementReason} disabled={busy} onChange={(event) => { setMovementIdempotencyKey(""); setMovementReason(event.target.value); }} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" placeholder="Contoh: uang kecil tambahan / pembelian kebutuhan kasir" />
                   </label>
                   <button type="submit" disabled={busy || !movementAmount || !movementReason.trim()} className="w-full rounded-xl bg-[#69452d] px-5 py-3 text-sm font-bold text-white hover:bg-[#543923] disabled:opacity-50">{busy ? "Memproses..." : "Simpan Pergerakan Kas"}</button>
                 </form>
@@ -391,11 +400,11 @@ export default function CashShiftsPage() {
               <form onSubmit={openShift} className="mt-6 grid gap-4 sm:max-w-xl">
                 <label className="text-sm font-semibold">
                   Modal awal laci (Rp) *
-                  <input type="number" required min="0" max="9223372036854775807" step="1" value={openingCash} onChange={(event) => setOpeningCash(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
+                  <input type="number" required min="0" max="9223372036854775807" step="1" value={openingCash} disabled={saving} onChange={(event) => { setOpenIdempotencyKey(""); setOpeningCash(event.target.value); }} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
                 </label>
                 <label className="text-sm font-semibold">
                   Catatan pembukaan (opsional)
-                  <textarea rows={2} maxLength={1000} value={openingNotes} onChange={(event) => setOpeningNotes(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
+                  <textarea rows={2} maxLength={1000} value={openingNotes} disabled={saving} onChange={(event) => { setOpenIdempotencyKey(""); setOpeningNotes(event.target.value); }} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
                 </label>
                 <button type="submit" disabled={saving} className="rounded-xl bg-[#69452d] px-5 py-3 text-sm font-bold text-white hover:bg-[#543923] disabled:opacity-50">{saving ? "Membuka..." : "Buka Shift Kasir"}</button>
               </form>
