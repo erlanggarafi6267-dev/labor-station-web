@@ -13,6 +13,7 @@ class PurchaseOrder extends Model
         'idempotency_key',
         'request_hash',
         'supplier_id',
+        'supplier_name_snapshot',
         'status',
         'ordered_at',
         'expected_at',
