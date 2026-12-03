@@ -686,22 +686,28 @@ class PurchaseOrderController extends Controller
 
         if ($includeItems && $order->relationLoaded('items')) {
             $payload['items'] = $order->items->map(
-                fn (PurchaseOrderItem $item): array => [
-                    'id' => $item->id,
-                    'ingredient_id' => $item->ingredient_id,
-                    'ingredient_name' => $item->ingredient_name_snapshot,
-                    'unit' => $item->unit_snapshot,
-                    'ordered_quantity' => $item->ordered_quantity,
-                    'received_quantity' => $item->received_quantity,
-                    'remaining_quantity' => number_format(
-                        max(0, (float) $item->ordered_quantity - (float) $item->received_quantity),
-                        3,
-                        '.',
-                        ''
-                    ),
-                    'unit_cost' => $item->unit_cost,
-                    'line_total' => $item->line_total,
-                ]
+                function (PurchaseOrderItem $item): array {
+                    $orderedMilli = StockQuantity::parse((string) $item->ordered_quantity);
+                    $receivedMilli = StockQuantity::parse((string) $item->received_quantity);
+
+                    if ($orderedMilli === null || $receivedMilli === null) {
+                        throw new \LogicException('Purchase order quantity snapshot is invalid.');
+                    }
+
+                    return [
+                        'id' => $item->id,
+                        'ingredient_id' => $item->ingredient_id,
+                        'ingredient_name' => $item->ingredient_name_snapshot,
+                        'unit' => $item->unit_snapshot,
+                        'ordered_quantity' => $item->ordered_quantity,
+                        'received_quantity' => $item->received_quantity,
+                        'remaining_quantity' => StockQuantity::format(
+                            max(0, $orderedMilli - $receivedMilli)
+                        ),
+                        'unit_cost' => $item->unit_cost,
+                        'line_total' => $item->line_total,
+                    ];
+                }
             )->values()->all();
 
             $payload['created_by'] = $order->relationLoaded('creator') && $order->creator
