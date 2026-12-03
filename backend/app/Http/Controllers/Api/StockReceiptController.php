@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
+use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderItem;
 use App\Models\StockMovement;
 use App\Models\StockReceipt;
 use App\Models\StockReceiptItem;
@@ -35,7 +37,7 @@ class StockReceiptController extends Controller
         ]);
 
         $receipts = StockReceipt::query()
-            ->with('receivedBy:id,name')
+            ->with(['receivedBy:id,name', 'purchaseOrder:id,po_number'])
             ->withCount('items')
             ->when(
                 !empty($validated['search']),
@@ -77,6 +79,7 @@ class StockReceiptController extends Controller
         $receipt = StockReceipt::query()
             ->with([
                 'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                 'items.ingredient:id,name,unit',
                 'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
             ])
@@ -93,19 +96,52 @@ class StockReceiptController extends Controller
         // Reject before request validation can reveal ingredient IDs or state.
         $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
 
-        if ($request->exists('supplier_id') && $request->exists('supplier_name')) {
-            throw ValidationException::withMessages([
-                'supplier_name' => [
-                    'Gunakan supplier_id atau supplier_name manual, bukan keduanya.',
-                ],
-            ]);
+        $isPurchaseOrderReceipt = $request->filled('purchase_order_id');
+
+        if ($isPurchaseOrderReceipt) {
+            if ($request->exists('supplier_id') || $request->exists('supplier_name')) {
+                throw ValidationException::withMessages([
+                    'purchase_order_id' => [
+                        'Identitas pemasok penerimaan purchase order diambil langsung dari purchase order.',
+                    ],
+                ]);
+            }
+
+            foreach ((array) $request->input('items', []) as $index => $line) {
+                if (is_array($line) && (array_key_exists('ingredient_id', $line) || array_key_exists('unit_cost', $line))) {
+                    throw ValidationException::withMessages([
+                        'items.' . $index => [
+                            'Bahan baku dan harga penerimaan purchase order harus berasal dari item purchase order.',
+                        ],
+                    ]);
+                }
+            }
+        } else {
+            if ($request->exists('supplier_id') && $request->exists('supplier_name')) {
+                throw ValidationException::withMessages([
+                    'supplier_name' => [
+                        'Gunakan supplier_id atau supplier_name manual, bukan keduanya.',
+                    ],
+                ]);
+            }
+
+            foreach ((array) $request->input('items', []) as $index => $line) {
+                if (is_array($line) && array_key_exists('purchase_order_item_id', $line)) {
+                    throw ValidationException::withMessages([
+                        'items.' . $index . '.purchase_order_item_id' => [
+                            'Item purchase order hanya boleh digunakan bersama purchase_order_id.',
+                        ],
+                    ]);
+                }
+            }
         }
 
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'supplier_id' => ['nullable', 'integer', 'min:1', 'exists:suppliers,id'],
+            'purchase_order_id' => ['nullable', 'integer', 'min:1', 'exists:purchase_orders,id'],
+            'supplier_id' => ['nullable', 'required_without_all:purchase_order_id,supplier_name', 'integer', 'min:1', 'exists:suppliers,id'],
             'supplier_name' => [
-                'required_without:supplier_id',
+                'required_without_all:supplier_id,purchase_order_id',
                 'nullable',
                 'string',
                 'max:150',
@@ -124,11 +160,20 @@ class StockReceiptController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.ingredient_id' => [
-                'required',
+                'required_without:purchase_order_id',
+                'nullable',
                 'integer',
                 'min:1',
                 'distinct',
                 'exists:ingredients,id',
+            ],
+            'items.*.purchase_order_item_id' => [
+                'required_with:purchase_order_id',
+                'nullable',
+                'integer',
+                'min:1',
+                'distinct',
+                'exists:purchase_order_items,id',
             ],
             'items.*.quantity' => [
                 'required',
@@ -143,11 +188,12 @@ class StockReceiptController extends Controller
                 },
             ],
             'items.*.unit_cost' => [
-                'required',
+                'required_without:purchase_order_id',
+                'nullable',
                 'string',
                 'max:15',
                 function ($attribute, $value, $fail) {
-                    if ($this->parseMoneyCents($value) === null) {
+                    if ($value !== null && $this->parseMoneyCents($value) === null) {
                         $fail('Harga per satuan harus berupa angka positif atau nol dengan maksimal 2 desimal.');
                     }
                 },
@@ -159,7 +205,9 @@ class StockReceiptController extends Controller
 
         foreach ($validated['items'] as $index => $line) {
             $quantityMilli = StockQuantity::parse($line['quantity']);
-            $unitCostCents = $this->parseMoneyCents($line['unit_cost']);
+            $unitCostCents = $isPurchaseOrderReceipt
+                ? 0
+                : $this->parseMoneyCents($line['unit_cost'] ?? null);
 
             if ($quantityMilli === null || $quantityMilli <= 0 || $unitCostCents === null) {
                 throw ValidationException::withMessages([
@@ -185,7 +233,10 @@ class StockReceiptController extends Controller
 
             $totalCents += $lineTotalCents;
             $preparedItems[] = [
-                'ingredient_id' => (int) $line['ingredient_id'],
+                'ingredient_id' => isset($line['ingredient_id']) ? (int) $line['ingredient_id'] : null,
+                'purchase_order_item_id' => isset($line['purchase_order_item_id'])
+                    ? (int) $line['purchase_order_item_id']
+                    : null,
                 'quantity_milli' => $quantityMilli,
                 'unit_cost_cents' => $unitCostCents,
                 'line_total_cents' => $lineTotalCents,
@@ -197,6 +248,9 @@ class StockReceiptController extends Controller
             : null;
         $supplierKey = $supplierName !== null ? mb_strtolower($supplierName) : null;
         $supplierId = isset($validated['supplier_id']) ? (int) $validated['supplier_id'] : null;
+        $purchaseOrderId = isset($validated['purchase_order_id'])
+            ? (int) $validated['purchase_order_id']
+            : null;
         $supplierInvoice = isset($validated['supplier_invoice_number'])
             ? trim($validated['supplier_invoice_number'])
             : null;
@@ -212,6 +266,7 @@ class StockReceiptController extends Controller
         $fingerprintItems = array_map(
             fn (array $line): array => [
                 'ingredient_id' => $line['ingredient_id'],
+                'purchase_order_item_id' => $line['purchase_order_item_id'],
                 'quantity_milli' => $line['quantity_milli'],
                 'unit_cost_cents' => $line['unit_cost_cents'],
             ],
@@ -219,11 +274,12 @@ class StockReceiptController extends Controller
         );
         usort(
             $fingerprintItems,
-            fn (array $left, array $right): int => $left['ingredient_id'] <=> $right['ingredient_id']
+            fn (array $left, array $right): int => ($left['purchase_order_item_id'] ?? $left['ingredient_id'] ?? 0) <=> ($right['purchase_order_item_id'] ?? $right['ingredient_id'] ?? 0)
         );
 
         $requestHash = hash('sha256', json_encode([
             'supplier_id' => $supplierId,
+            'purchase_order_id' => $purchaseOrderId,
             'supplier_key' => $supplierKey,
             'supplier_invoice_number' => $supplierInvoice,
             'received_at' => $receivedAt->toIso8601String(),
@@ -238,6 +294,7 @@ class StockReceiptController extends Controller
                 $supplierName,
                 $supplierKey,
                 $supplierId,
+                $purchaseOrderId,
                 $supplierInvoice,
                 $receivedAt,
                 $totalCents,
@@ -267,25 +324,122 @@ class StockReceiptController extends Controller
 
                     return $existingReceipt->load([
                         'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                         'items.ingredient:id,name,unit',
                         'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
                     ]);
                 }
 
-                $supplier = null;
-                if ($supplierId !== null) {
-                    $supplier = Supplier::query()
-                        ->lockForUpdate()
-                        ->findOrFail($supplierId);
+                $purchaseOrder = null;
+                $purchaseOrderItems = collect();
 
-                    if (!$supplier->is_active) {
+                if ($purchaseOrderId !== null) {
+                    $purchaseOrder = PurchaseOrder::query()
+                        ->lockForUpdate()
+                        ->findOrFail($purchaseOrderId);
+
+                    if (!in_array($purchaseOrder->status, ['APPROVED', 'PARTIALLY_RECEIVED'], true)) {
                         throw ValidationException::withMessages([
-                            'supplier_id' => ['Pemasok nonaktif tidak dapat digunakan untuk penerimaan stok baru.'],
+                            'purchase_order_id' => [
+                                'Purchase order harus berstatus APPROVED atau PARTIALLY_RECEIVED untuk menerima stok.',
+                            ],
                         ]);
                     }
 
+                    $purchaseOrderItems = PurchaseOrderItem::query()
+                        ->where('purchase_order_id', $purchaseOrder->id)
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+
+                    $canonicalItems = [];
+                    $canonicalTotalCents = 0;
+
+                    foreach ($preparedItems as $index => $line) {
+                        $purchaseOrderItemId = $line['purchase_order_item_id'];
+
+                        if (
+                            $purchaseOrderItemId === null
+                            || !$purchaseOrderItems->has($purchaseOrderItemId)
+                        ) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index . '.purchase_order_item_id' => [
+                                    'Item tidak termasuk dalam purchase order yang dipilih.',
+                                ],
+                            ]);
+                        }
+
+                        $purchaseOrderItem = $purchaseOrderItems->get($purchaseOrderItemId);
+                        $orderedQuantity = StockQuantity::parse((string) $purchaseOrderItem->ordered_quantity);
+                        $alreadyReceived = StockQuantity::parse((string) $purchaseOrderItem->received_quantity);
+                        $remainingQuantity = $orderedQuantity !== null && $alreadyReceived !== null
+                            ? $orderedQuantity - $alreadyReceived
+                            : -1;
+
+                        if ($remainingQuantity <= 0 || $line['quantity_milli'] > $remainingQuantity) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index . '.quantity' => [
+                                    'Kuantitas penerimaan melebihi sisa kuantitas pada purchase order.',
+                                ],
+                            ]);
+                        }
+
+                        $unitCostCents = $this->parseMoneyCents((string) $purchaseOrderItem->unit_cost);
+                        if ($unitCostCents === null) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index => ['Harga pada purchase order tidak valid.'],
+                            ]);
+                        }
+
+                        $lineTotalCents = $this->calculateLineTotalCents(
+                            $line['quantity_milli'],
+                            $unitCostCents
+                        );
+
+                        if (
+                            $lineTotalCents === null
+                            || $lineTotalCents > self::MAX_TOTAL_CENTS - $canonicalTotalCents
+                        ) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index => ['Total penerimaan melebihi kapasitas penyimpanan.'],
+                            ]);
+                        }
+
+                        $canonicalTotalCents += $lineTotalCents;
+                        $canonicalItems[] = [
+                            'ingredient_id' => (int) $purchaseOrderItem->ingredient_id,
+                            'purchase_order_item_id' => (int) $purchaseOrderItem->id,
+                            'quantity_milli' => $line['quantity_milli'],
+                            'unit_cost_cents' => $unitCostCents,
+                            'line_total_cents' => $lineTotalCents,
+                        ];
+                    }
+
+                    $preparedItems = $canonicalItems;
+                    $totalCents = $canonicalTotalCents;
+                    $supplierId = (int) $purchaseOrder->supplier_id;
+                    $supplier = Supplier::query()
+                        ->lockForUpdate()
+                        ->findOrFail($supplierId);
                     $supplierName = $supplier->name;
                     $supplierKey = mb_strtolower(trim($supplierName));
+                } else {
+                    $supplier = null;
+                    if ($supplierId !== null) {
+                        $supplier = Supplier::query()
+                            ->lockForUpdate()
+                            ->findOrFail($supplierId);
+
+                        if (!$supplier->is_active) {
+                            throw ValidationException::withMessages([
+                                'supplier_id' => ['Pemasok nonaktif tidak dapat digunakan untuk penerimaan stok baru.'],
+                            ]);
+                        }
+
+                        $supplierName = $supplier->name;
+                        $supplierKey = mb_strtolower(trim($supplierName));
+                    }
                 }
 
                 $duplicateInvoice = false;
@@ -346,6 +500,7 @@ class StockReceiptController extends Controller
                     'idempotency_key' => $idempotencyKey,
                     'request_hash' => $requestHash,
                     'supplier_id' => $supplierId,
+                    'purchase_order_id' => $purchaseOrder?->id,
                     'supplier_name' => $supplierName,
                     'supplier_key' => $supplierKey,
                     'supplier_invoice_number' => $supplierInvoice,
@@ -404,12 +559,34 @@ class StockReceiptController extends Controller
                         'stock_receipt_id' => $receipt->id,
                         'ingredient_id' => $ingredient->id,
                         'stock_movement_id' => $movement->id,
+                        'purchase_order_item_id' => $line['purchase_order_item_id'] ?? null,
                         'ingredient_name_snapshot' => $ingredient->name,
                         'unit_snapshot' => $ingredient->unit,
                         'quantity' => $quantityFormatted,
                         'unit_cost' => $unitCostFormatted,
                         'line_total' => $lineTotalFormatted,
                     ]);
+
+                    if ($purchaseOrder !== null) {
+                        $purchaseOrderItem = $purchaseOrderItems->get(
+                            $line['purchase_order_item_id']
+                        );
+                        $receivedQuantity = StockQuantity::parse(
+                            (string) $purchaseOrderItem->received_quantity
+                        );
+
+                        if ($receivedQuantity === null) {
+                            throw ValidationException::withMessages([
+                                'items' => ['Saldo penerimaan purchase order tidak valid.'],
+                            ]);
+                        }
+
+                        $purchaseOrderItem->update([
+                            'received_quantity' => StockQuantity::format(
+                                $receivedQuantity + $quantity
+                            ),
+                        ]);
+                    }
 
                     $auditItems[] = [
                         'ingredient_id' => $ingredient->id,
@@ -424,6 +601,40 @@ class StockReceiptController extends Controller
                     ];
                 }
 
+                if ($purchaseOrder !== null) {
+                    $allItemsReceived = $purchaseOrderItems->every(
+                        function (PurchaseOrderItem $purchaseOrderItem): bool {
+                            $ordered = StockQuantity::parse(
+                                (string) $purchaseOrderItem->ordered_quantity
+                            );
+                            $received = StockQuantity::parse(
+                                (string) $purchaseOrderItem->received_quantity
+                            );
+
+                            return $ordered !== null
+                                && $received !== null
+                                && $received >= $ordered;
+                        }
+                    );
+
+                    $purchaseOrder->update([
+                        'status' => $allItemsReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED',
+                    ]);
+
+                    AuditLog::create([
+                        'user_id' => $actor->id,
+                        'action' => 'RECEIVE_PURCHASE_ORDER_STOCK',
+                        'entity_type' => 'PURCHASE_ORDER',
+                        'entity_id' => $purchaseOrder->id,
+                        'metadata' => [
+                            'po_number' => $purchaseOrder->po_number,
+                            'stock_receipt_id' => $receipt->id,
+                            'status' => $allItemsReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED',
+                        ],
+                        'created_at' => now(),
+                    ]);
+                }
+
                 AuditLog::create([
                     'user_id' => $actor->id,
                     'action' => 'RECEIVE_STOCK',
@@ -432,6 +643,8 @@ class StockReceiptController extends Controller
                     'metadata' => [
                         'receipt_number' => $receipt->receipt_number,
                         'supplier_id' => $supplierId,
+                        'purchase_order_id' => $purchaseOrder?->id,
+                        'purchase_order_number' => $purchaseOrder?->po_number,
                         'supplier_name' => $supplierName,
                         'supplier_invoice_number' => $supplierInvoice,
                         'total_amount' => $receipt->total_amount,
@@ -442,6 +655,7 @@ class StockReceiptController extends Controller
 
                 return $receipt->load([
                     'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                     'items.ingredient:id,name,unit',
                     'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
                 ]);
@@ -453,6 +667,7 @@ class StockReceiptController extends Controller
                 $existingReceipt = StockReceipt::query()
                     ->with([
                         'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                         'items.ingredient:id,name,unit',
                         'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
                     ])
@@ -554,6 +769,10 @@ class StockReceiptController extends Controller
             'id' => $receipt->id,
             'receipt_number' => $receipt->receipt_number,
             'supplier_id' => $receipt->supplier_id,
+            'purchase_order_id' => $receipt->purchase_order_id,
+            'purchase_order_number' => $receipt->relationLoaded('purchaseOrder') && $receipt->purchaseOrder
+                ? $receipt->purchaseOrder->po_number
+                : null,
             'supplier_name' => $receipt->supplier_name,
             'supplier_invoice_number' => $receipt->supplier_invoice_number,
             'received_at' => $receipt->received_at?->toIso8601String(),
@@ -576,6 +795,7 @@ class StockReceiptController extends Controller
                     return [
                         'id' => $item->id,
                         'ingredient_id' => $item->ingredient_id,
+                        'purchase_order_item_id' => $item->purchase_order_item_id,
                         'ingredient_name' => $item->ingredient_name_snapshot,
                         'unit' => $item->unit_snapshot,
                         'quantity' => $item->quantity,
