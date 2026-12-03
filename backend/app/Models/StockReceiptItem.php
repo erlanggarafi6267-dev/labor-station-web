@@ -11,6 +11,7 @@ class StockReceiptItem extends Model
         'stock_receipt_id',
         'ingredient_id',
         'stock_movement_id',
+        'purchase_order_item_id',
         'ingredient_name_snapshot',
         'unit_snapshot',
         'quantity',
@@ -35,6 +36,11 @@ class StockReceiptItem extends Model
     public function ingredient(): BelongsTo
     {
         return $this->belongsTo(Ingredient::class);
+    }
+
+    public function purchaseOrderItem(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrderItem::class);
     }
 
     public function stockMovement(): BelongsTo

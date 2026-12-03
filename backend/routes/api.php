@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\TransactionInventoryController;
 use App\Http\Controllers\Api\StockReceiptController;
 use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\PurchaseOrderController;
 
 /*
 |--------------------------------------------------------------------------
@@ -41,6 +42,34 @@ Route::post('/login', [AuthController::class, 'login'])
 */
 
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+
+    /*
+    |--------------------------------------------------------------------------
+    | PURCHASE ORDER MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/purchase-orders/lookups', [PurchaseOrderController::class, 'lookups'])
+        ->middleware('permission:purchase_order.view');
+
+    Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])
+        ->middleware('permission:purchase_order.view');
+
+    Route::post('/purchase-orders', [PurchaseOrderController::class, 'store'])
+        ->middleware('permission:purchase_order.manage');
+
+    Route::get('/purchase-orders/{id}', [PurchaseOrderController::class, 'show'])
+        ->middleware('permission:purchase_order.view');
+
+    Route::put('/purchase-orders/{id}', [PurchaseOrderController::class, 'updateDraft'])
+        ->middleware('permission:purchase_order.manage');
+
+    Route::patch('/purchase-orders/{id}/approve', [PurchaseOrderController::class, 'approve'])
+        ->middleware('permission:purchase_order.approve');
+
+    Route::patch('/purchase-orders/{id}/cancel', [PurchaseOrderController::class, 'cancel'])
+        ->middleware('permission:purchase_order.manage');
+
 
     /*
     |--------------------------------------------------------------------------

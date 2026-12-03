@@ -82,6 +82,7 @@ labor-station/
 | Operational Management | Support business operational activities |
 | Stock Receiving | Record supplier invoices, ingredient purchase costs, stock IN movements, idempotent retries, and immutable receiving history |
 | Supplier Management | Maintain supplier contacts and active status, link supplier identities to stock receipts, and prevent duplicate invoices per supplier |
+| Purchase Orders | Draft, approve, revise, cancel, and partially receive supplier orders with quantity reconciliation against stock receipts |
 | Expense Management | Record, filter, update, and audit operational expenses |
 | Financial Reports | Review sales, payment confirmations, refunds, payouts, and expenses by event date |
 

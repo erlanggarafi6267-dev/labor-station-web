@@ -418,6 +418,9 @@ erDiagram
 | Products - Product Prices | 1:N | Produk memiliki harga berdasarkan kanal |
 | Ingredients - Stock Movements | 1:N | Bahan baku memiliki riwayat perubahan stok |
 | Suppliers - Stock Receipts | 1:N | Pemasok terdaftar dapat memiliki banyak dokumen penerimaan; riwayat menyimpan snapshot nama pemasok |
+| Suppliers - Purchase Orders | 1:N | Setiap purchase order menyimpan supplier ID dan snapshot nama pemasok |
+| Purchase Orders - Purchase Order Items | 1:N | Draft pesanan menyimpan bahan, kuantitas, harga, dan kuantitas yang telah diterima |
+| Purchase Orders - Stock Receipts | 1:N | Satu PO dapat diterima melalui beberapa dokumen penerimaan parsial |
 | Stock Receipts - Receipt Items | 1:N | Dokumen penerimaan memiliki rincian bahan baku dan harga |
 | Receipt Items - Stock Movements | 1:1 | Setiap rincian penerimaan terhubung ke satu pergerakan stok IN |
 | Transactions - Inventory Consumption | 1:0..1 | Satu transaksi memiliki satu keputusan pemakaian inventaris |

@@ -70,6 +70,16 @@ class User extends Authenticatable
             return true;
         }
 
+        // Purchase order managers and approvers need read access to their workflow.
+        if (
+            $permission === 'purchase_order.view'
+            && $this->permissions()
+                ->whereIn('slug', ['purchase_order.manage', 'purchase_order.approve'])
+                ->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)
