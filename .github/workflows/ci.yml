@@ -8,6 +8,7 @@ on:
       - fix/email-validator-dependency-clean
       - integration/supplier-stock-receiving
       - integration/purchase-orders
+      - integration/stock-opname
 
   push:
     branches:
