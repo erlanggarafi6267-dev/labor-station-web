@@ -404,10 +404,6 @@ class TransactionController extends Controller
                     $recipe->unit_snapshot !== $ingredient->unit
                     || $quantityPerUnitMilli === null
                     || $quantityPerUnitMilli <= 0
-                    || $quantityPerUnitMilli > intdiv(
-                        StockQuantity::MAX_MILLI,
-                        (int) $validated['items'][$index]['quantity']
-                    )
                 ) {
                     throw ValidationException::withMessages([
                         'items' => [
@@ -522,6 +518,24 @@ class TransactionController extends Controller
                 }
 
                 $quantity = (int) $item['quantity'];
+
+                foreach ($recipeSnapshot as $snapshotLine) {
+                    $perUnitMilli = StockQuantity::parse(
+                        (string) $snapshotLine['quantity_per_unit']
+                    );
+
+                    if (
+                        $perUnitMilli === null
+                        || $perUnitMilli <= 0
+                        || $perUnitMilli > intdiv(StockQuantity::MAX_MILLI, $quantity)
+                    ) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_id" => [
+                                'Jumlah resep untuk kuantitas transaksi melebihi kapasitas inventaris.',
+                            ],
+                        ]);
+                    }
+                }
 
                 if ($unitPrice > intdiv(PHP_INT_MAX, $quantity)) {
                     throw ValidationException::withMessages([
