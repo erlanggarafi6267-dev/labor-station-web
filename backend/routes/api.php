@@ -18,6 +18,8 @@ use App\Http\Controllers\Api\ProductManagementController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
+use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\StockReceiptController;
 use App\Http\Controllers\Api\TransactionStockUsageController;
 
 /*
@@ -40,11 +42,45 @@ Route::middleware('auth:sanctum')->group(function () {
 
     /*
     |--------------------------------------------------------------------------
+    | SUPPLIER MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/suppliers', [SupplierController::class, 'index'])
+        ->middleware('permission:supplier.view');
+
+    Route::get('/suppliers/lookup', [SupplierController::class, 'lookup'])
+        ->middleware('permission:supplier.view');
+
+    Route::get('/suppliers/{id}', [SupplierController::class, 'show'])
+        ->middleware('permission:supplier.view');
+
+    Route::post('/suppliers', [SupplierController::class, 'store'])
+        ->middleware('permission:supplier.manage');
+
+    Route::put('/suppliers/{id}', [SupplierController::class, 'update'])
+        ->middleware('permission:supplier.manage');
+
+    Route::patch('/suppliers/{id}/status', [SupplierController::class, 'updateStatus'])
+        ->middleware('permission:supplier.manage');
+
+
+    /*
+    |--------------------------------------------------------------------------
     | INVENTORY MANAGEMENT
     |--------------------------------------------------------------------------
     */
 
     Route::prefix('inventory')->group(function () {
+
+        Route::get('/receipts', [StockReceiptController::class, 'index'])
+            ->middleware('permission:inventory.view');
+
+        Route::get('/receipts/{id}', [StockReceiptController::class, 'show'])
+            ->middleware('permission:inventory.view');
+
+        Route::post('/receipts', [StockReceiptController::class, 'store'])
+            ->middleware('permission:inventory.stock.manage');
 
         Route::get('/', [InventoryController::class, 'index'])
             ->middleware('permission:inventory.view');

@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - security/rbac-permission-management
+      - fix/email-validator-dependency-clean
 
   push:
     branches:
@@ -12,6 +13,7 @@ on:
       - 'feature/**'
       - 'fix/**'
       - 'security/**'
+      - 'integration/**'
 
 permissions:
   contents: read
@@ -122,10 +124,31 @@ jobs:
           QUEUE_CONNECTION: sync
           MAIL_MAILER: log
 
-      - name: Verify payment channel trigger migration rollback and reapply
+      - name: Verify supplier invoice constraint migration rollback and reapply
         run: |
           php artisan migrate:rollback --step=1 --force
           php artisan migrate --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify payment channel trigger migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_02_000001_enforce_payment_channel_consistency.php --force
+          php artisan migrate --path=database/migrations/2026_12_02_000001_enforce_payment_channel_consistency.php --force
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
