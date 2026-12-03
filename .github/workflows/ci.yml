@@ -7,6 +7,7 @@ on:
       - security/rbac-permission-management
       - fix/email-validator-dependency-clean
       - integration/supplier-stock-receiving
+      - integration/purchase-orders
 
   push:
     branches:
@@ -125,7 +126,7 @@ jobs:
           QUEUE_CONNECTION: sync
           MAIL_MAILER: log
 
-      - name: Verify purchase order migration rollback and reapply
+      - name: Verify stock opname migration rollback and reapply
         run: |
           php artisan migrate:rollback --step=1 --force
           php artisan migrate --force
@@ -146,6 +147,27 @@ jobs:
           QUEUE_CONNECTION: sync
           MAIL_MAILER: log
 
+
+      - name: Verify purchase order migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_02_000007_create_purchase_orders.php --force
+          php artisan migrate --path=database/migrations/2026_12_02_000007_create_purchase_orders.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
       - name: Verify supplier invoice identity migration rollback and reapply
         run: |
           php artisan migrate:rollback --path=database/migrations/2026_12_02_000006_add_supplier_invoice_identity_constraint.php --force
@@ -352,6 +374,48 @@ jobs:
           fi
 
           grep -q "payments_method_check" /tmp/payment-method-check.log
+
+
+      - name: Verify PostgreSQL stock opname constraints
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Stock Opname Integrity', 'ci-stock-opname-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
+
+          INGREDIENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at) VALUES ('CI Stock Opname Integrity', 'unit', 5, 1, true, NOW(), NOW()) RETURNING id;")
+
+          OPNAME_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opnames (opname_number, idempotency_key, request_hash, status, created_by, counted_at, created_at, updated_at) VALUES ('CI-OPN-CONSTRAINT-VERIFY', '11111111-1111-4111-8111-111111111111', repeat('a', 64), 'DRAFT', ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
+
+          ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opname_items (stock_opname_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, system_quantity, counted_quantity, difference_quantity, created_at, updated_at) VALUES (${OPNAME_ID}, ${INGREDIENT_ID}, 'CI Stock Opname Integrity', 'unit', 5, 4, -1, NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET status = 'INVALID' WHERE id = ${OPNAME_ID};" > /tmp/opname-status-check.log 2>&1; then
+            echo "Invalid stock opname status unexpectedly persisted."
+            exit 1
+          fi
+          grep -Eq "stock_opnames_(status|lifecycle)_check" /tmp/opname-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET status = 'FINALIZED' WHERE id = ${OPNAME_ID};" > /tmp/opname-lifecycle-check.log 2>&1; then
+            echo "Stock opname finalized without finalized_at unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "stock_opnames_lifecycle_check" /tmp/opname-lifecycle-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opname_items SET difference_quantity = 0 WHERE id = ${ITEM_ID};" > /tmp/opname-difference-check.log 2>&1; then
+            echo "Inconsistent stock opname difference unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "stock_opname_items_quantity_check" /tmp/opname-difference-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opname_items SET counted_quantity = -1, difference_quantity = -6 WHERE id = ${ITEM_ID};" > /tmp/opname-negative-count-check.log 2>&1; then
+            echo "Negative stock opname count unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "stock_opname_items_quantity_check" /tmp/opname-negative-count-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET status = 'FINALIZED', finalized_at = NOW() WHERE id = ${OPNAME_ID};"
 
   frontend:
     name: Frontend lint, typecheck and build
