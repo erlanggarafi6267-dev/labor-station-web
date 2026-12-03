@@ -392,12 +392,16 @@ class StockReceiptFeatureTest extends TestCase
             ->getJson('/api/inventory/receipts')
             ->assertOk()
             ->assertJsonPath('data.data.0.id', $receiptId)
-            ->assertJsonMissingPath('data.data.0.supplier_key');
+            ->assertJsonMissingPath('data.data.0.supplier_key')
+            ->assertJsonMissingPath('data.data.0.total_amount');
 
         $this->actingAs($viewer, 'sanctum')
             ->getJson('/api/inventory/receipts/' . $receiptId)
             ->assertOk()
             ->assertJsonPath('data.items.0.ingredient_name', $ingredient->name)
+            ->assertJsonMissingPath('data.total_amount')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total')
             ->assertJsonMissingPath('data.items.0.stock_movement.user.email');
     }
 
