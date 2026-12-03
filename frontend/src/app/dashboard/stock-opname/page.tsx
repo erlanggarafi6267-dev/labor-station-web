@@ -89,6 +89,7 @@ export default function StockOpnamePage() {
   const [ingredientSearch, setIngredientSearch] = useState("");
   const [notes, setNotes] = useState("");
   const [countedAt, setCountedAt] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | Opname["status"]>("ALL");
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -222,6 +223,7 @@ export default function StockOpnamePage() {
     setSelectedIngredientId("");
     setCountedQuantity("");
     setIngredientSearch("");
+    setIdempotencyKey(window.crypto.randomUUID());
   };
 
   const updateDraftItem = (ingredientId: number, value: string) => {
@@ -230,10 +232,22 @@ export default function StockOpnamePage() {
         ? { ...item, counted_quantity: value }
         : item
     ));
+    setIdempotencyKey(window.crypto.randomUUID());
   };
 
   const removeDraftItem = (ingredientId: number) => {
     setDraftItems((current) => current.filter((item) => item.ingredient_id !== ingredientId));
+    setIdempotencyKey(window.crypto.randomUUID());
+  };
+
+  const updateNotes = (value: string) => {
+    setNotes(value);
+    setIdempotencyKey(window.crypto.randomUUID());
+  };
+
+  const updateCountedAt = (value: string) => {
+    setCountedAt(value);
+    setIdempotencyKey(window.crypto.randomUUID());
   };
 
   const createOpname = async (event: FormEvent<HTMLFormElement>) => {
@@ -246,12 +260,14 @@ export default function StockOpnamePage() {
     setSaving(true);
     setError("");
     setSuccess("");
+    const requestKey = idempotencyKey || window.crypto.randomUUID();
+    setIdempotencyKey(requestKey);
 
     try {
       const response = await apiRequest("/inventory/opnames", {
         method: "POST",
         body: JSON.stringify({
-          idempotency_key: window.crypto.randomUUID(),
+          idempotency_key: requestKey,
           counted_at: new Date(countedAt).toISOString(),
           notes: notes.trim() || null,
           items: draftItems.map((item) => ({
@@ -273,6 +289,7 @@ export default function StockOpnamePage() {
       setSuccess("Draft stock opname dibuat. Saldo stok belum berubah sampai draft difinalisasi.");
       setDraftItems([]);
       setNotes("");
+      setIdempotencyKey("");
       setCountedAt(localDateTimeValue(new Date()));
       setSelectedOpname(payload.data);
       await loadData();
@@ -403,7 +420,7 @@ export default function StockOpnamePage() {
                     type="datetime-local"
                     required
                     value={countedAt}
-                    onChange={(event) => setCountedAt(event.target.value)}
+                    onChange={(event) => updateCountedAt(event.target.value)}
                     className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]"
                   />
                 </label>
@@ -518,7 +535,7 @@ export default function StockOpnamePage() {
                   rows={2}
                   maxLength={2000}
                   value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
+                  onChange={(event) => updateNotes(event.target.value)}
                   placeholder="Contoh: hitung fisik setelah tutup operasional"
                   className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]"
                 />
