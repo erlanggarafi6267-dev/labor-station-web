@@ -510,6 +510,30 @@ class StockReceiptController extends Controller
                     }
                 }
 
+                // A PO quantity is denominated in its immutable unit snapshot.
+                // Reject receiving if the live ingredient unit changed after approval.
+                foreach ($preparedItems as $index => $line) {
+                    $purchaseOrderItemId = $line['purchase_order_item_id'] ?? null;
+                    if ($purchaseOrderItemId === null) {
+                        continue;
+                    }
+
+                    $purchaseOrderItem = $purchaseOrderItems->get($purchaseOrderItemId);
+                    $ingredient = $ingredients->get($line['ingredient_id']);
+
+                    if (
+                        !$purchaseOrderItem
+                        || !$ingredient
+                        || $purchaseOrderItem->unit_snapshot !== $ingredient->unit
+                    ) {
+                        throw ValidationException::withMessages([
+                            'items.' . $index . '.purchase_order_item_id' => [
+                                'Satuan bahan baku telah berubah sejak purchase order dibuat. Periksa satuan dan buat purchase order baru sebelum menerima stok.',
+                            ],
+                        ]);
+                    }
+                }
+
                 $receipt = StockReceipt::create([
                     'receipt_number' => 'SR-' . Str::upper((string) Str::ulid()),
                     'idempotency_key' => $idempotencyKey,
