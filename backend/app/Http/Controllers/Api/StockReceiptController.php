@@ -79,6 +79,7 @@ class StockReceiptController extends Controller
         $receipt = StockReceipt::query()
             ->with([
                 'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                 'items.ingredient:id,name,unit',
                 'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
             ])
@@ -323,6 +324,7 @@ class StockReceiptController extends Controller
 
                     return $existingReceipt->load([
                         'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                         'items.ingredient:id,name,unit',
                         'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
                     ]);
@@ -653,6 +655,7 @@ class StockReceiptController extends Controller
 
                 return $receipt->load([
                     'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                     'items.ingredient:id,name,unit',
                     'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
                 ]);
@@ -664,6 +667,7 @@ class StockReceiptController extends Controller
                 $existingReceipt = StockReceipt::query()
                     ->with([
                         'receivedBy:id,name',
+                'purchaseOrder:id,po_number',
                         'items.ingredient:id,name,unit',
                         'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
                     ])
@@ -765,6 +769,10 @@ class StockReceiptController extends Controller
             'id' => $receipt->id,
             'receipt_number' => $receipt->receipt_number,
             'supplier_id' => $receipt->supplier_id,
+            'purchase_order_id' => $receipt->purchase_order_id,
+            'purchase_order_number' => $receipt->relationLoaded('purchaseOrder') && $receipt->purchaseOrder
+                ? $receipt->purchaseOrder->po_number
+                : null,
             'supplier_name' => $receipt->supplier_name,
             'supplier_invoice_number' => $receipt->supplier_invoice_number,
             'received_at' => $receipt->received_at?->toIso8601String(),
@@ -787,6 +795,7 @@ class StockReceiptController extends Controller
                     return [
                         'id' => $item->id,
                         'ingredient_id' => $item->ingredient_id,
+                        'purchase_order_item_id' => $item->purchase_order_item_id,
                         'ingredient_name' => $item->ingredient_name_snapshot,
                         'unit' => $item->unit_snapshot,
                         'quantity' => $item->quantity,
