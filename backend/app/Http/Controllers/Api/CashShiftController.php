@@ -342,7 +342,7 @@ class CashShiftController extends Controller
                 'id' => $movement->id,
                 'cash_shift_id' => $movement->cash_shift_id,
                 'type' => $movement->type,
-                'amount' => $movement->amount,
+                'amount' => (string) $movement->amount,
                 'reason' => $movement->reason,
                 'created_at' => $movement->created_at?->toIso8601String(),
             ],
@@ -496,6 +496,11 @@ class CashShiftController extends Controller
             throw new \LogicException('Closed cash shift ledger no longer matches its recorded reconciliation.');
         }
 
+        $summaryPayload = array_map(
+            static fn (int $value): string => (string) $value,
+            $summary
+        );
+
         $payload = [
             'id' => $shift->id,
             'shift_number' => $shift->shift_number,
@@ -513,10 +518,10 @@ class CashShiftController extends Controller
             'closed_at' => $shift->closed_at?->toIso8601String(),
             'opening_notes' => $shift->opening_notes,
             'closing_notes' => $shift->closing_notes,
-            'closing_cash' => $shift->closing_cash,
-            'variance' => $shift->variance,
+            'closing_cash' => $shift->closing_cash === null ? null : (string) $shift->closing_cash,
+            'variance' => $shift->variance === null ? null : (string) $shift->variance,
             'movement_count' => (int) ($shift->movements_count ?? 0),
-            ...$summary,
+            ...$summaryPayload,
         ];
 
         if ($includeMovements && $shift->relationLoaded('movements')) {
@@ -524,7 +529,7 @@ class CashShiftController extends Controller
                 fn (CashMovement $movement): array => [
                     'id' => $movement->id,
                     'type' => $movement->type,
-                    'amount' => $movement->amount,
+                    'amount' => (string) $movement->amount,
                     'reason' => $movement->reason,
                     'recorded_by' => $movement->relationLoaded('recorder') && $movement->recorder
                         ? ['id' => $movement->recorder->id, 'name' => $movement->recorder->name]
