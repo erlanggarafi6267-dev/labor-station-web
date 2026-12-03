@@ -12,6 +12,7 @@ use App\Models\TransactionIngredientUsage;
 use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionInventoryRestoration;
 use App\Models\User;
+use App\Support\StockQuantity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -218,7 +219,7 @@ class RefundController extends Controller
                     $runningStock[$ingredient->id] ??= $this->toMilliUnits($ingredient->current_stock);
                     if (
                         $runningStock[$ingredient->id] === null
-                        || ($runningStock[$ingredient->id] + $quantity) > 99999999999999
+                        || ($runningStock[$ingredient->id] + $quantity) > StockQuantity::MAX_MILLI
                     ) {
                         throw ValidationException::withMessages([
                             'stock' => ['Pemulihan stok melebihi kapasitas penyimpanan.'],
