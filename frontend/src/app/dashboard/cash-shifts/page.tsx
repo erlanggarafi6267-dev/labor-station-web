@@ -367,7 +367,7 @@ export default function CashShiftsPage() {
                     <input type="number" required min="0" max="9223372036854775807" step="1" value={closingCash} onChange={(event) => setClosingCash(event.target.value)} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3 outline-none focus:border-[#9b795b]" />
                   </label>
                   {closingCash !== "" && (
-                    <p className={variance < 0n ? "text-sm font-bold text-red-700" : variance > 0 ? "text-sm font-bold text-emerald-700" : "text-sm font-bold text-[#69452d]"}>
+                    <p className={variance < 0n ? "text-sm font-bold text-red-700" : variance > 0n ? "text-sm font-bold text-emerald-700" : "text-sm font-bold text-[#69452d]"}>
                       Perkiraan selisih: {rupiah(variance.toString())}
                     </p>
                   )}
@@ -436,7 +436,7 @@ export default function CashShiftsPage() {
                     <td className="px-3 py-4">{shift.cashier?.name || "—"}</td>
                     <td className="px-3 py-4 text-xs text-[#92775f]">{new Date(shift.opened_at).toLocaleString("id-ID")}</td>
                     <td className="px-3 py-4 text-right tabular-nums">{rupiah(shift.expected_cash)}</td>
-                    <td className={shift.variance === null ? "px-3 py-4 text-right text-[#92775f]" : shift.variance < 0 ? "px-3 py-4 text-right font-bold text-red-700" : shift.variance > 0 ? "px-3 py-4 text-right font-bold text-emerald-700" : "px-3 py-4 text-right font-bold text-[#69452d]"}>
+                    <td className={shift.variance === null ? "px-3 py-4 text-right text-[#92775f]" : BigInt(shift.variance) < 0n ? "px-3 py-4 text-right font-bold text-red-700" : BigInt(shift.variance) > 0n ? "px-3 py-4 text-right font-bold text-emerald-700" : "px-3 py-4 text-right font-bold text-[#69452d]"}>
                       {shift.variance === null ? "—" : rupiah(shift.variance)}
                     </td>
                     <td className="px-3 py-4">
@@ -481,7 +481,7 @@ export default function CashShiftsPage() {
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl border border-[#eadccf] bg-white p-3">
                   <p className="text-xs text-[#92775f]">{label}</p>
-                  <p className="mt-1 font-black tabular-nums">{value === null ? "—" : rupiah(Number(value))}</p>
+                  <p className="mt-1 font-black tabular-nums">{value === null ? "—" : rupiah(String(value))}</p>
                 </div>
               ))}
             </div>
