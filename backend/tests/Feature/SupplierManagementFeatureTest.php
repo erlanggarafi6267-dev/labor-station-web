@@ -153,23 +153,46 @@ class SupplierManagementFeatureTest extends TestCase
         ]);
     }
 
-    public function test_supplier_manage_permission_inherits_read_but_view_does_not_inherit_manage(): void
+    public function test_supplier_manage_and_view_permissions_are_independent(): void
     {
         $manager = $this->createUser('supplier-manager-inherit@example.com', [
             'supplier.manage',
-            'supplier.view',
         ]);
         $viewer = $this->createUser('supplier-view-no-manage@example.com', [
             'supplier.view',
         ]);
 
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/suppliers', $this->supplierPayload([
+                'email' => 'permission-manager@example.com',
+            ]))
+            ->assertCreated();
+
+        $supplierId = $created->json('data.id');
+
+        // Manage permission does not grant read access implicitly.
         $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/suppliers/lookup')
+            ->assertForbidden();
+
+        // Read-only permission does not grant mutation access.
+        $this->actingAs($viewer, 'sanctum')
             ->getJson('/api/suppliers/lookup')
             ->assertOk();
 
         $this->actingAs($viewer, 'sanctum')
-            ->postJson('/api/suppliers', $this->supplierPayload())
+            ->putJson("/api/suppliers/{$supplierId}", ['name' => 'Unauthorized'])
             ->assertForbidden();
+
+        $this->actingAs($viewer, 'sanctum')
+            ->patchJson("/api/suppliers/{$supplierId}/status", ['is_active' => false])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $supplierId,
+            'name' => 'PT Kopi Nusantara',
+            'is_active' => true,
+        ]);
     }
 
     public function test_supplier_phone_and_email_are_unique_and_email_is_normalized(): void
