@@ -98,6 +98,12 @@ class StockReceiptController extends Controller
 
         $isPurchaseOrderReceipt = $request->filled('purchase_order_id');
 
+        // Enforce PO read access before validating foreign IDs to avoid
+        // disclosing whether purchase orders or their items exist.
+        if ($isPurchaseOrderReceipt) {
+            $this->authorizeInventoryPermission($request, 'purchase_order.view');
+        }
+
         if ($isPurchaseOrderReceipt) {
             if ($request->exists('supplier_id') || $request->exists('supplier_name')) {
                 throw ValidationException::withMessages([
