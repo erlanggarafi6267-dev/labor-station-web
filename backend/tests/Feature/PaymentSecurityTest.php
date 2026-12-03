@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\CashShift;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class PaymentSecurityTest extends TestCase
@@ -16,7 +18,9 @@ class PaymentSecurityTest extends TestCase
 
     private function createCashier(
         string $email,
-        bool $hasPermission = true
+        bool $hasPermission = true,
+        bool $openShift = true,
+        int $openingCash = 100000
     ): User {
         $role = Role::create([
             'name' => 'Staff',
@@ -37,6 +41,25 @@ class PaymentSecurityTest extends TestCase
             );
 
             $user->permissions()->attach($permission->id);
+
+            $shiftPermission = Permission::firstOrCreate(
+                ['slug' => 'cash_shift.manage'],
+                ['name' => 'Manage Cash Shift']
+            );
+            $user->permissions()->attach($shiftPermission->id);
+
+            if ($openShift) {
+                CashShift::create([
+                    'shift_number' => 'CSH-' . Str::upper((string) Str::ulid()),
+                    'idempotency_key' => (string) Str::uuid(),
+                    'request_hash' => hash('sha256', $email),
+                    'cashier_id' => $user->id,
+                    'opened_by' => $user->id,
+                    'opening_cash' => $openingCash,
+                    'status' => 'OPEN',
+                    'opened_at' => now(),
+                ]);
+            }
         }
 
         return $user;
@@ -103,6 +126,44 @@ class PaymentSecurityTest extends TestCase
         $this->assertSame(15000, $auditLog->metadata['amount']);
         $this->assertSame(20000, $auditLog->metadata['cash_received']);
         $this->assertSame(5000, $auditLog->metadata['change_amount']);
+    }
+
+    public function test_cash_payment_requires_an_open_cashier_shift(): void
+    {
+        $user = $this->createCashier('cash-no-shift@example.com', true, false);
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 20000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_shift');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
+    public function test_non_cash_payment_does_not_require_an_open_cashier_shift(): void
+    {
+        $user = $this->createCashier('noncash-no-shift@example.com', true, false);
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'QRIS',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('payments', [
+            'transaction_id' => $transaction->id,
+            'method' => 'QRIS',
+            'cash_shift_id' => null,
+        ]);
     }
 
     public function test_cash_payment_rejects_insufficient_cash(): void
