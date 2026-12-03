@@ -490,95 +490,101 @@ class TransactionInventoryController extends Controller
                 ->lockForUpdate()
                 ->get();
 
-            $productIds = $items->pluck('product_id')
-                ->unique()
-                ->sort()
-                ->values()
-                ->all();
+            $ingredientIds = [];
+            $snapshotByItem = [];
+            $itemsWithoutSnapshot = [];
 
-            // Lock products in deterministic order so recipe replacement cannot
-            // interleave with a suggestion read for the same product.
-            $products = empty($productIds)
+            foreach ($items as $item) {
+                $snapshot = $item->recipe_snapshot ?? [];
+                if (!is_array($snapshot)) {
+                    abort(409, 'Snapshot resep transaksi tidak valid. Perlu rekonsiliasi data.');
+                }
+
+                if ($snapshot === []) {
+                    $itemsWithoutSnapshot[] = [
+                        'transaction_item_id' => $item->id,
+                        'product_name' => $item->product_name_snapshot,
+                    ];
+                    continue;
+                }
+
+                foreach ($snapshot as $snapshotLine) {
+                    if (!is_array($snapshotLine)) {
+                        abort(409, 'Baris snapshot resep transaksi tidak valid.');
+                    }
+
+                    $ingredientId = (int) ($snapshotLine['ingredient_id'] ?? 0);
+                    $unitSnapshot = (string) ($snapshotLine['unit_snapshot'] ?? '');
+                    $quantityPerUnit = StockQuantity::parse(
+                        (string) ($snapshotLine['quantity_per_unit'] ?? '')
+                    );
+
+                    if (
+                        $ingredientId <= 0
+                        || $unitSnapshot === ''
+                        || $quantityPerUnit === null
+                        || $quantityPerUnit <= 0
+                    ) {
+                        abort(409, 'Snapshot resep transaksi tidak lengkap atau rusak.');
+                    }
+
+                    $ingredientIds[$ingredientId] = $ingredientId;
+                }
+
+                $snapshotByItem[$item->id] = $snapshot;
+            }
+
+            $ingredients = empty($ingredientIds)
                 ? collect()
-                : Product::withTrashed()
-                    ->whereIn('id', $productIds)
+                : Ingredient::query()
+                    ->whereIn('id', array_values($ingredientIds))
                     ->orderBy('id')
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
 
-            $recipes = empty($productIds)
-                ? collect()
-                : ProductRecipe::query()
-                    ->with('ingredient:id,name,unit,current_stock,is_active')
-                    ->whereIn('product_id', $productIds)
-                    ->orderBy('product_id')
-                    ->orderBy('temperature_key')
-                    ->orderBy('ingredient_id')
-                    ->get()
-                    ->groupBy('product_id');
+            if ($ingredients->count() !== count($ingredientIds)) {
+                throw ValidationException::withMessages([
+                    'recipes' => ['Satu atau lebih bahan pada snapshot resep tidak ditemukan.'],
+                ]);
+            }
 
             $suggestions = [];
-
             foreach ($items as $item) {
-                $product = $products->get($item->product_id);
-
-                if (!$product) {
-                    throw ValidationException::withMessages([
-                        'recipes' => ['Produk pada transaksi tidak ditemukan. Periksa data katalog sebelum menyelesaikan transaksi.'],
-                    ]);
-                }
-
-                $temperatureKey = $item->temperature
-                    ? strtoupper((string) $item->temperature)
-                    : 'ALL';
-
-                $productRecipes = $recipes->get($product->id, collect())
-                    ->where('temperature_key', $temperatureKey);
-
-                foreach ($productRecipes as $recipe) {
-                    $ingredient = $recipe->ingredient;
+                foreach ($snapshotByItem[$item->id] ?? [] as $snapshotLine) {
+                    $ingredientId = (int) $snapshotLine['ingredient_id'];
+                    $ingredient = $ingredients->get($ingredientId);
+                    $unitSnapshot = (string) $snapshotLine['unit_snapshot'];
+                    $perUnitMilli = StockQuantity::parse(
+                        (string) $snapshotLine['quantity_per_unit']
+                    );
+                    $itemQuantity = (int) $item->quantity;
 
                     if (!$ingredient || !$ingredient->is_active) {
                         throw ValidationException::withMessages([
                             'recipes' => [
-                                'Bahan pada resep tidak aktif atau tidak tersedia. Perbarui resep sebelum menyelesaikan transaksi.',
+                                'Bahan pada snapshot resep tidak aktif atau tidak tersedia. Perbarui data inventaris sebelum menyelesaikan transaksi.',
                             ],
                         ]);
                     }
 
-                    if ($recipe->unit_snapshot !== $ingredient->unit) {
+                    if ($ingredient->unit !== $unitSnapshot) {
                         throw ValidationException::withMessages([
                             'recipes' => [
-                                "Satuan bahan {$ingredient->name} berubah sejak resep disimpan. Perbarui resep sebelum menyelesaikan transaksi.",
+                                "Satuan bahan {$ingredient->name} berubah sejak transaksi dibuat. Periksa dan rekonsiliasi stok sebelum menyelesaikan transaksi.",
                             ],
                         ]);
                     }
 
-                    $perUnitMilli = $this->toMilliUnits(
-                        (string) $recipe->quantity_per_unit
-                    );
-
-                    if ($perUnitMilli <= 0) {
-                        throw ValidationException::withMessages([
-                            'recipes' => ['Jumlah per unit pada resep tidak valid. Perbarui resep produk.'],
-                        ]);
-                    }
-
-                    $itemQuantity = (int) $item->quantity;
-
                     if (
-                        $itemQuantity <= 0
-                        || $perUnitMilli > intdiv(
-                            StockQuantity::MAX_MILLI,
-                            $itemQuantity
-                        )
+                        $perUnitMilli === null
+                        || $perUnitMilli <= 0
+                        || $itemQuantity <= 0
+                        || $perUnitMilli > intdiv(StockQuantity::MAX_MILLI, $itemQuantity)
                     ) {
                         throw ValidationException::withMessages([
                             'recipes' => [
-                                'Jumlah saran resep untuk item '
-                                . $item->product_name_snapshot
-                                . ' melebihi kapasitas kuantitas inventaris.',
+                                'Jumlah snapshot resep melebihi kapasitas kuantitas inventaris.',
                             ],
                         ]);
                     }
@@ -587,13 +593,12 @@ class TransactionInventoryController extends Controller
 
                     $suggestions[] = [
                         'transaction_item_id' => $item->id,
-                        'product_id' => $product->id,
                         'product_name' => $item->product_name_snapshot,
                         'temperature' => $item->temperature,
                         'item_quantity' => $itemQuantity,
-                        'ingredient_id' => $ingredient->id,
-                        'ingredient_name' => $ingredient->name,
-                        'unit' => $ingredient->unit,
+                        'ingredient_id' => $ingredientId,
+                        'ingredient_name' => (string) ($snapshotLine['ingredient_name_snapshot'] ?? $ingredient->name),
+                        'unit' => $unitSnapshot,
                         'current_stock' => $ingredient->current_stock,
                         'quantity_per_unit' => StockQuantity::format($perUnitMilli),
                         'quantity' => StockQuantity::format($suggestedMilli),
@@ -607,13 +612,14 @@ class TransactionInventoryController extends Controller
                 'suggestions' => $suggestions,
                 'has_recipe' => $suggestions !== [],
                 'suggestion_count' => count($suggestions),
+                'items_without_recipe_snapshot' => $itemsWithoutSnapshot,
             ];
         }, 3);
 
         return response()->json([
             'message' => $result['has_recipe']
-                ? 'Saran resep berhasil dihitung. Owner tetap wajib mengonfirmasi pemakaian aktual.'
-                : 'Belum ada resep aktif untuk item transaksi ini. Pemakaian dapat dicatat manual atau dikonfirmasi nol.',
+                ? 'Saran pemakaian dihitung dari snapshot resep saat transaksi dibuat. Owner tetap wajib mengonfirmasi pemakaian aktual.'
+                : 'Transaksi tidak memiliki snapshot resep saat penjualan. Pemakaian dapat dicatat manual atau dikonfirmasi nol.',
             'data' => $result,
         ]);
     }
