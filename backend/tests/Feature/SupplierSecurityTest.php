@@ -261,6 +261,7 @@ class SupplierSecurityTest extends TestCase
             'supplier.manage',
             'inventory.view',
             'inventory.stock.manage',
+            'inventory.view',
         ]);
 
         $supplier = Supplier::create([
