@@ -81,6 +81,13 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 23 | Melihat Purchase Order | `purchase_order.view` | Melihat daftar, detail, dan referensi pesanan pembelian |
 | 24 | Mengelola Purchase Order | `purchase_order.manage` | Membuat, memperbarui draft, dan membatalkan pesanan |
 | 25 | Menyetujui Purchase Order | `purchase_order.approve` | Menyetujui draft agar dapat diterima sebagai stok |
+| 26 | Melihat Shift Kasir | `cash_shift.view` | Melihat shift milik sendiri; Owner dapat melihat seluruh shift |
+| 27 | Mengelola Shift Kasir | `cash_shift.manage` | Membuka/menutup shift dan mencatat kas masuk/keluar; otomatis mencakup akses baca |
+
+## 3.1 Cash Shift Permission Inheritance
+
+- `cash_shift.manage` mencakup `cash_shift.view` agar kasir dapat melihat saldo ekspektasi dan detail shift yang dikelolanya.
+- Permission ini tidak memberi akses ke shift kasir lain; hanya Owner yang dapat melihat dan mengelola seluruh shift.
 
 ## 4. Permission Management
 
