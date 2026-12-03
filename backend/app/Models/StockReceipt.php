@@ -12,6 +12,7 @@ class StockReceipt extends Model
         'receipt_number',
         'idempotency_key',
         'request_hash',
+        'supplier_id',
         'supplier_name',
         'supplier_key',
         'supplier_invoice_number',
@@ -27,6 +28,11 @@ class StockReceipt extends Model
             'received_at' => 'datetime',
             'total_amount' => 'decimal:2',
         ];
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
     }
 
     public function receivedBy(): BelongsTo

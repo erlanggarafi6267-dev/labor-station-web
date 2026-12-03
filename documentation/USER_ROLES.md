@@ -76,6 +76,8 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 18 | Melihat Inventaris | `inventory.view` | Melihat bahan baku, pergerakan stok, dan riwayat penerimaan |
 | 19 | Mengelola Bahan Baku | `inventory.manage` | Menambah, memperbarui, dan menonaktifkan bahan baku |
 | 20 | Mengelola Pergerakan Stok | `inventory.stock.manage` | Mencatat stok masuk/keluar, adjustment, dan penerimaan dari pemasok |
+| 21 | Melihat Data Pemasok | `supplier.view` | Melihat daftar, pencarian, dan detail operasional pemasok |
+| 22 | Mengelola Data Pemasok | `supplier.manage` | Membuat, memperbarui, dan mengubah status pemasok; otomatis mencakup akses baca |
 
 ## 4. Permission Management
 
