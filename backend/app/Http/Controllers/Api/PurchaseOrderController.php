@@ -22,6 +22,38 @@ class PurchaseOrderController extends Controller
 {
     private const MAX_TOTAL_CENTS = 9999999999999999;
 
+    public function lookups(Request $request): JsonResponse
+    {
+        $this->authorizeAccess($request, 'purchase_order.view');
+
+        return response()->json([
+            'message' => 'Referensi purchase order berhasil diambil.',
+            'data' => [
+                'suppliers' => Supplier::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->limit(250)
+                    ->get(['id', 'name'])
+                    ->map(fn (Supplier $supplier): array => [
+                        'id' => $supplier->id,
+                        'name' => $supplier->name,
+                    ])
+                    ->values(),
+                'ingredients' => Ingredient::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->limit(500)
+                    ->get(['id', 'name', 'unit'])
+                    ->map(fn (Ingredient $ingredient): array => [
+                        'id' => $ingredient->id,
+                        'name' => $ingredient->name,
+                        'unit' => $ingredient->unit,
+                    ])
+                    ->values(),
+            ],
+        ]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $this->authorizeAccess($request, 'purchase_order.view');
