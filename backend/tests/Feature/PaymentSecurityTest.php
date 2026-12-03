@@ -102,9 +102,14 @@ class PaymentSecurityTest extends TestCase
 
         $response->assertCreated();
 
+        $cashShift = CashShift::query()
+            ->where('cashier_id', $user->id)
+            ->firstOrFail();
+
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
             'verified_by' => $user->id,
+            'cash_shift_id' => $cashShift->id,
             'method' => 'CASH',
             'amount' => 15000,
             'cash_received' => 20000,
@@ -126,6 +131,7 @@ class PaymentSecurityTest extends TestCase
         $this->assertSame(15000, $auditLog->metadata['amount']);
         $this->assertSame(20000, $auditLog->metadata['cash_received']);
         $this->assertSame(5000, $auditLog->metadata['change_amount']);
+        $this->assertSame($cashShift->id, $auditLog->metadata['cash_shift_id']);
     }
 
     public function test_cash_payment_requires_an_open_cashier_shift(): void
