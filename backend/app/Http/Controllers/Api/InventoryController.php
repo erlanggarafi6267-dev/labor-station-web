@@ -390,10 +390,24 @@ class InventoryController extends Controller
             );
 
             $stockMilli = $this->toMilliUnits($ingredient->current_stock);
-            $inventoryValueCents = StockCost::inventoryValueCents(
-                $stockMilli,
-                $unitCostCents
-            );
+            if ($stockMilli === null) {
+                throw ValidationException::withMessages([
+                    'average_unit_cost' => ['Saldo stok tidak valid; cost basis tidak dapat diterapkan.'],
+                ]);
+            }
+
+            try {
+                $inventoryValueCents = StockCost::inventoryValueCents(
+                    $stockMilli,
+                    $unitCostCents
+                );
+            } catch (\\OverflowException) {
+                throw ValidationException::withMessages([
+                    'average_unit_cost' => [
+                        'Nilai persediaan melebihi batas perhitungan yang aman. Periksa saldo atau harga satuan.',
+                    ],
+                ]);
+            }
 
             return [
                 'id' => $ingredient->id,
