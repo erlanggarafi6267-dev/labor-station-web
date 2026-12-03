@@ -174,8 +174,8 @@ export default function StockOpnamePage() {
         const user = payload.user ?? payload;
         const permissions: string[] = user.permissions || [];
         const owner = user.role === "owner";
-        const canView = owner || permissions.includes("inventory.view");
         const manage = owner || permissions.includes("inventory.stock.manage");
+        const canView = owner || permissions.includes("inventory.view") || manage;
 
         if (!canView) {
           if (active) {
