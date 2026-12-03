@@ -356,6 +356,13 @@ class ProductRecipeFeatureTest extends TestCase
             'unit_price' => 10000,
             'quantity' => 3,
             'subtotal' => 30000,
+            'recipe_snapshot' => [[
+                'ingredient_id' => $ingredient->id,
+                'ingredient_name_snapshot' => $ingredient->name,
+                'temperature_key' => 'ICED',
+                'quantity_per_unit' => '0.750',
+                'unit_snapshot' => $ingredient->unit,
+            ]],
         ]);
 
         $response = $this->actingAs($owner, 'sanctum')
@@ -401,6 +408,7 @@ class ProductRecipeFeatureTest extends TestCase
             'unit_price' => 30000,
             'quantity' => 1,
             'subtotal' => 30000,
+            'recipe_snapshot' => [],
         ]);
 
         $response = $this->actingAs($owner, 'sanctum')
