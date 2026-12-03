@@ -296,6 +296,35 @@ class StockOpnameSecurityTest extends TestCase
         $this->assertDatabaseCount('stock_opname_items', 1);
     }
 
+    public function test_idempotency_key_cannot_be_replayed_by_another_user(): void
+    {
+        $firstManager = $this->createStaff('opname-idempotency-owner@example.com', [
+            'inventory.stock.manage',
+        ]);
+        $secondManager = $this->createStaff('opname-idempotency-other@example.com', [
+            'inventory.stock.manage',
+        ]);
+        $ingredient = $this->createIngredient('Gula Idempotency Owner', '5.000');
+        $key = (string) Str::uuid();
+        $payload = $this->payload([
+            ['ingredient_id' => $ingredient->id, 'counted_quantity' => '4.000'],
+        ], $key);
+
+        $first = $this->actingAs($firstManager, 'sanctum')
+            ->postJson('/api/inventory/opnames', $payload)
+            ->assertCreated();
+
+        $this->actingAs($secondManager, 'sanctum')
+            ->postJson('/api/inventory/opnames', $payload)
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('stock_opnames', 1);
+        $this->assertDatabaseHas('stock_opnames', [
+            'id' => $first->json('data.id'),
+            'created_by' => $firstManager->id,
+        ]);
+    }
+
     public function test_duplicate_ingredients_and_invalid_precision_are_rejected(): void
     {
         $manager = $this->createStaff('opname-invalid@example.com', [
