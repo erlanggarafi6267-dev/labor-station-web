@@ -380,7 +380,6 @@ class PurchaseOrderController extends Controller
         $order = DB::transaction(function () use ($actorId, $id): PurchaseOrder {
             $actor = $this->lockActor($actorId, 'purchase_order.approve');
             $order = PurchaseOrder::query()
-                ->with('supplier')
                 ->lockForUpdate()
                 ->findOrFail($id);
 
@@ -390,7 +389,11 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
-            if (!$order->supplier || !$order->supplier->is_active) {
+            $supplier = Supplier::query()
+                ->lockForUpdate()
+                ->findOrFail($order->supplier_id);
+
+            if (!$supplier->is_active) {
                 throw ValidationException::withMessages([
                     'supplier_id' => ['Pemasok harus aktif saat purchase order disetujui.'],
                 ]);
@@ -438,6 +441,8 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
+            $previousStatus = $order->status;
+
             $order->update([
                 'status' => 'CANCELLED',
                 'cancelled_by' => $actor->id,
@@ -449,7 +454,7 @@ class PurchaseOrderController extends Controller
                 'CANCEL_PURCHASE_ORDER',
                 $order,
                 [
-                    'previous_status' => $order->getOriginal('status'),
+                    'previous_status' => $previousStatus,
                     'status' => 'CANCELLED',
                 ]
             );
