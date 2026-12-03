@@ -119,7 +119,7 @@ export default function SuppliersPage() {
         const user = payload.user ?? payload;
         const permissions: string[] = user.permissions || [];
         const owner = user.role === "owner";
-        const canView = owner || permissions.includes("supplier.view") || permissions.includes("supplier.manage");
+        const canView = owner || permissions.includes("supplier.view");
 
         if (!canView) {
           if (active) {
