@@ -264,28 +264,50 @@ class StockReceiptController extends Controller
         $idempotencyKey = $validated['idempotency_key'];
 
         $fingerprintItems = array_map(
-            fn (array $line): array => [
-                'ingredient_id' => $line['ingredient_id'],
-                'purchase_order_item_id' => $line['purchase_order_item_id'],
-                'quantity_milli' => $line['quantity_milli'],
-                'unit_cost_cents' => $line['unit_cost_cents'],
-            ],
+            function (array $line) use ($purchaseOrderId): array {
+                if ($purchaseOrderId !== null) {
+                    return [
+                        'purchase_order_item_id' => $line['purchase_order_item_id'],
+                        'quantity_milli' => $line['quantity_milli'],
+                    ];
+                }
+
+                // Preserve the exact pre-PO fingerprint for legacy manual
+                // receipt retries already persisted in the database.
+                return [
+                    'ingredient_id' => $line['ingredient_id'],
+                    'quantity_milli' => $line['quantity_milli'],
+                    'unit_cost_cents' => $line['unit_cost_cents'],
+                ];
+            },
             $preparedItems
         );
         usort(
             $fingerprintItems,
-            fn (array $left, array $right): int => ($left['purchase_order_item_id'] ?? $left['ingredient_id'] ?? 0) <=> ($right['purchase_order_item_id'] ?? $right['ingredient_id'] ?? 0)
+            fn (array $left, array $right): int => (
+                $left['purchase_order_item_id'] ?? $left['ingredient_id']
+            ) <=> (
+                $right['purchase_order_item_id'] ?? $right['ingredient_id']
+            )
         );
 
-        $requestHash = hash('sha256', json_encode([
+        $requestHashPayload = [
             'supplier_id' => $supplierId,
-            'purchase_order_id' => $purchaseOrderId,
             'supplier_key' => $supplierKey,
             'supplier_invoice_number' => $supplierInvoice,
             'received_at' => $receivedAt->toIso8601String(),
             'notes' => isset($validated['notes']) ? trim($validated['notes']) : null,
             'items' => $fingerprintItems,
-        ], JSON_THROW_ON_ERROR));
+        ];
+
+        if ($purchaseOrderId !== null) {
+            $requestHashPayload['purchase_order_id'] = $purchaseOrderId;
+        }
+
+        $requestHash = hash(
+            'sha256',
+            json_encode($requestHashPayload, JSON_THROW_ON_ERROR)
+        );
 
         try {
             $receipt = DB::transaction(function () use (
