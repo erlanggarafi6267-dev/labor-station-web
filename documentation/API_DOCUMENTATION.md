@@ -282,3 +282,24 @@ Purchase order dibuat sebagai `DRAFT`. Hanya pengguna dengan `purchase_order.app
 Status otomatis berubah menjadi `PARTIALLY_RECEIVED` atau `RECEIVED`. Pembatalan setelah penerimaan parsial mempertahankan kuantitas dan riwayat penerimaan yang telah terjadi, serta memblokir penerimaan lanjutan.
 
 Detail aturan dan state machine tersedia di [Purchase Orders](PURCHASE_ORDERS.md).
+
+## 13. Cashier Shift & Drawer API
+
+Semua endpoint membutuhkan autentikasi Sanctum.
+
+| Method | Endpoint | Permission | Keterangan |
+|---|---|---|---|
+| GET | `/cash-shifts/current` | `cash_shift.view` | Shift aktif pengguna saat ini |
+| GET | `/cash-shifts` | `cash_shift.view` | Riwayat shift; staff hanya miliknya, Owner seluruhnya |
+| GET | `/cash-shifts/{id}` | `cash_shift.view` | Detail dan pergerakan kas |
+| POST | `/cash-shifts/open` | `cash_shift.manage` | Membuka shift dengan UUID idempotency key |
+| POST | `/cash-shifts/{id}/movements` | `cash_shift.manage` | Mencatat kas IN/OUT |
+| POST | `/cash-shifts/{id}/close` | `cash_shift.manage` | Menutup dan merekonsiliasi shift |
+
+Permission `cash_shift.manage` mencakup akses baca. Setiap kasir hanya dapat mengelola shift sendiri; Owner dapat mengelola seluruh shift.
+
+Pembayaran method CASH wajib ditautkan ke shift OPEN kasir. Pembayaran non-tunai tidak memerlukan shift. Refund offline menggunakan CASH, sehingga membutuhkan shift OPEN dan saldo kas yang cukup.
+
+Saldo ekspektasi dihitung server dari modal awal + pembayaran CASH + kas masuk - refund CASH - kas keluar. API mengirim nominal Rupiah sebagai string integer untuk mempertahankan presisi. Browser tidak menentukan saldo ekspektasi atau variance.
+
+Detail lifecycle tersedia di [Cashier Shifts](CASHIER_SHIFTS.md).
