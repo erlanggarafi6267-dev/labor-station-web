@@ -336,7 +336,15 @@ class PurchaseOrderFeatureTest extends TestCase
 
         $this->actingAs($viewer, 'sanctum')
             ->getJson('/api/purchase-orders')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonMissingPath('data.data.0.subtotal');
+
+        $this->actingAs($viewer, 'sanctum')
+            ->getJson("/api/purchase-orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.subtotal')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total');
 
         $this->actingAs($viewer, 'sanctum')
             ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
