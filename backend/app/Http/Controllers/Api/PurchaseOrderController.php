@@ -75,8 +75,9 @@ class PurchaseOrderController extends Controller
                     $query->where(function ($nested) use ($search) {
                         $nested
                             ->whereRaw('LOWER(po_number) LIKE ?', ['%' . $search . '%'])
-                            ->orWhereHas('supplier', fn ($supplierQuery) =>
-                                $supplierQuery->whereRaw('LOWER(name) LIKE ?', ['%' . $search . '%'])
+                            ->orWhereRaw(
+                                'LOWER(supplier_name_snapshot) LIKE ?',
+                                ['%' . $search . '%']
                             );
                     });
                 }
