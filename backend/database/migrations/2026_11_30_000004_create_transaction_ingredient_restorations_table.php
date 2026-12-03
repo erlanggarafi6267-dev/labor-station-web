@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -29,6 +30,10 @@ return new class extends Migration
             $table->string('unit_snapshot', 30);
             $table->timestamps();
         });
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE transaction_ingredient_restorations ADD CONSTRAINT transaction_ingredient_restorations_quantity_positive_check CHECK (quantity > 0)');
+        }
+
     }
 
     public function down(): void
