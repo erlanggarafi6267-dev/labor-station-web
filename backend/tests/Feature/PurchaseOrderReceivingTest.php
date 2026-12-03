@@ -366,4 +366,39 @@ class PurchaseOrderReceivingTest extends TestCase
             'current_stock' => '12.000',
         ]);
     }
+
+    public function test_stock_receiver_cannot_receive_against_purchase_order_without_view_permission(): void
+    {
+        $manager = $this->createUser('po-receive-owner@example.com', [
+            'purchase_order.manage',
+            'purchase_order.approve',
+        ]);
+        $supplier = $this->createSupplier($manager);
+        $ingredient = $this->createIngredient();
+        $order = $this->createApprovedOrder($manager, $supplier, $ingredient);
+
+        $receiver = $this->createUser('po-receive-no-view@example.com', [
+            'inventory.stock.manage',
+        ]);
+
+        $this->actingAs($receiver, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receivePayload(
+                $order['order_id'],
+                $order['item_id'],
+                '1.000'
+            ))
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('purchase_order_items', [
+            'id' => $order['item_id'],
+            'received_quantity' => '0.000',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.000',
+        ]);
+    }
+
 }
