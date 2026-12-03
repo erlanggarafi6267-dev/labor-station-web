@@ -180,7 +180,11 @@ export default function PurchaseOrdersPage() {
   }, []);
 
   useEffect(() => {
-    if (initialized) void loadOrders();
+    if (!initialized) return;
+
+    queueMicrotask(() => {
+      void loadOrders();
+    });
   }, [initialized, loadOrders]);
 
   const openCreate = () => {
