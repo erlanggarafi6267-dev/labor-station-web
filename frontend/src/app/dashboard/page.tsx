@@ -104,6 +104,7 @@ const PREFERENCE_ITEMS: {
 const navigation = [
   { label: "Dashboard", icon: "▦", href: "/dashboard", active: true },
   { label: "Transaksi", icon: "▤", href: "/dashboard/transactions" },
+  { label: "Shift Kasir", icon: "▣", href: "/dashboard/cash-shifts" },
   { label: "Riwayat Transaksi", icon: "◷", href: "/dashboard/history" },
   { label: "Produk", icon: "◈", href: "/dashboard/products" },
   { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
