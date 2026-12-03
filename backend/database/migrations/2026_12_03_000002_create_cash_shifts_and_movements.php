@@ -94,6 +94,14 @@ return new class extends Migration
                 "ALTER TABLE cash_movements ADD CONSTRAINT cash_movements_amount_positive_check "
                 . "CHECK (amount > 0)"
             );
+            DB::statement(
+                "ALTER TABLE payments ADD CONSTRAINT payments_cash_shift_method_check "
+                . "CHECK (cash_shift_id IS NULL OR method = 'CASH')"
+            );
+            DB::statement(
+                "ALTER TABLE refunds ADD CONSTRAINT refunds_cash_shift_method_check "
+                . "CHECK (cash_shift_id IS NULL OR method = 'CASH')"
+            );
         }
     }
 
@@ -101,6 +109,8 @@ return new class extends Migration
     {
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE cash_movements DROP CONSTRAINT IF EXISTS cash_movements_amount_positive_check');
+            DB::statement('ALTER TABLE refunds DROP CONSTRAINT IF EXISTS refunds_cash_shift_method_check');
+            DB::statement('ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_cash_shift_method_check');
             DB::statement('ALTER TABLE cash_movements DROP CONSTRAINT IF EXISTS cash_movements_type_check');
             DB::statement('ALTER TABLE cash_shifts DROP CONSTRAINT IF EXISTS cash_shifts_lifecycle_check');
             DB::statement('ALTER TABLE cash_shifts DROP CONSTRAINT IF EXISTS cash_shifts_status_check');
