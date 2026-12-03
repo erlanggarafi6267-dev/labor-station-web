@@ -11,6 +11,13 @@ type ApiResult<T = unknown> = {
 };
 
 type SupplierOption = { id: number; name: string };
+type PurchaseOrderOption = {
+  id: number;
+  po_number: string;
+  supplier: { id: number; name: string } | null;
+  status: "APPROVED" | "PARTIALLY_RECEIVED";
+  subtotal: string;
+};
 
 type IngredientOption = {
   id: number;
@@ -21,6 +28,7 @@ type IngredientOption = {
 
 type ReceiptItemInput = {
   ingredient_id: string;
+  purchase_order_item_id?: string;
   quantity: string;
   unit_cost: string;
 };
@@ -111,6 +119,8 @@ export default function StockReceiptsPage() {
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [canViewSuppliers, setCanViewSuppliers] = useState(false);
+  const [canViewPurchaseOrders, setCanViewPurchaseOrders] = useState(false);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderOption[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [pagination, setPagination] = useState<Pagination>({
     current_page: 1,
@@ -119,6 +129,7 @@ export default function StockReceiptsPage() {
   });
   const [page, setPage] = useState(1);
 
+  const [purchaseOrderId, setPurchaseOrderId] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [supplierInvoice, setSupplierInvoice] = useState("");
@@ -155,10 +166,22 @@ export default function StockReceiptsPage() {
     setError("");
 
     try {
-      const [ingredientResult, receiptResult, supplierResult] = await Promise.all([
+      const [
+        ingredientResult,
+        receiptResult,
+        supplierResult,
+        approvedOrderResult,
+        partialOrderResult,
+      ] = await Promise.all([
         request("/inventory?status=active&per_page=100"),
         request("/inventory/receipts?per_page=15&page=" + page),
         canViewSuppliers ? request("/suppliers/lookup") : Promise.resolve({ data: [] }),
+        canViewPurchaseOrders
+          ? request("/purchase-orders?status=APPROVED&per_page=100")
+          : Promise.resolve({ data: { data: [] } }),
+        canViewPurchaseOrders
+          ? request("/purchase-orders?status=PARTIALLY_RECEIVED&per_page=100")
+          : Promise.resolve({ data: { data: [] } }),
       ]);
 
       const ingredientPage = ingredientResult.data as { data?: IngredientOption[] } | undefined;
@@ -172,6 +195,9 @@ export default function StockReceiptsPage() {
       setIngredients(Array.isArray(ingredientPage?.data) ? ingredientPage.data : []);
       const supplierData = supplierResult.data as SupplierOption[] | undefined;
       setSuppliers(Array.isArray(supplierData) ? supplierData : []);
+      const approvedOrders = (approvedOrderResult.data as { data?: PurchaseOrderOption[] } | undefined)?.data || [];
+      const partialOrders = (partialOrderResult.data as { data?: PurchaseOrderOption[] } | undefined)?.data || [];
+      setPurchaseOrders([...approvedOrders, ...partialOrders]);
       setReceipts(Array.isArray(receiptPage?.data) ? receiptPage.data : []);
       setPagination({
         current_page: Number(receiptPage?.current_page || 1),
@@ -183,7 +209,7 @@ export default function StockReceiptsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canViewSuppliers, page, request]);
+  }, [canViewPurchaseOrders, canViewSuppliers, page, request]);
 
   useEffect(() => {
     let active = true;
@@ -206,6 +232,7 @@ export default function StockReceiptsPage() {
         const canView = owner || permissions.includes("inventory.view");
         const canReceive = owner || permissions.includes("inventory.stock.manage");
         const canViewSupplierDirectory = owner || permissions.includes("supplier.view") || permissions.includes("supplier.manage");
+        const canViewPurchaseOrderList = owner || permissions.includes("purchase_order.view") || permissions.includes("purchase_order.manage") || permissions.includes("purchase_order.approve");
 
         if (!active) return;
 
@@ -217,6 +244,7 @@ export default function StockReceiptsPage() {
         }
 
         setCanViewSuppliers(canViewSupplierDirectory);
+        setCanViewPurchaseOrders(canViewPurchaseOrderList);
         setAuthorized(true);
         setAuthenticated(true);
       } catch {
@@ -286,20 +314,30 @@ export default function StockReceiptsPage() {
         method: "POST",
         body: JSON.stringify({
           idempotency_key: requestKey,
-          ...(supplierId ? { supplier_id: Number(supplierId) } : { supplier_name: supplierName.trim() }),
+          ...(purchaseOrderId
+            ? { purchase_order_id: Number(purchaseOrderId) }
+            : supplierId
+              ? { supplier_id: Number(supplierId) }
+              : { supplier_name: supplierName.trim() }),
           supplier_invoice_number: supplierInvoice.trim() || null,
           received_at: receivedAt,
           notes: notes.trim() || null,
-          items: items.map((item) => ({
-            ingredient_id: Number(item.ingredient_id),
-            quantity: item.quantity,
-            unit_cost: item.unit_cost,
-          })),
+          items: items.map((item) => purchaseOrderId
+            ? {
+                purchase_order_item_id: Number(item.purchase_order_item_id),
+                quantity: item.quantity,
+              }
+            : {
+                ingredient_id: Number(item.ingredient_id),
+                quantity: item.quantity,
+                unit_cost: item.unit_cost,
+              }),
         }),
       });
 
       setSuccess("Penerimaan stok berhasil disimpan. Saldo inventaris sudah diperbarui.");
       setIdempotencyKey("");
+      setPurchaseOrderId("");
       setSupplierId("");
       setSupplierName("");
       setSupplierInvoice("");
