@@ -108,9 +108,14 @@ class RefundSecurityTest extends TestCase
             ->assertJsonMissingPath('data.transaction_id')
             ->assertJsonMissingPath('data.processed_by');
 
+        $cashShift = CashShift::query()
+            ->where('cashier_id', $cashier->id)
+            ->firstOrFail();
+
         $this->assertDatabaseHas('refunds', [
             'transaction_id' => $transaction->id,
             'processed_by' => $cashier->id,
+            'cash_shift_id' => $cashShift->id,
             'amount' => 15000,
             'method' => 'CASH',
             'reason' => 'Pelanggan membatalkan pesanan.',
