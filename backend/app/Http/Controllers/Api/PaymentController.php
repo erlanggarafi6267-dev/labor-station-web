@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\CashShift;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\CashDrawerLedger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentController extends Controller
 {
-    public function store(Request $request, string $id): JsonResponse
+    public function store(Request $request, string $id, CashDrawerLedger $cashLedger): JsonResponse
     {
         $validated = $request->validate([
             'method' => [
@@ -41,7 +42,8 @@ class PaymentController extends Controller
         $transaction = DB::transaction(function () use (
             $id,
             $validated,
-            $actorId
+            $actorId,
+            $cashLedger
         ) {
             /*
              * Lock actor terlebih dahulu.
@@ -155,6 +157,7 @@ class PaymentController extends Controller
                     ]);
                 }
 
+                $cashLedger->assertCanAddCash($cashShift, $total, 'cash_shift');
                 $cashReceived = (int) $validated['cash_received'];
 
                 if ($cashReceived < $total) {
