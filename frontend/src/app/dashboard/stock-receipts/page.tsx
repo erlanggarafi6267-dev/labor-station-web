@@ -10,6 +10,8 @@ type ApiResult<T = unknown> = {
   errors?: Record<string, string[]>;
 };
 
+type SupplierOption = { id: number; name: string };
+
 type IngredientOption = {
   id: number;
   name: string;
@@ -42,6 +44,7 @@ type ReceiptItem = {
 type Receipt = {
   id: number;
   receipt_number: string;
+  supplier_id?: number | null;
   supplier_name: string;
   supplier_invoice_number: string | null;
   received_at: string;
@@ -106,6 +109,8 @@ export default function StockReceiptsPage() {
   const [success, setSuccess] = useState("");
 
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [canViewSuppliers, setCanViewSuppliers] = useState(false);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [pagination, setPagination] = useState<Pagination>({
     current_page: 1,
@@ -114,6 +119,7 @@ export default function StockReceiptsPage() {
   });
   const [page, setPage] = useState(1);
 
+  const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [supplierInvoice, setSupplierInvoice] = useState("");
   const [receivedAt, setReceivedAt] = useState("");
@@ -149,9 +155,10 @@ export default function StockReceiptsPage() {
     setError("");
 
     try {
-      const [ingredientResult, receiptResult] = await Promise.all([
+      const [ingredientResult, receiptResult, supplierResult] = await Promise.all([
         request("/inventory?status=active&per_page=100"),
         request("/inventory/receipts?per_page=15&page=" + page),
+        canViewSuppliers ? request("/suppliers/lookup") : Promise.resolve({ data: [] }),
       ]);
 
       const ingredientPage = ingredientResult.data as { data?: IngredientOption[] } | undefined;
@@ -163,6 +170,8 @@ export default function StockReceiptsPage() {
       } | undefined;
 
       setIngredients(Array.isArray(ingredientPage?.data) ? ingredientPage.data : []);
+      const supplierData = supplierResult.data as SupplierOption[] | undefined;
+      setSuppliers(Array.isArray(supplierData) ? supplierData : []);
       setReceipts(Array.isArray(receiptPage?.data) ? receiptPage.data : []);
       setPagination({
         current_page: Number(receiptPage?.current_page || 1),
@@ -174,7 +183,7 @@ export default function StockReceiptsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, request]);
+  }, [canViewSuppliers, page, request]);
 
   useEffect(() => {
     let active = true;
@@ -196,6 +205,7 @@ export default function StockReceiptsPage() {
         const permissions = user?.permissions || [];
         const canView = owner || permissions.includes("inventory.view");
         const canReceive = owner || permissions.includes("inventory.stock.manage");
+        const canViewSupplierDirectory = owner || permissions.includes("supplier.view") || permissions.includes("supplier.manage");
 
         if (!active) return;
 
@@ -206,6 +216,7 @@ export default function StockReceiptsPage() {
           return;
         }
 
+        setCanViewSuppliers(canViewSupplierDirectory);
         setAuthorized(true);
         setAuthenticated(true);
       } catch {
@@ -275,7 +286,7 @@ export default function StockReceiptsPage() {
         method: "POST",
         body: JSON.stringify({
           idempotency_key: requestKey,
-          supplier_name: supplierName.trim(),
+          ...(supplierId ? { supplier_id: Number(supplierId) } : { supplier_name: supplierName.trim() }),
           supplier_invoice_number: supplierInvoice.trim() || null,
           received_at: receivedAt,
           notes: notes.trim() || null,
@@ -289,6 +300,8 @@ export default function StockReceiptsPage() {
 
       setSuccess("Penerimaan stok berhasil disimpan. Saldo inventaris sudah diperbarui.");
       setIdempotencyKey("");
+      setSupplierId("");
+      setSupplierName("");
       setSupplierInvoice("");
       setNotes("");
       setItems([emptyItem()]);
@@ -358,6 +371,9 @@ export default function StockReceiptsPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <Link href="/dashboard/suppliers" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
+              Pemasok
+            </Link>
             <Link href="/dashboard/inventory" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
               ← Inventaris
             </Link>
@@ -388,20 +404,45 @@ export default function StockReceiptsPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="space-y-2 sm:col-span-2">
-                <span className="text-sm font-bold text-[#69452d]">Nama pemasok *</span>
-                <input
-                  required
-                  maxLength={150}
-                  value={supplierName}
-                  onChange={(event) => {
-                    setIdempotencyKey("");
-                    setSupplierName(event.target.value);
-                  }}
-                  placeholder="Contoh: Supplier Kopi Nusantara"
-                  className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#8b6140] focus:ring-2 focus:ring-[#ead8c6]"
-                />
-              </label>
+              {canViewSuppliers && (
+                <label className="space-y-2 sm:col-span-2">
+                  <span className="text-sm font-bold text-[#69452d]">Pemasok terdaftar (opsional)</span>
+                  <select
+                    value={supplierId}
+                    onChange={(event) => {
+                      setIdempotencyKey("");
+                      setSupplierId(event.target.value);
+                      if (event.target.value) setSupplierName("");
+                    }}
+                    className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none focus:border-[#8b6140]"
+                  >
+                    <option value="">Pilih pemasok atau isi nama manual</option>
+                    {suppliers.map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+                    ))}
+                  </select>
+                  <span className="block text-xs text-[#92775f]">
+                    Pemasok nonaktif tidak tersedia. Nama dan identitas pemasok terdaftar ditentukan server.
+                    {" "}<Link href="/dashboard/suppliers" className="font-bold underline">Kelola pemasok</Link>
+                  </span>
+                </label>
+              )}
+              {!supplierId && (
+                <label className="space-y-2 sm:col-span-2">
+                  <span className="text-sm font-bold text-[#69452d]">Nama pemasok manual *</span>
+                  <input
+                    required
+                    maxLength={150}
+                    value={supplierName}
+                    onChange={(event) => {
+                      setIdempotencyKey("");
+                      setSupplierName(event.target.value);
+                    }}
+                    placeholder="Contoh: Supplier Kopi Nusantara"
+                    className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#8b6140] focus:ring-2 focus:ring-[#ead8c6]"
+                  />
+                </label>
+              )}
 
               <label className="space-y-2">
                 <span className="text-sm font-bold text-[#69452d]">Nomor faktur pemasok</span>
