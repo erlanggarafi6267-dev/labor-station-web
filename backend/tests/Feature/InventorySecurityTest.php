@@ -195,8 +195,8 @@ class InventorySecurityTest extends TestCase
 
         $response = $this->actingAs($user, 'sanctum')
             ->putJson("/api/inventory/{$ingredient->id}", [
-                'name' => $ingredient->name,
-                'unit' => 'kilogram',
+                'name' => $ingredient->name . ' Updated',
+                'unit' => 'gram',
                 'minimum_stock' => '3.500',
                 'is_active' => true,
             ]);
@@ -205,7 +205,8 @@ class InventorySecurityTest extends TestCase
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
-            'unit' => 'kilogram',
+            'name' => $ingredient->name . ' Updated',
+            'unit' => 'gram',
             'minimum_stock' => '3.500',
             'current_stock' => '10.000',
         ]);
@@ -588,4 +589,34 @@ class InventorySecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+
+    public function test_ingredient_unit_cannot_change_after_stock_history_exists(): void
+    {
+        $user = $this->createStaff(
+            'inventory-unit-history@example.com',
+            ['inventory.manage']
+        );
+        $ingredient = $this->createIngredient('10.000');
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [
+                'name' => $ingredient->name,
+                'unit' => 'kilogram',
+                'minimum_stock' => '2.000',
+                'is_active' => true,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('unit');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_INGREDIENT',
+            'entity_id' => $ingredient->id,
+        ]);
+    }
+
 }
