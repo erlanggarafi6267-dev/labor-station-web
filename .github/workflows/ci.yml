@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - feature/offline-refund-module
+      - feature/supplier-management
 
 permissions:
   contents: read
