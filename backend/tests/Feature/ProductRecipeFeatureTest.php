@@ -244,6 +244,7 @@ class ProductRecipeFeatureTest extends TestCase
             'ingredient_id' => $active->id,
             'temperature_key' => 'HOT',
             'quantity_per_unit' => '1.000',
+            'unit_snapshot' => $active->unit,
         ]);
 
         $this->actingAs($owner, 'sanctum')
@@ -314,6 +315,7 @@ class ProductRecipeFeatureTest extends TestCase
             'ingredient_id' => $ingredient->id,
             'temperature_key' => 'ICED',
             'quantity_per_unit' => '1.000',
+            'unit_snapshot' => $ingredient->unit,
         ]);
 
         $this->actingAs($owner, 'sanctum')
@@ -341,6 +343,7 @@ class ProductRecipeFeatureTest extends TestCase
             'ingredient_id' => $ingredient->id,
             'temperature_key' => 'ICED',
             'quantity_per_unit' => '0.750',
+            'unit_snapshot' => $ingredient->unit,
         ]);
 
         $transaction = $this->createReadyPaidTransaction($owner);
@@ -385,6 +388,7 @@ class ProductRecipeFeatureTest extends TestCase
             'ingredient_id' => $hotIngredient->id,
             'temperature_key' => 'HOT',
             'quantity_per_unit' => '1.000',
+            'unit_snapshot' => $hotIngredient->unit,
         ]);
 
         $transaction = $this->createReadyPaidTransaction($owner);
