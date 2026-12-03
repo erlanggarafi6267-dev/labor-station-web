@@ -84,7 +84,7 @@ function stockNumber(value: number | string): string {
 }
 
 function moneyCents(value: string | null): number | null {
-  if (value === null || !/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(value)) {
+  if (value === null || !/^\d{1,12}(?:\.\d{1,2})?$/.test(value)) {
     return null;
   }
 
