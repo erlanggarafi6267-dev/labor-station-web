@@ -52,9 +52,14 @@ type Paginated<T> = { data: T[]; total: number; current_page: number; last_page:
 const rupiah = (value: string | number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(value || 0));
 const emptyItem = (): FormItem => ({ ingredient_id: "", quantity: "1.000", unit_cost: "0.00" });
+const localToday = () => {
+  const date = new Date();
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 10);
+};
 const emptyForm = (): OrderForm => ({
   supplier_id: "",
-  ordered_at: new Date().toISOString().slice(0, 10),
+  ordered_at: localToday(),
   expected_at: "",
   notes: "",
   items: [emptyItem()],
@@ -82,6 +87,7 @@ export default function PurchaseOrdersPage() {
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
+  const [initialized, setInitialized] = useState(false);
   const [canManage, setCanManage] = useState(false);
   const [canApprove, setCanApprove] = useState(false);
   const [searchInput, setSearchInput] = useState("");
@@ -160,7 +166,7 @@ export default function PurchaseOrdersPage() {
           setIngredients(lookupPayload?.data?.ingredients || []);
           setCanManage(owner || permissions.includes("purchase_order.manage"));
           setCanApprove(owner || permissions.includes("purchase_order.approve"));
-          void loadOrders();
+          setInitialized(true);
         }
       } catch (cause) {
         if (active) {
@@ -171,7 +177,11 @@ export default function PurchaseOrdersPage() {
     }
     void initialize();
     return () => { active = false; };
-  }, [loadOrders]);
+  }, []);
+
+  useEffect(() => {
+    if (initialized) void loadOrders();
+  }, [initialized, loadOrders]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -418,6 +428,14 @@ export default function PurchaseOrdersPage() {
                     </div>;
                   })}
                 </div>
+              </div>
+
+              <div className="rounded-xl bg-[#f4e9dc] p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#92775f]">Estimasi nilai purchase order</p>
+                <p className="mt-1 text-2xl font-black text-[#543923]">
+                  {rupiah(form.items.reduce((total, item) => total + (Number(item.quantity) || 0) * (Number(item.unit_cost) || 0), 0))}
+                </p>
+                <p className="mt-1 text-xs text-[#92775f]">Nilai final dihitung ulang oleh server saat draft disimpan.</p>
               </div>
 
               <label className="block text-sm font-semibold">Catatan
