@@ -66,6 +66,8 @@ class PurchaseOrderController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
+        $canViewCosts = $this->canViewCosts($request->user());
+
         $orders = PurchaseOrder::query()
             ->with('supplier:id,name')
             ->withCount(['items', 'stockReceipts'])
@@ -97,7 +99,7 @@ class PurchaseOrderController extends Controller
 
         $orders->setCollection(
             $orders->getCollection()->map(
-                fn (PurchaseOrder $order) => $this->orderPayload($order)
+                fn (PurchaseOrder $order) => $this->orderPayload($order, false, $canViewCosts)
             )
         );
 
@@ -110,6 +112,7 @@ class PurchaseOrderController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $this->authorizeAccess($request, 'purchase_order.view');
+        $canViewCosts = $this->canViewCosts($request->user());
 
         $order = PurchaseOrder::query()
             ->with([
@@ -124,7 +127,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Detail purchase order berhasil diambil.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $canViewCosts),
         ]);
     }
 
@@ -256,8 +259,7 @@ class PurchaseOrderController extends Controller
                     [
                         'supplier_id' => $supplier->id,
                         'item_count' => count($prepared),
-                        'subtotal' => $order->subtotal,
-                        'status' => 'DRAFT',
+                                    'status' => 'DRAFT',
                     ]
                 );
 
@@ -661,7 +663,18 @@ class PurchaseOrderController extends Controller
             . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
-    private function orderPayload(PurchaseOrder $order, bool $includeItems = false): array
+    private function canViewCosts(User $user): bool
+    {
+        return $user->role?->slug === 'owner'
+            || $user->hasPermission('purchase_order.manage')
+            || $user->hasPermission('purchase_order.approve');
+    }
+
+    private function orderPayload(
+        PurchaseOrder $order,
+        bool $includeItems = false,
+        bool $includeCosts = false
+    ): array
     {
         $payload = [
             'id' => $order->id,
@@ -684,9 +697,13 @@ class PurchaseOrderController extends Controller
             'cancelled_at' => $order->cancelled_at?->toIso8601String(),
         ];
 
+        if ($includeCosts) {
+            $payload['subtotal'] = $order->subtotal;
+        }
+
         if ($includeItems && $order->relationLoaded('items')) {
             $payload['items'] = $order->items->map(
-                function (PurchaseOrderItem $item): array {
+                function (PurchaseOrderItem $item) use ($includeCosts): array {
                     $orderedMilli = StockQuantity::parse((string) $item->ordered_quantity);
                     $receivedMilli = StockQuantity::parse((string) $item->received_quantity);
 
@@ -694,7 +711,7 @@ class PurchaseOrderController extends Controller
                         throw new \LogicException('Purchase order quantity snapshot is invalid.');
                     }
 
-                    return [
+                    $itemPayload = [
                         'id' => $item->id,
                         'ingredient_id' => $item->ingredient_id,
                         'ingredient_name' => $item->ingredient_name_snapshot,
@@ -704,9 +721,14 @@ class PurchaseOrderController extends Controller
                         'remaining_quantity' => StockQuantity::format(
                             max(0, $orderedMilli - $receivedMilli)
                         ),
-                        'unit_cost' => $item->unit_cost,
-                        'line_total' => $item->line_total,
                     ];
+
+                    if ($includeCosts) {
+                        $itemPayload['unit_cost'] = $item->unit_cost;
+                        $itemPayload['line_total'] = $item->line_total;
+                    }
+
+                    return $itemPayload;
                 }
             )->values()->all();
 
