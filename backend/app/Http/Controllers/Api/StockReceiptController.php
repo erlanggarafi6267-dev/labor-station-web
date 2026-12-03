@@ -845,7 +845,6 @@ class StockReceiptController extends Controller
             'supplier_name' => $receipt->supplier_name,
             'supplier_invoice_number' => $receipt->supplier_invoice_number,
             'received_at' => $receipt->received_at?->toIso8601String(),
-            'total_amount' => $receipt->total_amount,
             'notes' => $receipt->notes,
             'received_by' => $receipt->relationLoaded('receivedBy') && $receipt->receivedBy
                 ? [
