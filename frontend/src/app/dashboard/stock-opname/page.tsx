@@ -208,24 +208,6 @@ export default function StockOpnamePage() {
     );
   }, [ingredients, draftItems, ingredientSearch]);
 
-  const addDraftItem = () => {
-    const ingredientId = Number(selectedIngredientId);
-    const ingredient = ingredients.find((item) => item.id === ingredientId);
-    if (!ingredient || draftItems.some((item) => item.ingredient_id === ingredientId)) return;
-
-    setDraftItems((current) => [
-      ...current,
-      {
-        ingredient_id: ingredientId,
-        counted_quantity: String(ingredient.current_stock),
-      },
-    ]);
-    setSelectedIngredientId("");
-    setCountedQuantity("");
-    setIngredientSearch("");
-    setIdempotencyKey(window.crypto.randomUUID());
-  };
-
   const updateDraftItem = (ingredientId: number, value: string) => {
     setDraftItems((current) => current.map((item) =>
       item.ingredient_id === ingredientId
@@ -475,6 +457,7 @@ export default function StockOpnamePage() {
                       ...current,
                       { ingredient_id: Number(selectedIngredientId), counted_quantity: countedQuantity },
                     ]);
+                    setIdempotencyKey(window.crypto.randomUUID());
                     setSelectedIngredientId("");
                     setCountedQuantity("");
                   }}
