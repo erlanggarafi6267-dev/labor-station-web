@@ -355,7 +355,7 @@ class RefundController extends Controller
                     if (
                         $before === null ||
                         $quantity === null ||
-                        ($before + $quantity) > 99999999999999
+                        ($before + $quantity) > StockQuantity::MAX_MILLI
                     ) {
                         throw ValidationException::withMessages([
                             'stock' => [
