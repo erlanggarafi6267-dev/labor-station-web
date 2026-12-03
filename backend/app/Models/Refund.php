@@ -9,6 +9,7 @@ class Refund extends Model
 {
     protected $fillable = [
         'transaction_id',
+        'cash_shift_id',
         'processed_by',
         'amount',
         'method',
@@ -22,6 +23,11 @@ class Refund extends Model
             'amount' => 'integer',
             'refunded_at' => 'datetime',
         ];
+    }
+
+    public function cashShift(): BelongsTo
+    {
+        return $this->belongsTo(CashShift::class);
     }
 
     public function transaction(): BelongsTo
