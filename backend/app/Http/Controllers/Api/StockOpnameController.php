@@ -34,7 +34,10 @@ class StockOpnameController extends Controller
 
         $opnames = StockOpname::query()
             ->with('creator:id,name')
-            ->withCount('items')
+            ->withCount([
+                'items',
+                'items as adjusted_count' => fn ($query) => $query->whereNotNull('stock_movement_id'),
+            ])
             ->when(
                 isset($validated['status']) && $validated['status'] !== 'ALL',
                 fn ($query) => $query->where('status', $validated['status'])
@@ -503,7 +506,7 @@ class StockOpnameController extends Controller
             'items_count' => (int) ($opname->items_count ?? 0),
             'adjusted_count' => $opname->relationLoaded('items')
                 ? $opname->items->whereNotNull('stock_movement_id')->count()
-                : null,
+                : (int) ($opname->adjusted_count ?? 0),
         ];
 
         if ($includeItems && $opname->relationLoaded('items')) {
