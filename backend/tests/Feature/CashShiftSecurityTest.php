@@ -80,8 +80,8 @@ class CashShiftSecurityTest extends TestCase
             ->postJson('/api/cash-shifts/open', $payload)
             ->assertCreated()
             ->assertJsonPath('data.status', 'OPEN')
-            ->assertJsonPath('data.opening_cash', 75000)
-            ->assertJsonPath('data.expected_cash', 75000);
+            ->assertJsonPath('data.opening_cash', '75000')
+            ->assertJsonPath('data.expected_cash', '75000');
 
         $shiftId = $first->json('data.id');
 
@@ -183,11 +183,11 @@ class CashShiftSecurityTest extends TestCase
         $this->actingAs($cashier, 'sanctum')
             ->getJson('/api/cash-shifts/current')
             ->assertOk()
-            ->assertJsonPath('data.cash_sales', 15000)
-            ->assertJsonPath('data.cash_refunds', 3000)
-            ->assertJsonPath('data.cash_in', 10000)
-            ->assertJsonPath('data.cash_out', 5000)
-            ->assertJsonPath('data.expected_cash', 67000);
+            ->assertJsonPath('data.cash_sales', '15000')
+            ->assertJsonPath('data.cash_refunds', '3000')
+            ->assertJsonPath('data.cash_in', '10000')
+            ->assertJsonPath('data.cash_out', '5000')
+            ->assertJsonPath('data.expected_cash', '67000');
 
         $closed = $this->actingAs($cashier, 'sanctum')
             ->postJson("/api/cash-shifts/{$shiftId}/close", [
@@ -197,8 +197,8 @@ class CashShiftSecurityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'CLOSED')
             ->assertJsonPath('data.expected_cash', 67000)
-            ->assertJsonPath('data.closing_cash', 66000)
-            ->assertJsonPath('data.variance', -1000);
+            ->assertJsonPath('data.closing_cash', '66000')
+            ->assertJsonPath('data.variance', '-1000');
 
         $this->actingAs($cashier, 'sanctum')
             ->postJson("/api/cash-shifts/{$shiftId}/close", [
