@@ -39,6 +39,19 @@ type PurchaseOrder = {
 };
 
 type FormItem = { ingredient_id: string; quantity: string; unit_cost: string };
+type ReceiveItem = {
+  purchase_order_item_id: number;
+  ingredient_name: string;
+  unit: string;
+  remaining_quantity: string;
+  quantity: string;
+};
+type ReceiveForm = {
+  supplier_invoice_number: string;
+  received_at: string;
+  notes: string;
+  items: ReceiveItem[];
+};
 type OrderForm = {
   supplier_id: string;
   ordered_at: string;
@@ -59,6 +72,10 @@ const emptyForm = (): OrderForm => ({
   notes: "",
   items: [emptyItem()],
 });
+const localDateTimeValue = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
 const statusLabel: Record<Status, string> = {
   DRAFT: "Draft",
   APPROVED: "Disetujui",
@@ -84,6 +101,7 @@ export default function PurchaseOrdersPage() {
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [canApprove, setCanApprove] = useState(false);
+  const [canReceive, setCanReceive] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<Status | "all">("all");
@@ -99,6 +117,15 @@ export default function PurchaseOrdersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<OrderForm>(emptyForm());
   const [selected, setSelected] = useState<PurchaseOrder | null>(null);
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [receiveSaving, setReceiveSaving] = useState(false);
+  const [receiveIdempotencyKey, setReceiveIdempotencyKey] = useState("");
+  const [receiveForm, setReceiveForm] = useState<ReceiveForm>({
+    supplier_invoice_number: "",
+    received_at: localDateTimeValue(),
+    notes: "",
+    items: [],
+  });
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -160,6 +187,7 @@ export default function PurchaseOrdersPage() {
           setIngredients(lookupPayload?.data?.ingredients || []);
           setCanManage(owner || permissions.includes("purchase_order.manage"));
           setCanApprove(owner || permissions.includes("purchase_order.approve"));
+          setCanReceive(owner || permissions.includes("inventory.stock.manage"));
           void loadOrders();
         }
       } catch (cause) {
@@ -255,6 +283,113 @@ export default function PurchaseOrdersPage() {
       setSelected(payload.data);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Gagal memuat detail.");
+    }
+  };
+
+  const openReceive = (order: PurchaseOrder) => {
+    const remainingItems = (order.items || []).filter(
+      (item) => Number(item.remaining_quantity) > 0
+    );
+    if (remainingItems.length === 0) {
+      setError("Semua item purchase order ini sudah diterima.");
+      return;
+    }
+
+    setReceiveForm({
+      supplier_invoice_number: "",
+      received_at: localDateTimeValue(),
+      notes: "",
+      items: remainingItems.map((item) => ({
+        purchase_order_item_id: item.id,
+        ingredient_name: item.ingredient_name,
+        unit: item.unit,
+        remaining_quantity: item.remaining_quantity,
+        quantity: "",
+      })),
+    });
+    setReceiveIdempotencyKey(window.crypto.randomUUID());
+    setReceiveOpen(true);
+    setError("");
+    setSuccess("");
+  };
+
+  const updateReceiveField = (patch: Partial<Omit<ReceiveForm, "items">>) => {
+    setReceiveForm((current) => ({ ...current, ...patch }));
+    setReceiveIdempotencyKey(window.crypto.randomUUID());
+  };
+
+  const updateReceiveItem = (itemId: number, quantity: string) => {
+    setReceiveForm((current) => ({
+      ...current,
+      items: current.items.map((item) =>
+        item.purchase_order_item_id === itemId ? { ...item, quantity } : item
+      ),
+    }));
+    setReceiveIdempotencyKey(window.crypto.randomUUID());
+  };
+
+  const submitReceipt = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected) return;
+
+    const items = receiveForm.items
+      .filter((item) => item.quantity.trim() !== "")
+      .map((item) => ({
+        purchase_order_item_id: item.purchase_order_item_id,
+        quantity: item.quantity.trim(),
+      }));
+
+    if (items.length === 0) {
+      setError("Masukkan kuantitas minimal untuk satu item penerimaan.");
+      return;
+    }
+
+    for (const item of items) {
+      const source = receiveForm.items.find(
+        (entry) => entry.purchase_order_item_id === item.purchase_order_item_id
+      );
+      const quantity = Number(item.quantity);
+      const remaining = Number(source?.remaining_quantity || 0);
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > remaining) {
+        setError("Kuantitas penerimaan harus lebih besar dari nol dan tidak boleh melebihi sisa pesanan.");
+        return;
+      }
+    }
+
+    setReceiveSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await apiRequest("/inventory/receipts", {
+        method: "POST",
+        body: JSON.stringify({
+          idempotency_key: receiveIdempotencyKey,
+          purchase_order_id: selected.id,
+          supplier_invoice_number: receiveForm.supplier_invoice_number.trim() || null,
+          received_at: receiveForm.received_at,
+          notes: receiveForm.notes.trim() || null,
+          items,
+        }),
+      });
+      const payload = (await response.json()) as ApiResult<unknown>;
+      if (!response.ok) {
+        throw new Error(errorMessage(payload, "Gagal mencatat penerimaan stok."));
+      }
+
+      setReceiveOpen(false);
+      setReceiveIdempotencyKey("");
+      setSuccess("Penerimaan stok berhasil dicatat dan saldo inventaris diperbarui.");
+      await loadOrders();
+
+      const detailResponse = await apiRequest(`/purchase-orders/${selected.id}`);
+      const detailPayload = (await detailResponse.json()) as ApiResult<PurchaseOrder>;
+      if (detailResponse.ok && detailPayload.data) {
+        setSelected(detailPayload.data);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Gagal mencatat penerimaan stok.");
+    } finally {
+      setReceiveSaving(false);
     }
   };
 
@@ -431,6 +566,56 @@ export default function PurchaseOrdersPage() {
           </section>
         </div>}
 
+        {receiveOpen && selected && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="po-receive-title" className="max-h-[95vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-[#eadccf] bg-[#fffaf4] shadow-2xl">
+            <div className="flex items-start justify-between border-b border-[#eadccf] p-5 sm:p-6">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-[#9b795b]">Stock Receiving</p>
+                <h2 id="po-receive-title" className="mt-1 text-xl font-black">Penerimaan {selected.po_number}</h2>
+                <p className="mt-1 text-sm text-[#92775f]">{selected.supplier?.name}</p>
+              </div>
+              <button type="button" onClick={() => setReceiveOpen(false)} disabled={receiveSaving} aria-label="Tutup penerimaan" className="rounded-lg px-3 py-1 text-2xl text-[#92775f]">×</button>
+            </div>
+            <form onSubmit={submitReceipt} className="space-y-5 p-5 sm:p-6">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="text-sm font-semibold">Nomor faktur pemasok
+                  <input maxLength={100} value={receiveForm.supplier_invoice_number} onChange={(event) => updateReceiveField({ supplier_invoice_number: event.target.value })} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3" placeholder="Opsional" />
+                </label>
+                <label className="text-sm font-semibold">Waktu penerimaan *
+                  <input required type="datetime-local" value={receiveForm.received_at} onChange={(event) => updateReceiveField({ received_at: event.target.value })} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3" />
+                </label>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <h3 className="font-black">Item yang diterima</h3>
+                  <p className="mt-1 text-xs text-[#92775f]">Kosongkan kuantitas untuk item yang belum dikirim. Nilai tidak boleh melebihi sisa pesanan.</p>
+                </div>
+                {receiveForm.items.map((item) => (
+                  <div key={item.purchase_order_item_id} className="grid gap-3 rounded-xl border border-[#eadccf] bg-white p-3 sm:grid-cols-[minmax(0,1fr)_170px] sm:items-center">
+                    <div>
+                      <p className="font-bold">{item.ingredient_name}</p>
+                      <p className="mt-1 text-xs text-[#92775f]">Sisa: {item.remaining_quantity} {item.unit}</p>
+                    </div>
+                    <label className="text-xs font-semibold text-[#80664e]">Diterima ({item.unit})
+                      <input type="number" min="0.001" max={item.remaining_quantity} step="0.001" inputMode="decimal" value={item.quantity} onChange={(event) => updateReceiveItem(item.purchase_order_item_id, event.target.value)} className="mt-1 w-full rounded-lg border border-[#ddc9b5] bg-white px-3 py-2.5 text-sm text-[#392619]" placeholder="0.000" />
+                    </label>
+                  </div>
+                ))}
+              </div>
+
+              <label className="block text-sm font-semibold">Catatan penerimaan
+                <textarea rows={3} maxLength={2000} value={receiveForm.notes} onChange={(event) => updateReceiveField({ notes: event.target.value })} className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-3 py-3" placeholder="Kondisi barang atau catatan pemeriksaan" />
+              </label>
+
+              <div className="flex flex-col-reverse gap-2 border-t border-[#eadccf] pt-4 sm:flex-row sm:justify-end">
+                <button type="button" onClick={() => setReceiveOpen(false)} disabled={receiveSaving} className="rounded-xl border border-[#ddc9b5] px-5 py-3 text-sm font-semibold text-[#69452d]">Batal</button>
+                <button type="submit" disabled={receiveSaving} className="rounded-xl bg-[#69452d] px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{receiveSaving ? "Mencatat..." : "Simpan Penerimaan"}</button>
+              </div>
+            </form>
+          </section>
+        </div>}
+
         {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setSelected(null)}>
           <section role="dialog" aria-modal="true" aria-labelledby="po-detail-title" onClick={(event) => event.stopPropagation()} className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-[#eadccf] bg-[#fffaf4] p-5 shadow-2xl sm:p-7">
             <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wide text-[#9b795b]">Purchase Order Detail</p><h2 id="po-detail-title" className="mt-1 text-2xl font-black">{selected.po_number}</h2><p className="mt-1 text-sm text-[#92775f]">{selected.supplier?.name}</p></div><button type="button" onClick={() => setSelected(null)} aria-label="Tutup detail" className="rounded-lg px-3 py-1 text-2xl text-[#92775f]">×</button></div>
@@ -446,7 +631,12 @@ export default function PurchaseOrdersPage() {
               </table>
             </div>
             {selected.notes && <p className="mt-4 whitespace-pre-wrap rounded-xl bg-[#f7efe6] p-3 text-sm text-[#80664e]">{selected.notes}</p>}
-            {selected.status === "APPROVED" || selected.status === "PARTIALLY_RECEIVED" ? <p className="mt-4 text-sm text-[#80664e]">Penerimaan stok dilakukan dari halaman <Link href="/dashboard/stock-receipts" className="font-bold underline">Penerimaan Stok</Link>. Sistem membatasi kuantitas sesuai sisa pesanan dan menghitung harga berdasarkan snapshot PO.</p> : null}
+            {(selected.status === "APPROVED" || selected.status === "PARTIALLY_RECEIVED") && canReceive ? (
+              <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#d9c6b4] bg-[#fbf5ee] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-[#80664e]">Catat penerimaan penuh atau sebagian. Harga dan pemasok akan diambil dari snapshot purchase order, bukan dari input browser.</p>
+                <button type="button" onClick={() => openReceive(selected)} className="shrink-0 rounded-xl bg-[#69452d] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#543923]">Catat Penerimaan</button>
+              </div>
+            ) : null}
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               {canManage && selected.status === "DRAFT" && <button type="button" onClick={() => { setSelected(null); void openEdit(selected); }} className="rounded-xl border border-[#ddc9b5] px-4 py-2.5 text-sm font-semibold text-[#69452d]">Edit Draft</button>}
               {canApprove && selected.status === "DRAFT" && <button type="button" onClick={() => void performAction(selected, "approve")} className="rounded-xl bg-[#69452d] px-4 py-2.5 text-sm font-bold text-white">Setujui</button>}
