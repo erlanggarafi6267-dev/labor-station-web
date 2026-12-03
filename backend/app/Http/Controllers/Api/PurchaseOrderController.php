@@ -175,7 +175,10 @@ class PurchaseOrderController extends Controller
                     ->first();
 
                 if ($existing) {
-                    if (!hash_equals($existing->request_hash, $requestHash)) {
+                    if (
+                        (int) $existing->created_by !== $actor->id
+                        || !hash_equals($existing->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk purchase order yang berbeda.');
                     }
 
@@ -275,10 +278,12 @@ class PurchaseOrderController extends Controller
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
-            if (!$existing || !hash_equals($existing->request_hash, $requestHash)) {
-                throw ValidationException::withMessages([
-                    'idempotency_key' => ['Purchase order dengan kunci tersebut sudah tercatat.'],
-                ]);
+            if (
+                !$existing
+                || (int) $existing->created_by !== $actorId
+                || !hash_equals($existing->request_hash, $requestHash)
+            ) {
+                abort(409, 'Idempotency key sudah digunakan untuk purchase order yang berbeda.');
             }
 
             $order = $existing;
@@ -695,12 +700,7 @@ class PurchaseOrderController extends Controller
                     'unit' => $item->unit_snapshot,
                     'ordered_quantity' => $item->ordered_quantity,
                     'received_quantity' => $item->received_quantity,
-                    'remaining_quantity' => number_format(
-                        max(0, (float) $item->ordered_quantity - (float) $item->received_quantity),
-                        3,
-                        '.',
-                        ''
-                    ),
+                    'remaining_quantity' => $this->remainingQuantity($item),
                     'unit_cost' => $item->unit_cost,
                     'line_total' => $item->line_total,
                 ]
@@ -718,6 +718,18 @@ class PurchaseOrderController extends Controller
         }
 
         return $payload;
+    }
+
+    private function remainingQuantity(PurchaseOrderItem $item): string
+    {
+        $ordered = StockQuantity::parse((string) $item->ordered_quantity);
+        $received = StockQuantity::parse((string) $item->received_quantity);
+
+        if ($ordered === null || $received === null) {
+            throw new \\LogicException('Purchase order quantity is invalid.');
+        }
+
+        return StockQuantity::format(max(0, $ordered - $received));
     }
 
     private function writeAudit(
