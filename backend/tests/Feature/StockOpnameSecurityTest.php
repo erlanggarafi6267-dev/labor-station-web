@@ -366,6 +366,21 @@ class StockOpnameSecurityTest extends TestCase
         ]);
     }
 
+    public function test_stock_manager_permission_includes_inventory_read_access(): void
+    {
+        $manager = $this->createStaff('opname-manage-implies-view@example.com', [
+            'inventory.stock.manage',
+        ]);
+
+        $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/inventory')
+            ->assertOk();
+
+        $this->actingAs($manager, 'sanctum')
+            ->getJson('/api/inventory/opnames')
+            ->assertOk();
+    }
+
     public function test_controller_rechecks_manage_permission_without_permission_middleware(): void
     {
         $viewer = $this->createStaff('opname-bypass@example.com', [
