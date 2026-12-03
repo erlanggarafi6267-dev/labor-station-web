@@ -13,6 +13,7 @@ use App\Models\StockReceiptItem;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\StockQuantity;
+use App\Support\StockCost;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
@@ -572,6 +573,22 @@ class StockReceiptController extends Controller
                     }
 
                     $stockAfter = $stockBefore + $quantity;
+
+                    try {
+                        $averageUnitCostCents = StockCost::weightedAverageCostCents(
+                            $stockBefore,
+                            StockCost::parseMoneyCents($ingredient->average_unit_cost),
+                            $quantity,
+                            $line['unit_cost_cents']
+                        );
+                    } catch (\\OverflowException) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Nilai persediaan bahan baku melebihi kapasitas valuasi. Periksa saldo dan harga satuan sebelum menerima stok.',
+                            ],
+                        ]);
+                    }
+
                     $quantityFormatted = StockQuantity::format($quantity);
                     $beforeFormatted = StockQuantity::format($stockBefore);
                     $afterFormatted = StockQuantity::format($stockAfter);
@@ -599,6 +616,9 @@ class StockReceiptController extends Controller
 
                     $ingredient->update([
                         'current_stock' => $afterFormatted,
+                        'average_unit_cost' => StockCost::formatMoneyCents(
+                            $averageUnitCostCents
+                        ),
                     ]);
 
                     StockReceiptItem::create([
