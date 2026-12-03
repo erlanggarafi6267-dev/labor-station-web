@@ -37,7 +37,7 @@ class StockReceiptController extends Controller
         ]);
 
         $receipts = StockReceipt::query()
-            ->with('receivedBy:id,name')
+            ->with(['receivedBy:id,name', 'purchaseOrder:id,po_number'])
             ->withCount('items')
             ->when(
                 !empty($validated['search']),
