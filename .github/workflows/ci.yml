@@ -515,7 +515,7 @@ jobs:
           fi
           grep -q "product_recipes_temperature_key_check" /tmp/recipe-temperature-check.log
 
-          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-INVENTORY-CONSUMPTION', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
+          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, customer_name, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-INVENTORY-CONSUMPTION', ${USER_ID}, 'CI Recipe Customer', 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
 
           ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${PRODUCT_ID}, 'CATALOG', 'ICED', 'CI Recipe Product', 1000, 1, 1000, NOW(), NOW()) RETURNING id;")
 
