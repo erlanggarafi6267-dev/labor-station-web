@@ -9,6 +9,7 @@ use App\Models\CashShift;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\User;
+use App\Services\CashDrawerLedger;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,11 @@ use Illuminate\Validation\ValidationException;
 
 class CashShiftController extends Controller
 {
+    public function __construct(
+        private readonly CashDrawerLedger $ledger
+    ) {
+    }
+
     public function index(Request $request): JsonResponse
     {
         $actor = $this->authorizeRead($request);
@@ -281,7 +287,7 @@ class CashShiftController extends Controller
                     ]);
                 }
 
-                $summary = $this->calculateCashSummary($shift);
+                $summary = $this->ledger->summary($shift);
                 if ($type === 'OUT' && $amount > $summary['expected_cash']) {
                     throw ValidationException::withMessages([
                         'amount' => ['Pengeluaran kas melebihi saldo kas laci yang tersedia.'],
@@ -382,7 +388,7 @@ class CashShiftController extends Controller
                 abort(409, 'Shift ini sudah ditutup dengan hasil rekonsiliasi yang berbeda.');
             }
 
-            $summary = $this->calculateCashSummary($shift);
+            $summary = $this->ledger->summary($shift);
             $expectedCash = $summary['expected_cash'];
             $variance = $closingCash - $expectedCash;
 
@@ -469,79 +475,6 @@ class CashShiftController extends Controller
         }
     }
 
-    private function calculateCashSummary(CashShift $shift): array
-    {
-        $cashSales = $this->sumAmount(
-            Payment::query()
-                ->where('cash_shift_id', $shift->id)
-                ->where('method', 'CASH')
-        );
-        $cashRefunds = $this->sumAmount(
-            Refund::query()
-                ->where('cash_shift_id', $shift->id)
-                ->where('method', 'CASH')
-        );
-        $cashIn = $this->sumAmount(
-            CashMovement::query()
-                ->where('cash_shift_id', $shift->id)
-                ->where('type', 'IN')
-        );
-        $cashOut = $this->sumAmount(
-            CashMovement::query()
-                ->where('cash_shift_id', $shift->id)
-                ->where('type', 'OUT')
-        );
-
-        $expected = $this->safeAdd((int) $shift->opening_cash, $cashSales);
-        $expected = $this->safeAdd($expected, $cashIn);
-
-        if ($cashRefunds > $expected) {
-            throw new \LogicException('Cash refunds exceed the available drawer balance.');
-        }
-        $expected -= $cashRefunds;
-
-        if ($cashOut > $expected) {
-            throw new \LogicException('Cash movements exceed the available drawer balance.');
-        }
-        $expected -= $cashOut;
-
-        return [
-            'opening_cash' => (int) $shift->opening_cash,
-            'cash_sales' => $cashSales,
-            'cash_refunds' => $cashRefunds,
-            'cash_in' => $cashIn,
-            'cash_out' => $cashOut,
-            'expected_cash' => $expected,
-        ];
-    }
-
-    private function sumAmount($query): int
-    {
-        $value = (string) ($query->sum('amount') ?? 0);
-
-        if (
-            !preg_match('/\A\d+\z/', $value)
-            || strlen($value) > strlen((string) PHP_INT_MAX)
-            || (
-                strlen($value) === strlen((string) PHP_INT_MAX)
-                && strcmp($value, (string) PHP_INT_MAX) > 0
-            )
-        ) {
-            throw new \LogicException('Cash ledger amount exceeds integer capacity.');
-        }
-
-        return (int) $value;
-    }
-
-    private function safeAdd(int $left, int $right): int
-    {
-        if ($right > PHP_INT_MAX - $left) {
-            throw new \LogicException('Cash drawer balance exceeds integer capacity.');
-        }
-
-        return $left + $right;
-    }
-
     private function loadShift(int $id): CashShift
     {
         return CashShift::query()
@@ -557,16 +490,14 @@ class CashShiftController extends Controller
 
     private function shiftPayload(CashShift $shift, bool $includeMovements = false): array
     {
-        $summary = $shift->status === 'CLOSED'
-            ? [
-                'opening_cash' => (int) $shift->opening_cash,
-                'cash_sales' => $this->sumAmount(Payment::query()->where('cash_shift_id', $shift->id)->where('method', 'CASH')),
-                'cash_refunds' => $this->sumAmount(Refund::query()->where('cash_shift_id', $shift->id)->where('method', 'CASH')),
-                'cash_in' => $this->sumAmount(CashMovement::query()->where('cash_shift_id', $shift->id)->where('type', 'IN')),
-                'cash_out' => $this->sumAmount(CashMovement::query()->where('cash_shift_id', $shift->id)->where('type', 'OUT')),
-                'expected_cash' => (int) $shift->expected_cash,
-            ]
-            : $this->calculateCashSummary($shift);
+        $summary = $this->ledger->summary($shift);
+
+        if (
+            $shift->status === 'CLOSED'
+            && (int) $shift->expected_cash !== $summary['expected_cash']
+        ) {
+            throw new \\LogicException('Closed cash shift ledger no longer matches its recorded reconciliation.');
+        }
 
         $payload = [
             'id' => $shift->id,
