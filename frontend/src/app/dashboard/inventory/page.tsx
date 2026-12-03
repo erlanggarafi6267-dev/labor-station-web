@@ -581,6 +581,7 @@ export default function InventoryPage() {
             ["Produk", "/dashboard/products"],
             ["Inventori", "/dashboard/inventory"],
             ["Penerimaan Stok", "/dashboard/stock-receipts"],
+            ["Purchase Order", "/dashboard/purchase-orders"],
             ["Pemasok", "/dashboard/suppliers"],
             ["Pengeluaran", "/dashboard/expenses"],
             ["Laporan", "/dashboard/reports"],
