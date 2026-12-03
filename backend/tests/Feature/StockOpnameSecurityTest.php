@@ -88,6 +88,12 @@ class StockOpnameSecurityTest extends TestCase
 
         $opnameId = $response->json('data.id');
 
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/inventory/opnames/{$opnameId}")
+            ->assertOk()
+            ->assertJsonPath('data.items_count', 2)
+            ->assertJsonCount(2, 'data.items');
+
         $this->assertDatabaseHas('stock_opnames', [
             'id' => $opnameId,
             'status' => 'DRAFT',
@@ -450,4 +456,74 @@ class StockOpnameSecurityTest extends TestCase
         $this->assertDatabaseCount('stock_opnames', 0);
         $this->assertDatabaseCount('stock_movements', 0);
     }
+
+    public function test_finalize_rejects_unit_changed_since_draft_without_adjustment(): void
+    {
+        $manager = $this->createStaff('opname-unit-change@example.com', [
+            'inventory.view',
+            'inventory.stock.manage',
+        ]);
+        $ingredient = $this->createIngredient('Gula Unit Change', '5.000');
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/inventory/opnames', $this->payload([
+                ['ingredient_id' => $ingredient->id, 'counted_quantity' => '4.000'],
+            ]))
+            ->assertCreated();
+
+        $opnameId = $created->json('data.id');
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/inventory/opnames/{$opnameId}/finalize")
+            ->assertStatus(409);
+
+        $this->assertDatabaseHas('stock_opnames', [
+            'id' => $opnameId,
+            'status' => 'DRAFT',
+            'finalized_at' => null,
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'kg',
+            'current_stock' => '5.000',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_finalize_can_reconcile_an_ingredient_to_zero_stock(): void
+    {
+        $manager = $this->createStaff('opname-zero-stock@example.com', [
+            'inventory.view',
+            'inventory.stock.manage',
+        ]);
+        $ingredient = $this->createIngredient('Gula Zero Stock', '2.000');
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/inventory/opnames', $this->payload([
+                ['ingredient_id' => $ingredient->id, 'counted_quantity' => '0.000'],
+            ]))
+            ->assertCreated();
+
+        $opnameId = $created->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/inventory/opnames/{$opnameId}/finalize")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'FINALIZED')
+            ->assertJsonPath('data.items.0.counted_quantity', '0.000');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '0.000',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'type' => 'ADJUSTMENT',
+            'quantity' => '0.000',
+            'stock_before' => '2.000',
+            'stock_after' => '0.000',
+        ]);
+    }
+
 }
