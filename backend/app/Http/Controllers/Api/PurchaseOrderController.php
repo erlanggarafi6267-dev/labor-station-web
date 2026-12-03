@@ -726,7 +726,7 @@ class PurchaseOrderController extends Controller
         $received = StockQuantity::parse((string) $item->received_quantity);
 
         if ($ordered === null || $received === null) {
-            throw new \\LogicException('Purchase order quantity is invalid.');
+            throw new \LogicException('Purchase order quantity is invalid.');
         }
 
         return StockQuantity::format(max(0, $ordered - $received));
