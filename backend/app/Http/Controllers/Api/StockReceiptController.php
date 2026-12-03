@@ -313,6 +313,15 @@ class StockReceiptController extends Controller
                     );
                 }
 
+                if (
+                    $purchaseOrderId !== null
+                    && !$actor->hasPermission('purchase_order.view')
+                ) {
+                    throw new AuthorizationException(
+                        'Kamu tidak memiliki izin untuk melihat purchase order yang akan diterima.'
+                    );
+                }
+
                 $existingReceipt = StockReceipt::query()
                     ->where('idempotency_key', $idempotencyKey)
                     ->first();
