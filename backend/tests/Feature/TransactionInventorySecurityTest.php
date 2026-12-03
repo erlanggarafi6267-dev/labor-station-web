@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
+use App\Models\TransactionStockUsage;
 use App\Models\User;
 use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -419,6 +420,35 @@ class TransactionInventorySecurityTest extends TestCase
             'id' => $ingredient->id,
             'unit' => 'kg',
             'current_stock' => '10.000',
+        ]);
+    }
+
+
+    public function test_new_completion_rejects_transactions_with_legacy_stock_usage(): void
+    {
+        $owner = $this->createUser('owner', 'owner-legacy-usage-guard@example.com');
+        $transaction = $this->createPaidReadyTransaction($owner);
+        $transaction->update(['order_status' => 'COMPLETED']);
+        $this->createCatalogItem($transaction);
+
+        TransactionStockUsage::create([
+            'transaction_id' => $transaction->id,
+            'recorded_by' => $owner->id,
+            'recorded_at' => now(),
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/complete", [
+                'usages' => [],
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
         ]);
     }
 
