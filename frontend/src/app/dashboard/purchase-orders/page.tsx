@@ -95,6 +95,7 @@ export default function PurchaseOrdersPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<OrderForm>(emptyForm());
   const [selected, setSelected] = useState<PurchaseOrder | null>(null);
@@ -174,6 +175,7 @@ export default function PurchaseOrdersPage() {
 
   const openCreate = () => {
     setEditingId(null);
+    setIdempotencyKey(window.crypto.randomUUID());
     setForm(emptyForm());
     setFormOpen(true);
     setError("");
@@ -188,6 +190,7 @@ export default function PurchaseOrdersPage() {
       if (!response.ok || !payload.data) throw new Error(errorMessage(payload, "Gagal memuat draft."));
       const item = payload.data;
       setEditingId(item.id);
+      setIdempotencyKey("");
       setForm({
         supplier_id: String(item.supplier_id),
         ordered_at: item.ordered_at,
@@ -212,7 +215,7 @@ export default function PurchaseOrdersPage() {
     setSuccess("");
     try {
       const payloadBody = {
-        ...(editingId ? {} : { idempotency_key: window.crypto.randomUUID() }),
+        ...(editingId ? {} : { idempotency_key: idempotencyKey }),
         supplier_id: Number(form.supplier_id),
         ordered_at: form.ordered_at,
         expected_at: form.expected_at || null,
@@ -233,6 +236,7 @@ export default function PurchaseOrdersPage() {
       const payload = (await response.json()) as ApiResult<PurchaseOrder>;
       if (!response.ok) throw new Error(errorMessage(payload, "Gagal menyimpan purchase order."));
       setFormOpen(false);
+      setIdempotencyKey("");
       setSuccess(editingId ? "Draft purchase order berhasil diperbarui." : "Purchase order berhasil dibuat sebagai draft.");
       setPage(1);
       await loadOrders();
