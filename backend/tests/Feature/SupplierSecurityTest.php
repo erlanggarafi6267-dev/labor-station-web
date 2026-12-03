@@ -311,6 +311,49 @@ class SupplierSecurityTest extends TestCase
         $this->assertSame(1, StockReceipt::query()->where('supplier_id', $supplier->id)->count());
     }
 
+    public function test_stock_receipt_rejects_mixed_registered_and_manual_supplier_identity(): void
+    {
+        $manager = $this->createUser('supplier-mixed-identity@example.com', [
+            'supplier.manage',
+            'inventory.stock.manage',
+        ]);
+
+        $supplier = Supplier::create([
+            'name' => 'Supplier Terdaftar',
+            'is_active' => true,
+            'created_by' => $manager->id,
+        ]);
+
+        $ingredient = Ingredient::create([
+            'name' => 'Gula Uji',
+            'unit' => 'gram',
+            'current_stock' => '1.000',
+            'minimum_stock' => '0.100',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/inventory/receipts', [
+                'idempotency_key' => (string) Str::uuid(),
+                'supplier_id' => $supplier->id,
+                'supplier_name' => 'Nama yang dimanipulasi',
+                'received_at' => now()->toIso8601String(),
+                'items' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '1.000',
+                    'unit_cost' => '1000.00',
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('supplier_name');
+
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '1.000',
+        ]);
+    }
+
     public function test_supplier_endpoints_require_authentication_and_explicit_permissions(): void
     {
         $this->getJson('/api/suppliers')->assertUnauthorized();
