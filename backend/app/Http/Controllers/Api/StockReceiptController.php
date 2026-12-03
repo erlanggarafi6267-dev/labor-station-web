@@ -107,7 +107,7 @@ class StockReceiptController extends Controller
             }
 
             foreach ((array) $request->input('items', []) as $index => $line) {
-                if (array_key_exists('ingredient_id', $line) || array_key_exists('unit_cost', $line)) {
+                if (is_array($line) && (array_key_exists('ingredient_id', $line) || array_key_exists('unit_cost', $line))) {
                     throw ValidationException::withMessages([
                         'items.' . $index => [
                             'Bahan baku dan harga penerimaan purchase order harus berasal dari item purchase order.',
@@ -125,7 +125,7 @@ class StockReceiptController extends Controller
             }
 
             foreach ((array) $request->input('items', []) as $index => $line) {
-                if (array_key_exists('purchase_order_item_id', $line)) {
+                if (is_array($line) && array_key_exists('purchase_order_item_id', $line)) {
                     throw ValidationException::withMessages([
                         'items.' . $index . '.purchase_order_item_id' => [
                             'Item purchase order hanya boleh digunakan bersama purchase_order_id.',
@@ -204,7 +204,9 @@ class StockReceiptController extends Controller
 
         foreach ($validated['items'] as $index => $line) {
             $quantityMilli = StockQuantity::parse($line['quantity']);
-            $unitCostCents = $this->parseMoneyCents($line['unit_cost']);
+            $unitCostCents = $isPurchaseOrderReceipt
+                ? 0
+                : $this->parseMoneyCents($line['unit_cost'] ?? null);
 
             if ($quantityMilli === null || $quantityMilli <= 0 || $unitCostCents === null) {
                 throw ValidationException::withMessages([
@@ -230,7 +232,10 @@ class StockReceiptController extends Controller
 
             $totalCents += $lineTotalCents;
             $preparedItems[] = [
-                'ingredient_id' => (int) $line['ingredient_id'],
+                'ingredient_id' => isset($line['ingredient_id']) ? (int) $line['ingredient_id'] : null,
+                'purchase_order_item_id' => isset($line['purchase_order_item_id'])
+                    ? (int) $line['purchase_order_item_id']
+                    : null,
                 'quantity_milli' => $quantityMilli,
                 'unit_cost_cents' => $unitCostCents,
                 'line_total_cents' => $lineTotalCents,
@@ -242,6 +247,9 @@ class StockReceiptController extends Controller
             : null;
         $supplierKey = $supplierName !== null ? mb_strtolower($supplierName) : null;
         $supplierId = isset($validated['supplier_id']) ? (int) $validated['supplier_id'] : null;
+        $purchaseOrderId = isset($validated['purchase_order_id'])
+            ? (int) $validated['purchase_order_id']
+            : null;
         $supplierInvoice = isset($validated['supplier_invoice_number'])
             ? trim($validated['supplier_invoice_number'])
             : null;
@@ -257,6 +265,7 @@ class StockReceiptController extends Controller
         $fingerprintItems = array_map(
             fn (array $line): array => [
                 'ingredient_id' => $line['ingredient_id'],
+                'purchase_order_item_id' => $line['purchase_order_item_id'],
                 'quantity_milli' => $line['quantity_milli'],
                 'unit_cost_cents' => $line['unit_cost_cents'],
             ],
@@ -269,6 +278,7 @@ class StockReceiptController extends Controller
 
         $requestHash = hash('sha256', json_encode([
             'supplier_id' => $supplierId,
+            'purchase_order_id' => $purchaseOrderId,
             'supplier_key' => $supplierKey,
             'supplier_invoice_number' => $supplierInvoice,
             'received_at' => $receivedAt->toIso8601String(),
