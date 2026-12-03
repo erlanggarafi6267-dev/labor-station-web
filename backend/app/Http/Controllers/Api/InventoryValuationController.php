@@ -84,8 +84,8 @@ class InventoryValuationController extends Controller
         }
 
         usort($rows, static function (array $left, array $right): int {
-            $leftValue = StockCost::parseMoneyCents($left['inventory_value']) ?? -1;
-            $rightValue = StockCost::parseMoneyCents($right['inventory_value']) ?? -1;
+            $leftValue = StockCost::parseInventoryValueCents($left['inventory_value']) ?? -1;
+            $rightValue = StockCost::parseInventoryValueCents($right['inventory_value']) ?? -1;
 
             return ($rightValue <=> $leftValue)
                 ?: strcmp($left['name'], $right['name']);
