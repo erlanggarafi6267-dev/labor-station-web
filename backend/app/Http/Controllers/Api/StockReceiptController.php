@@ -37,6 +37,9 @@ class StockReceiptController extends Controller
             'search' => ['nullable', 'string', 'max:150'],
         ]);
 
+        $canViewCosts = $request->user()->role?->slug === 'owner'
+            || $request->user()->hasPermission('inventory.stock.manage');
+
         $receipts = StockReceipt::query()
             ->with(['receivedBy:id,name', 'purchaseOrder:id,po_number'])
             ->withCount('items')
@@ -63,7 +66,7 @@ class StockReceiptController extends Controller
 
         $receipts->setCollection(
             $receipts->getCollection()->map(
-                fn (StockReceipt $receipt) => $this->receiptPayload($receipt)
+                fn (StockReceipt $receipt) => $this->receiptPayload($receipt, false, $canViewCosts)
             )
         );
 
@@ -88,7 +91,7 @@ class StockReceiptController extends Controller
 
         return response()->json([
             'message' => 'Detail penerimaan stok berhasil diambil.',
-            'data' => $this->receiptPayload($receipt, true),
+            'data' => $this->receiptPayload($receipt, true, $canViewCosts),
         ]);
     }
 
@@ -710,8 +713,7 @@ class StockReceiptController extends Controller
                         'purchase_order_number' => $purchaseOrder?->po_number,
                         'supplier_name' => $supplierName,
                         'supplier_invoice_number' => $supplierInvoice,
-                        'total_amount' => $receipt->total_amount,
-                        'items' => $auditItems,
+                                    'items' => $auditItems,
                     ],
                     'created_at' => now(),
                 ]);
@@ -757,7 +759,7 @@ class StockReceiptController extends Controller
 
         return response()->json([
             'message' => 'Penerimaan stok berhasil dicatat dan saldo bahan baku diperbarui.',
-            'data' => $this->receiptPayload($receipt, true),
+            'data' => $this->receiptPayload($receipt, true, true),
         ], 201);
     }
 
@@ -826,7 +828,8 @@ class StockReceiptController extends Controller
 
     private function receiptPayload(
         StockReceipt $receipt,
-        bool $includeItems = false
+        bool $includeItems = false,
+        bool $includeCosts = false
     ): array {
         $payload = [
             'id' => $receipt->id,
@@ -852,18 +855,20 @@ class StockReceiptController extends Controller
                 : ($receipt->items_count ?? 0),
         ];
 
+        if ($includeCosts) {
+            $payload['total_amount'] = $receipt->total_amount;
+        }
+
         if ($includeItems && $receipt->relationLoaded('items')) {
             $payload['items'] = $receipt->items->map(
-                function (StockReceiptItem $item): array {
-                    return [
+                function (StockReceiptItem $item) use ($includeCosts): array {
+                    $itemPayload = [
                         'id' => $item->id,
                         'ingredient_id' => $item->ingredient_id,
                         'purchase_order_item_id' => $item->purchase_order_item_id,
                         'ingredient_name' => $item->ingredient_name_snapshot,
                         'unit' => $item->unit_snapshot,
                         'quantity' => $item->quantity,
-                        'unit_cost' => $item->unit_cost,
-                        'line_total' => $item->line_total,
                         'stock_movement' => $item->relationLoaded('stockMovement')
                             && $item->stockMovement
                                 ? [
@@ -876,6 +881,13 @@ class StockReceiptController extends Controller
                                 ]
                                 : null,
                     ];
+
+                    if ($includeCosts) {
+                        $itemPayload['unit_cost'] = $item->unit_cost;
+                        $itemPayload['line_total'] = $item->line_total;
+                    }
+
+                    return $itemPayload;
                 }
             )->values()->all();
         }
