@@ -463,4 +463,51 @@ class TransactionCreationSecurityTest extends TestCase
         $this->assertSame($expectedSnapshot, $item->recipe_snapshot);
     }
 
+
+    public function test_sale_is_blocked_when_selected_recipe_unit_snapshot_is_stale(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-stale-recipe-unit@example.com',
+            ['transaction.create']
+        );
+        $product = $this->createCatalogProduct(
+            active: true,
+            offlinePriceStatus: 'AVAILABLE',
+            temperatures: ['ICED']
+        );
+        $ingredient = Ingredient::create([
+            'name' => 'Bahan Satuan Berubah',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        ProductRecipe::create([
+            'product_id' => $product->id,
+            'ingredient_id' => $ingredient->id,
+            'temperature_key' => 'ICED',
+            'quantity_per_unit' => '1.000',
+            'unit_snapshot' => 'gram',
+        ]);
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'CATALOG',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                    'temperature' => 'ICED',
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+    }
+
 }
