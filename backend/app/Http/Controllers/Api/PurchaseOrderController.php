@@ -226,6 +226,7 @@ class PurchaseOrderController extends Controller
                     'idempotency_key' => $idempotencyKey,
                     'request_hash' => $requestHash,
                     'supplier_id' => $supplier->id,
+                    'supplier_name_snapshot' => $supplier->name,
                     'status' => 'DRAFT',
                     'ordered_at' => $orderedAt,
                     'expected_at' => $expectedAt,
@@ -362,6 +363,7 @@ class PurchaseOrderController extends Controller
 
             $order->update([
                 'supplier_id' => $supplier->id,
+                'supplier_name_snapshot' => $supplier->name,
                 'ordered_at' => $validated['ordered_at'],
                 'expected_at' => $validated['expected_at'] ?? null,
                 'subtotal' => $this->formatMoneyCents($subtotalCents),
@@ -666,9 +668,10 @@ class PurchaseOrderController extends Controller
         $payload = [
             'id' => $order->id,
             'po_number' => $order->po_number,
-            'supplier' => $order->relationLoaded('supplier') && $order->supplier
-                ? ['id' => $order->supplier->id, 'name' => $order->supplier->name]
-                : null,
+            'supplier' => [
+                'id' => $order->supplier_id,
+                'name' => $order->supplier_name_snapshot,
+            ],
             'supplier_id' => $order->supplier_id,
             'status' => $order->status,
             'ordered_at' => $order->ordered_at?->toDateString(),
