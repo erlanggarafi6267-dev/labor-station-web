@@ -6,6 +6,7 @@ on:
       - main
       - security/rbac-permission-management
       - fix/email-validator-dependency-clean
+      - integration/supplier-stock-receiving
 
   push:
     branches:
@@ -124,10 +125,31 @@ jobs:
           QUEUE_CONNECTION: sync
           MAIL_MAILER: log
 
-      - name: Verify supplier invoice constraint migration rollback and reapply
+      - name: Verify purchase order migration rollback and reapply
         run: |
           php artisan migrate:rollback --step=1 --force
           php artisan migrate --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify supplier invoice identity migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_02_000006_add_supplier_invoice_identity_constraint.php --force
+          php artisan migrate --path=database/migrations/2026_12_02_000006_add_supplier_invoice_identity_constraint.php --force
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

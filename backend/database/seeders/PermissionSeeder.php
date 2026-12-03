@@ -38,6 +38,9 @@ class PermissionSeeder extends Seeder
             ['name' => 'Mengelola Pergerakan Stok', 'slug' => 'inventory.stock.manage'],
             ['name' => 'Melihat Data Pemasok', 'slug' => 'supplier.view'],
             ['name' => 'Mengelola Data Pemasok', 'slug' => 'supplier.manage'],
+            ['name' => 'Melihat Purchase Order', 'slug' => 'purchase_order.view'],
+            ['name' => 'Mengelola Purchase Order', 'slug' => 'purchase_order.manage'],
+            ['name' => 'Menyetujui Purchase Order', 'slug' => 'purchase_order.approve'],
         ];
 
         foreach ($permissions as $permission) {
