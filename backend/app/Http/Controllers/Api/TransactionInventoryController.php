@@ -368,7 +368,7 @@ class TransactionInventoryController extends Controller
                             $line['quantity_milli'],
                             $unitCostSnapshotCents
                         );
-                } catch (\\OverflowException) {
+                } catch (\OverflowException) {
                     throw ValidationException::withMessages([
                         'usages' => [
                             'Biaya pemakaian bahan baku melebihi batas perhitungan yang aman.',
