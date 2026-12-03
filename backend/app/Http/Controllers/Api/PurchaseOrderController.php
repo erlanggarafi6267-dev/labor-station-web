@@ -67,7 +67,6 @@ class PurchaseOrderController extends Controller
         ]);
 
         $orders = PurchaseOrder::query()
-            ->with('supplier:id,name')
             ->withCount(['items', 'stockReceipts'])
             ->when(
                 !empty($validated['search']),
@@ -113,7 +112,6 @@ class PurchaseOrderController extends Controller
 
         $order = PurchaseOrder::query()
             ->with([
-                'supplier:id,name,contact_person,phone_e164,email',
                 'creator:id,name',
                 'approver:id,name',
                 'canceller:id,name',
@@ -180,7 +178,7 @@ class PurchaseOrderController extends Controller
                         abort(409, 'Idempotency key sudah digunakan untuk purchase order yang berbeda.');
                     }
 
-                    return $existing->load(['supplier:id,name', 'items.ingredient:id,name,unit']);
+                    return $existing->load(['items.ingredient:id,name,unit']);
                 }
 
                 $supplier = Supplier::query()
@@ -262,7 +260,7 @@ class PurchaseOrderController extends Controller
                     ]
                 );
 
-                return $order->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
+                return $order->load(['items.ingredient:id,name,unit', 'creator:id,name']);
             }, 3);
         } catch (QueryException $exception) {
             $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
@@ -272,7 +270,7 @@ class PurchaseOrderController extends Controller
             }
 
             $existing = PurchaseOrder::query()
-                ->with(['supplier:id,name', 'items.ingredient:id,name,unit'])
+                ->with(['items.ingredient:id,name,unit'])
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
@@ -398,7 +396,7 @@ class PurchaseOrderController extends Controller
                 ]
             );
 
-            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
+            return $order->fresh()->load(['items.ingredient:id,name,unit', 'creator:id,name']);
         }, 3);
 
         return response()->json([
@@ -452,7 +450,7 @@ class PurchaseOrderController extends Controller
                 ['status' => 'APPROVED']
             );
 
-            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'approver:id,name']);
+            return $order->fresh()->load(['items.ingredient:id,name,unit', 'approver:id,name']);
         }, 3);
 
         return response()->json([
@@ -493,7 +491,7 @@ class PurchaseOrderController extends Controller
                 ]
             );
 
-            return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'canceller:id,name']);
+            return $order->fresh()->load(['items.ingredient:id,name,unit', 'canceller:id,name']);
         }, 3);
 
         return response()->json([
