@@ -236,12 +236,20 @@ class RefundController extends Controller
                 ]);
                 $inventoryRestorationId = $restoration->id;
 
+                $movementRunningStock = [];
+                foreach ($ingredients as $ingredient) {
+                    $movementRunningStock[$ingredient->id] = $this->toMilliUnits(
+                        $ingredient->current_stock
+                    );
+                }
+
                 foreach ($usageRecords as $usageRecord) {
                     $ingredient = $ingredients->get($usageRecord->ingredient_id);
                     $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
                     $quantity = $this->toMilliUnits($usageRecord->quantity);
-                    $before = $runningStock[$ingredient->id] - $quantity;
-                    $after = $runningStock[$ingredient->id];
+                    $before = $movementRunningStock[$ingredient->id];
+                    $after = $before + $quantity;
+                    $movementRunningStock[$ingredient->id] = $after;
 
                     $movement = StockMovement::create([
                         'ingredient_id' => $ingredient->id,
