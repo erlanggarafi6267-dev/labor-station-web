@@ -40,11 +40,14 @@ type Recipe = {
     name: string;
     unit: string;
     is_active: boolean;
+    average_unit_cost: string | null;
   } | null;
   temperature_key: "ALL" | "HOT" | "ICED";
   quantity_per_unit: string;
   unit_snapshot: string;
   unit_changed: boolean;
+  estimated_cost_per_unit: string | null;
+  cost_known: boolean;
 };
 
 type RecipeDraft = {
@@ -80,6 +83,24 @@ function stockNumber(value: number | string): string {
   }).format(Number(value) || 0);
 }
 
+function moneyCents(value: string | null): number | null {
+  if (value === null || !/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(value)) {
+    return null;
+  }
+
+  const [whole, fraction = ""] = value.split(".");
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function moneyLabel(cents: number): string {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
+
 function emptyDraft(temperature: RecipeDraft["temperature_key"]): RecipeDraft {
   return {
     ingredient_id: "",
@@ -99,6 +120,7 @@ export default function ProductRecipesPage() {
   const [selectedProductId, setSelectedProductId] = useState("");
   const [temperatureOptions, setTemperatureOptions] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<RecipeDraft[]>([]);
+  const [savedRecipes, setSavedRecipes] = useState<Recipe[]>([]);
   const [unitSnapshotWarning, setUnitSnapshotWarning] = useState(false);
 
   const [error, setError] = useState("");
@@ -137,10 +159,33 @@ export default function ProductRecipesPage() {
     [ingredients]
   );
 
+  const costSummary = useMemo(() => {
+    let totalCents = 0;
+    let knownLines = 0;
+
+    for (const recipe of savedRecipes) {
+      const lineCents = recipe.cost_known
+        ? moneyCents(recipe.estimated_cost_per_unit)
+        : null;
+
+      if (lineCents === null) continue;
+
+      totalCents += lineCents;
+      knownLines++;
+    }
+
+    return {
+      totalCents,
+      knownLines,
+      complete: savedRecipes.length > 0 && knownLines === savedRecipes.length,
+    };
+  }, [savedRecipes]);
+
   const loadRecipe = useCallback(
     async (productId: string) => {
       if (!productId) {
         setDrafts([]);
+        setSavedRecipes([]);
         setTemperatureOptions([]);
         setUnitSnapshotWarning(false);
         return;
@@ -163,6 +208,7 @@ export default function ProductRecipesPage() {
         const options = data.product.temperature_options || [];
         setTemperatureOptions(options);
         setUnitSnapshotWarning(data.recipes.some((recipe) => recipe.unit_changed));
+        setSavedRecipes(data.recipes);
         setDrafts(
           data.recipes.map((recipe) => ({
             ingredient_id: String(recipe.ingredient_id),
@@ -173,6 +219,7 @@ export default function ProductRecipesPage() {
       } catch (err) {
         setError(err instanceof Error ? err.message : "Gagal memuat resep produk.");
         setDrafts([]);
+        setSavedRecipes([]);
       } finally {
         setLoading(false);
       }
@@ -314,6 +361,7 @@ export default function ProductRecipesPage() {
       if (data) {
         setTemperatureOptions(data.product.temperature_options || []);
         setUnitSnapshotWarning(data.recipes.some((recipe) => recipe.unit_changed));
+        setSavedRecipes(data.recipes);
         setDrafts(
           data.recipes.map((recipe) => ({
             ingredient_id: String(recipe.ingredient_id),
@@ -441,6 +489,19 @@ export default function ProductRecipesPage() {
                   {temperatureOptions.length > 0
                     ? "Resep diatur terpisah untuk setiap varian."
                     : "Gunakan satu resep ALL untuk semua pesanan produk ini."}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#e9f1e9] p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#54715a]">
+                  Estimasi HPP per produk
+                </p>
+                <p className="mt-1 text-xl font-black text-[#284c32]">
+                  {costSummary.complete ? moneyLabel(costSummary.totalCents) : "Belum lengkap"}
+                </p>
+                <p className="mt-1 text-xs text-[#54715a]">
+                  {savedRecipes.length === 0
+                    ? "Belum ada resep tersimpan."
+                    : `${costSummary.knownLines} dari ${savedRecipes.length} baris memiliki cost basis terverifikasi.`}
                 </p>
               </div>
             </div>
