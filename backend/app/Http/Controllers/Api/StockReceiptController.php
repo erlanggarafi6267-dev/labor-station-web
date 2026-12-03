@@ -444,7 +444,7 @@ class StockReceiptController extends Controller
                     $supplier = Supplier::query()
                         ->lockForUpdate()
                         ->findOrFail($supplierId);
-                    $supplierName = $supplier->name;
+                    $supplierName = $purchaseOrder->supplier_name_snapshot;
                     $supplierKey = mb_strtolower(trim($supplierName));
                 } else {
                     $supplier = null;
