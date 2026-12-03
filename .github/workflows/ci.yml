@@ -6,6 +6,7 @@ on:
       - main
       - security/rbac-permission-management
       - fix/email-validator-dependency-clean
+      - integration/supplier-stock-receiving
 
   push:
     branches:
