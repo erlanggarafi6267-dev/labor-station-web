@@ -453,6 +453,18 @@ class TransactionInventoryController extends Controller
                 ->findOrFail($id);
 
             if (
+                $transaction->refund()->exists()
+                || $transaction->stockUsage()->exists()
+                || $transaction->inventoryConsumption()->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'transaction' => [
+                        'Transaksi sudah direfund atau memiliki catatan pemakaian stok.',
+                    ],
+                ]);
+            }
+
+            if (
                 $transaction->order_status !== 'READY'
                 || $transaction->payment_status !== 'PAID'
             ) {
@@ -464,23 +476,19 @@ class TransactionInventoryController extends Controller
             }
 
             $payment = $transaction->payment()->first();
+            $validPaymentMethod = $transaction->sales_channel === 'GRABFOOD'
+                ? $payment?->method === 'GRAB_PLATFORM'
+                : in_array($payment?->method, ['CASH', 'QRIS', 'TRANSFER'], true);
 
             if (
                 !$payment
                 || (int) $payment->amount !== (int) $transaction->total
                 || (int) $transaction->total <= 0
+                || !$validPaymentMethod
             ) {
                 throw ValidationException::withMessages([
                     'payment' => [
                         'Catatan pembayaran tidak valid untuk pengambilan saran resep.',
-                    ],
-                ]);
-            }
-
-            if ($transaction->inventoryConsumption()->exists()) {
-                throw ValidationException::withMessages([
-                    'transaction' => [
-                        'Pemakaian inventaris untuk transaksi ini sudah dikonfirmasi.',
                     ],
                 ]);
             }
@@ -502,7 +510,7 @@ class TransactionInventoryController extends Controller
             // interleave with a suggestion read for the same product.
             $products = empty($productIds)
                 ? collect()
-                : Product::query()
+                : Product::withTrashed()
                     ->whereIn('id', $productIds)
                     ->orderBy('id')
                     ->lockForUpdate()
@@ -529,23 +537,9 @@ class TransactionInventoryController extends Controller
                     continue;
                 }
 
-                $temperatureOptions = array_values(array_unique(
-                    array_map(
-                        static fn ($option): string => strtoupper((string) $option),
-                        $product->temperature_options ?? []
-                    )
-                ));
-
-                $temperatureKey = $temperatureOptions === []
-                    ? 'ALL'
-                    : strtoupper((string) $item->temperature);
-
-                if (
-                    $temperatureOptions !== []
-                    && !in_array($temperatureKey, $temperatureOptions, true)
-                ) {
-                    continue;
-                }
+                $temperatureKey = $item->temperature
+                    ? strtoupper((string) $item->temperature)
+                    : 'ALL';
 
                 $productRecipes = $recipes->get($product->id, collect())
                     ->where('temperature_key', $temperatureKey);
@@ -554,12 +548,30 @@ class TransactionInventoryController extends Controller
                     $ingredient = $recipe->ingredient;
 
                     if (!$ingredient || !$ingredient->is_active) {
-                        continue;
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                'Bahan pada resep tidak aktif atau tidak tersedia. Perbarui resep sebelum menyelesaikan transaksi.',
+                            ],
+                        ]);
+                    }
+
+                    if ($recipe->unit_snapshot !== $ingredient->unit) {
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                "Satuan bahan {$ingredient->name} berubah sejak resep disimpan. Perbarui resep sebelum menyelesaikan transaksi.",
+                            ],
+                        ]);
                     }
 
                     $perUnitMilli = $this->toMilliUnits(
                         (string) $recipe->quantity_per_unit
                     );
+
+                    if ($perUnitMilli <= 0) {
+                        throw ValidationException::withMessages([
+                            'recipes' => ['Jumlah per unit pada resep tidak valid. Perbarui resep produk.'],
+                        ]);
+                    }
 
                     $itemQuantity = (int) $item->quantity;
 
