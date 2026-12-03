@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\TransactionInventoryController;
 use App\Http\Controllers\Api\StockReceiptController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\PurchaseOrderController;
+use App\Http\Controllers\Api\CashShiftController;
 
 /*
 |--------------------------------------------------------------------------
@@ -94,6 +95,31 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
     Route::patch('/suppliers/{id}/status', [SupplierController::class, 'updateStatus'])
         ->middleware('permission:supplier.manage');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | CASHIER SHIFT & DRAWER MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/cash-shifts/current', [CashShiftController::class, 'current'])
+        ->middleware('permission:cash_shift.view');
+
+    Route::get('/cash-shifts', [CashShiftController::class, 'index'])
+        ->middleware('permission:cash_shift.view');
+
+    Route::post('/cash-shifts/open', [CashShiftController::class, 'open'])
+        ->middleware('permission:cash_shift.manage');
+
+    Route::get('/cash-shifts/{id}', [CashShiftController::class, 'show'])
+        ->middleware('permission:cash_shift.view');
+
+    Route::post('/cash-shifts/{id}/movements', [CashShiftController::class, 'storeMovement'])
+        ->middleware('permission:cash_shift.manage');
+
+    Route::post('/cash-shifts/{id}/close', [CashShiftController::class, 'close'])
+        ->middleware('permission:cash_shift.manage');
 
 
     /*
