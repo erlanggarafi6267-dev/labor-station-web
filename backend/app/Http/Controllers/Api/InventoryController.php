@@ -6,8 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\Ingredient;
+use App\Models\ProductRecipe;
+use App\Models\PurchaseOrderItem;
 use App\Models\StockMovement;
+use App\Models\StockOpnameItem;
+use App\Models\StockReceiptItem;
 use App\Models\User;
+use App\Support\StockCost;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -274,10 +279,28 @@ class InventoryController extends Controller
                 ->findOrFail($id);
 
             $before = $this->ingredientSnapshot($ingredient);
+            $newUnit = trim($validated['unit']);
+
+            if ($newUnit !== $ingredient->unit) {
+                $hasUnitHistory = $this->toMilliUnits($ingredient->current_stock) > 0
+                    || StockMovement::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || StockReceiptItem::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || PurchaseOrderItem::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || ProductRecipe::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || StockOpnameItem::query()->where('ingredient_id', $ingredient->id)->exists();
+
+                if ($hasUnitHistory) {
+                    throw ValidationException::withMessages([
+                        'unit' => [
+                            'Satuan tidak dapat diubah setelah memiliki saldo atau histori stok, penerimaan, purchase order, resep, maupun stock opname. Gunakan proses konversi satuan terkontrol.',
+                        ],
+                    ]);
+                }
+            }
 
             $ingredient->update([
                 'name' => trim($validated['name']),
-                'unit' => trim($validated['unit']),
+                'unit' => $newUnit,
                 'minimum_stock' => $this->formatMilliUnits(
                     $this->toMilliUnits($validated['minimum_stock'])
                 ),
@@ -302,6 +325,92 @@ class InventoryController extends Controller
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
             'data' => $ingredient,
+        ]);
+    }
+
+    /**
+     * Menetapkan cost basis awal atau hasil rekonsiliasi oleh Owner.
+     * Tidak mengubah saldo stok; perubahan selalu tercatat di audit log.
+     */
+    public function updateCostBasis(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'average_unit_cost' => [
+                'required',
+                'string',
+                'max:15',
+                function ($attribute, $value, $fail) {
+                    if (StockCost::parseMoneyCents($value) === null) {
+                        $fail('Harga rata-rata harus berupa angka nonnegatif dengan maksimal 2 desimal.');
+                    }
+                },
+            ],
+            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ]);
+
+        $actorId = (int) $request->user()->id;
+
+        $result = DB::transaction(function () use ($validated, $actorId, $id): array {
+            $actor = $this->lockAuthorizedActor($actorId, 'inventory.manage');
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            $unitCostCents = StockCost::parseMoneyCents($validated['average_unit_cost']);
+            if ($unitCostCents === null) {
+                throw ValidationException::withMessages([
+                    'average_unit_cost' => ['Harga rata-rata tidak valid.'],
+                ]);
+            }
+
+            $before = [
+                'average_unit_cost' => $ingredient->average_unit_cost,
+                'current_stock' => $ingredient->current_stock,
+                'unit' => $ingredient->unit,
+            ];
+
+            $ingredient->update([
+                'average_unit_cost' => StockCost::formatMoneyCents($unitCostCents),
+            ]);
+            $ingredient->refresh();
+
+            $this->writeAuditLog(
+                $actor,
+                'SET_INGREDIENT_COST_BASIS',
+                $ingredient,
+                [
+                    'before' => $before,
+                    'after' => [
+                        'average_unit_cost' => $ingredient->average_unit_cost,
+                        'current_stock' => $ingredient->current_stock,
+                        'unit' => $ingredient->unit,
+                    ],
+                    'reason' => trim($validated['reason']),
+                ]
+            );
+
+            $stockMilli = $this->toMilliUnits($ingredient->current_stock);
+            $inventoryValueCents = StockCost::inventoryValueCents(
+                $stockMilli,
+                $unitCostCents
+            );
+
+            return [
+                'id' => $ingredient->id,
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'current_stock' => $ingredient->current_stock,
+                'average_unit_cost' => StockCost::formatMoneyCents($unitCostCents),
+                'inventory_value' => $inventoryValueCents === null
+                    ? null
+                    : StockCost::formatMoneyCents($inventoryValueCents),
+                'cost_basis_known' => true,
+            ];
+        });
+
+        return response()->json([
+            'message' => 'Cost basis bahan baku berhasil diperbarui dan dicatat di audit log.',
+            'data' => $result,
         ]);
     }
 
