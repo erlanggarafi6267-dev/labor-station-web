@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TransactionItem extends Model
 {
+    protected $hidden = [
+        'recipe_snapshot',
+    ];
+
     protected $fillable = [
         'transaction_id',
         'product_id',
@@ -16,6 +20,7 @@ class TransactionItem extends Model
         'unit_price',
         'quantity',
         'subtotal',
+        'recipe_snapshot',
     ];
 
     protected function casts(): array
@@ -24,6 +29,7 @@ class TransactionItem extends Model
             'unit_price' => 'integer',
             'quantity' => 'integer',
             'subtotal' => 'integer',
+            'recipe_snapshot' => 'array',
         ];
     }
 
