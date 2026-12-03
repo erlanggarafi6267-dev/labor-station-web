@@ -134,6 +134,32 @@ class PaymentSecurityTest extends TestCase
         $this->assertSame($cashShift->id, $auditLog->metadata['cash_shift_id']);
     }
 
+    public function test_cash_payment_requires_cash_shift_management_permission(): void
+    {
+        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $user = User::create([
+            'name' => 'Payment Only Cashier',
+            'email' => 'payment-only-cashier@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $role->id,
+        ]);
+        $permission = Permission::firstOrCreate(
+            ['slug' => 'transaction.payment'],
+            ['name' => 'Transaction Payment']
+        );
+        $user->permissions()->attach($permission->id);
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'CASH',
+                'cash_received' => 20000,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('payments', 0);
+    }
+
     public function test_cash_payment_requires_an_open_cashier_shift(): void
     {
         $user = $this->createCashier('cash-no-shift@example.com', true, false);
