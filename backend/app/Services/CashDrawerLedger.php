@@ -60,6 +60,20 @@ class CashDrawerLedger
         ];
     }
 
+    public function assertCanAddCash(
+        CashShift $shift,
+        int $inflow,
+        string $field = 'amount'
+    ): void {
+        $summary = $this->summary($shift);
+
+        if ($inflow > PHP_INT_MAX - $summary['expected_cash']) {
+            throw ValidationException::withMessages([
+                $field => ['Penambahan kas melebihi kapasitas saldo laci.'],
+            ]);
+        }
+    }
+
     public function assertSufficientCash(
         CashShift $shift,
         int $outflow,
