@@ -384,6 +384,10 @@ class TransactionInventoryController extends Controller
             }
 
             foreach ($ingredients as $ingredient) {
+                if (!isset($totalsByIngredient[$ingredient->id])) {
+                    continue;
+                }
+
                 $ingredient->update([
                     'current_stock' => $this->formatMilliUnits(
                         $runningStock[$ingredient->id]
@@ -534,7 +538,9 @@ class TransactionInventoryController extends Controller
                 $product = $products->get($item->product_id);
 
                 if (!$product) {
-                    continue;
+                    throw ValidationException::withMessages([
+                        'recipes' => ['Produk pada transaksi tidak ditemukan. Periksa data katalog sebelum menyelesaikan transaksi.'],
+                    ]);
                 }
 
                 $temperatureKey = $item->temperature
