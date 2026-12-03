@@ -628,6 +628,22 @@ class TransactionInventoryController extends Controller
                     }
 
                     $suggestedMilli = $perUnitMilli * $itemQuantity;
+                    $unitCostCents = StockCost::parseMoneyCents($ingredient->average_unit_cost);
+
+                    try {
+                        $estimatedLineCostCents = $unitCostCents === null
+                            ? null
+                            : StockCost::calculateLineCostCents(
+                                $suggestedMilli,
+                                $unitCostCents
+                            );
+                    } catch (\\OverflowException) {
+                        throw ValidationException::withMessages([
+                            'cost' => [
+                                'Estimasi biaya pemakaian bahan baku melebihi batas perhitungan yang aman.',
+                            ],
+                        ]);
+                    }
 
                     $suggestions[] = [
                         'transaction_item_id' => $item->id,
@@ -640,6 +656,9 @@ class TransactionInventoryController extends Controller
                         'current_stock' => $ingredient->current_stock,
                         'quantity_per_unit' => StockQuantity::format($perUnitMilli),
                         'quantity' => StockQuantity::format($suggestedMilli),
+                        'average_unit_cost' => StockCost::formatMoneyCents($unitCostCents),
+                        'estimated_line_cost' => StockCost::formatMoneyCents($estimatedLineCostCents),
+                        'cost_known' => $unitCostCents !== null && $estimatedLineCostCents !== null,
                     ];
                 }
             }
