@@ -48,6 +48,8 @@ class TransactionStockUsageController extends Controller
 
     public function store(Request $request, string $id): JsonResponse
     {
+        $this->authorizeOwnerRequest($request);
+
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.ingredient_id' => [
@@ -126,6 +128,10 @@ class TransactionStockUsageController extends Controller
                         'Catatan pembayaran yang valid tidak ditemukan.',
                     ],
                 ]);
+            }
+
+            if ($transaction->inventoryConsumption()->exists()) {
+                abort(409, 'Pemakaian stok transaksi sudah dicatat melalui alur konsumsi inventaris baru.');
             }
 
             if ($transaction->stockUsage()->exists()) {
@@ -243,6 +249,19 @@ class TransactionStockUsageController extends Controller
                 'items.stockMovement',
             ]),
         ], 201);
+    }
+
+    private function authorizeOwnerRequest(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat mencatat pemakaian bahan.'
+            );
+        }
     }
 
     private function toMilliUnits(mixed $value): ?int
