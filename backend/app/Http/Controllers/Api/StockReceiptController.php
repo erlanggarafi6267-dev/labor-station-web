@@ -293,6 +293,7 @@ class StockReceiptController extends Controller
                 $supplierName,
                 $supplierKey,
                 $supplierId,
+                $purchaseOrderId,
                 $supplierInvoice,
                 $receivedAt,
                 $totalCents,
@@ -327,20 +328,116 @@ class StockReceiptController extends Controller
                     ]);
                 }
 
-                $supplier = null;
-                if ($supplierId !== null) {
-                    $supplier = Supplier::query()
-                        ->lockForUpdate()
-                        ->findOrFail($supplierId);
+                $purchaseOrder = null;
+                $purchaseOrderItems = collect();
 
-                    if (!$supplier->is_active) {
+                if ($purchaseOrderId !== null) {
+                    $purchaseOrder = PurchaseOrder::query()
+                        ->lockForUpdate()
+                        ->findOrFail($purchaseOrderId);
+
+                    if (!in_array($purchaseOrder->status, ['APPROVED', 'PARTIALLY_RECEIVED'], true)) {
                         throw ValidationException::withMessages([
-                            'supplier_id' => ['Pemasok nonaktif tidak dapat digunakan untuk penerimaan stok baru.'],
+                            'purchase_order_id' => [
+                                'Purchase order harus berstatus APPROVED atau PARTIALLY_RECEIVED untuk menerima stok.',
+                            ],
                         ]);
                     }
 
+                    $purchaseOrderItems = PurchaseOrderItem::query()
+                        ->where('purchase_order_id', $purchaseOrder->id)
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+
+                    $canonicalItems = [];
+                    $canonicalTotalCents = 0;
+
+                    foreach ($preparedItems as $index => $line) {
+                        $purchaseOrderItemId = $line['purchase_order_item_id'];
+
+                        if (
+                            $purchaseOrderItemId === null
+                            || !$purchaseOrderItems->has($purchaseOrderItemId)
+                        ) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index . '.purchase_order_item_id' => [
+                                    'Item tidak termasuk dalam purchase order yang dipilih.',
+                                ],
+                            ]);
+                        }
+
+                        $purchaseOrderItem = $purchaseOrderItems->get($purchaseOrderItemId);
+                        $orderedQuantity = StockQuantity::parse((string) $purchaseOrderItem->ordered_quantity);
+                        $alreadyReceived = StockQuantity::parse((string) $purchaseOrderItem->received_quantity);
+                        $remainingQuantity = $orderedQuantity !== null && $alreadyReceived !== null
+                            ? $orderedQuantity - $alreadyReceived
+                            : -1;
+
+                        if ($remainingQuantity <= 0 || $line['quantity_milli'] > $remainingQuantity) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index . '.quantity' => [
+                                    'Kuantitas penerimaan melebihi sisa kuantitas pada purchase order.',
+                                ],
+                            ]);
+                        }
+
+                        $unitCostCents = $this->parseMoneyCents((string) $purchaseOrderItem->unit_cost);
+                        if ($unitCostCents === null) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index => ['Harga pada purchase order tidak valid.'],
+                            ]);
+                        }
+
+                        $lineTotalCents = $this->calculateLineTotalCents(
+                            $line['quantity_milli'],
+                            $unitCostCents
+                        );
+
+                        if (
+                            $lineTotalCents === null
+                            || $lineTotalCents > self::MAX_TOTAL_CENTS - $canonicalTotalCents
+                        ) {
+                            throw ValidationException::withMessages([
+                                'items.' . $index => ['Total penerimaan melebihi kapasitas penyimpanan.'],
+                            ]);
+                        }
+
+                        $canonicalTotalCents += $lineTotalCents;
+                        $canonicalItems[] = [
+                            'ingredient_id' => (int) $purchaseOrderItem->ingredient_id,
+                            'purchase_order_item_id' => (int) $purchaseOrderItem->id,
+                            'quantity_milli' => $line['quantity_milli'],
+                            'unit_cost_cents' => $unitCostCents,
+                            'line_total_cents' => $lineTotalCents,
+                        ];
+                    }
+
+                    $preparedItems = $canonicalItems;
+                    $totalCents = $canonicalTotalCents;
+                    $supplierId = (int) $purchaseOrder->supplier_id;
+                    $supplier = Supplier::query()
+                        ->lockForUpdate()
+                        ->findOrFail($supplierId);
                     $supplierName = $supplier->name;
                     $supplierKey = mb_strtolower(trim($supplierName));
+                } else {
+                    $supplier = null;
+                    if ($supplierId !== null) {
+                        $supplier = Supplier::query()
+                            ->lockForUpdate()
+                            ->findOrFail($supplierId);
+
+                        if (!$supplier->is_active) {
+                            throw ValidationException::withMessages([
+                                'supplier_id' => ['Pemasok nonaktif tidak dapat digunakan untuk penerimaan stok baru.'],
+                            ]);
+                        }
+
+                        $supplierName = $supplier->name;
+                        $supplierKey = mb_strtolower(trim($supplierName));
+                    }
                 }
 
                 $duplicateInvoice = false;
