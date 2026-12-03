@@ -96,6 +96,11 @@ class PurchaseOrderFeatureTest extends TestCase
 
         $orderId = $response->json('data.id');
 
+        // Managers can read the order they manage, but this does not grant approval.
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/purchase-orders/{$orderId}")
+            ->assertOk();
+
         $this->assertDatabaseHas('purchase_orders', [
             'id' => $orderId,
             'supplier_id' => $supplier->id,
