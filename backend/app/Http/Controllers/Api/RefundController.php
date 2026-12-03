@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\CashShift;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use App\Models\Transaction;
@@ -12,6 +13,7 @@ use App\Models\TransactionIngredientRestoration;
 use App\Models\TransactionIngredientUsage;
 use App\Models\User;
 use App\Support\StockQuantity;
+use App\Services\CashDrawerLedger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 class RefundController extends Controller
 {
-    public function store(Request $request, string $id): JsonResponse
+    public function store(Request $request, string $id, CashDrawerLedger $cashLedger): JsonResponse
     {
         $validated = $request->validate([
             'reason' => ['required', 'string', 'max:1000'],
@@ -40,7 +42,8 @@ class RefundController extends Controller
         $refund = DB::transaction(function () use (
             $actorId,
             $id,
-            $reason
+            $reason,
+            $cashLedger
         ) {
             // Lock order is actor -> transaction -> usage rows -> ingredients.
             $actor = User::query()
@@ -100,8 +103,29 @@ class RefundController extends Controller
                 ]);
             }
 
+            if (!$actor->hasPermission('cash_shift.manage')) {
+                abort(403, 'Kamu tidak memiliki izin menggunakan laci kas untuk refund.');
+            }
+
+            $cashShift = CashShift::query()
+                ->where('cashier_id', $actor->id)
+                ->where('status', 'OPEN')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$cashShift) {
+                throw ValidationException::withMessages([
+                    'cash_shift' => [
+                        'Buka shift kasir terlebih dahulu sebelum mengeluarkan refund tunai.',
+                    ],
+                ]);
+            }
+
+            $cashLedger->assertSufficientCash($cashShift, $amount, 'cash_shift');
+
             $refund = $transaction->refund()->create([
                 'processed_by' => $actor->id,
+                'cash_shift_id' => $cashShift->id,
                 'amount' => $amount,
                 'method' => 'CASH',
                 'reason' => $reason,
@@ -239,6 +263,8 @@ class RefundController extends Controller
                 'entity_id' => $transaction->id,
                 'metadata' => [
                     'refund_id' => $refund->id,
+                    'cash_shift_id' => $cashShift->id,
+                    'cash_shift_number' => $cashShift->shift_number,
                     'invoice_number' => $transaction->invoice_number,
                     'amount' => $amount,
                     'method' => 'CASH',
@@ -262,6 +288,7 @@ class RefundController extends Controller
             'data' => [
                 'id' => $refund->id,
                 'amount' => $refund->amount,
+                'cash_shift_id' => $refund->cash_shift_id,
                 'method' => $refund->method,
                 'reason' => $refund->reason,
                 'refunded_at' => $refund->refunded_at,
