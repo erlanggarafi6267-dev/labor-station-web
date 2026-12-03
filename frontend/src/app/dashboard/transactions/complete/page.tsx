@@ -286,10 +286,18 @@ export default function CompleteOrdersPage() {
         setUsageLines([]);
         setItemsWithoutSnapshot([]);
         setSuggestionsReady(false);
+        setManualItemId("");
+        setManualIngredientId("");
+        setManualQuantity("");
+        setError("");
+        setSuccess("");
         return;
       }
 
       setSuggestionsReady(false);
+      setManualItemId("");
+      setManualIngredientId("");
+      setManualQuantity("");
       setLoadingSuggestions(true);
       setError("");
       setSuccess("");
@@ -452,8 +460,12 @@ export default function CompleteOrdersPage() {
       setSuggestionsReady(false);
       setSelectedTransactionId("");
 
-      const refreshed = await loadTransactions();
+      const [refreshed, refreshedIngredients] = await Promise.all([
+        loadTransactions(),
+        loadIngredients(),
+      ]);
       setTransactions(refreshed);
+      setIngredients(refreshedIngredients);
       if (refreshed.length > 0) {
         setSelectedTransactionId(String(refreshed[0].id));
       }
