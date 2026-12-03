@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\CashShift;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +27,7 @@ class PaymentController extends Controller
                 'prohibited_unless:method,CASH',
                 'integer',
                 'min:0',
+                'max:' . PHP_INT_MAX,
             ],
             'reference_number' => [
                 'nullable',
@@ -132,8 +134,27 @@ class PaymentController extends Controller
 
             $cashReceived = null;
             $changeAmount = null;
+            $cashShift = null;
 
             if ($validated['method'] === 'CASH') {
+                if (!$actor->hasPermission('cash_shift.manage')) {
+                    abort(403, 'Kamu tidak memiliki izin menggunakan laci kas.');
+                }
+
+                $cashShift = CashShift::query()
+                    ->where('cashier_id', $actor->id)
+                    ->where('status', 'OPEN')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$cashShift) {
+                    throw ValidationException::withMessages([
+                        'cash_shift' => [
+                            'Buka shift kasir terlebih dahulu sebelum menerima pembayaran tunai.',
+                        ],
+                    ]);
+                }
+
                 $cashReceived = (int) $validated['cash_received'];
 
                 if ($cashReceived < $total) {
@@ -149,6 +170,7 @@ class PaymentController extends Controller
 
             $payment = $transaction->payment()->create([
                 'verified_by' => $actor->id,
+                'cash_shift_id' => $cashShift?->id,
                 'method' => $validated['method'],
                 'amount' => $total,
                 'cash_received' => $cashReceived,
@@ -170,6 +192,8 @@ class PaymentController extends Controller
                 'entity_id' => $transaction->id,
                 'metadata' => [
                     'payment_id' => $payment->id,
+                    'cash_shift_id' => $payment->cash_shift_id,
+                    'cash_shift_number' => $cashShift?->shift_number,
                     'invoice_number' => $transaction->invoice_number,
                     'sales_channel' => $transaction->sales_channel,
                     'method' => $payment->method,
@@ -189,7 +213,7 @@ class PaymentController extends Controller
 
         $transaction->load([
             'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
-            'payment:id,transaction_id,verified_by,method,amount,cash_received,change_amount,reference_number,paid_at',
+            'payment:id,transaction_id,verified_by,cash_shift_id,method,amount,cash_received,change_amount,reference_number,paid_at',
             'user:id,name',
         ]);
 
@@ -229,6 +253,7 @@ class PaymentController extends Controller
             ])->values(),
             'payment' => $transaction->payment ? [
                 'id' => $transaction->payment->id,
+                'cash_shift_id' => $transaction->payment->cash_shift_id,
                 'method' => $transaction->payment->method,
                 'amount' => $transaction->payment->amount,
                 'cash_received' => $transaction->payment->cash_received,
