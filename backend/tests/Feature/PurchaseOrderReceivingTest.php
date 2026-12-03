@@ -414,4 +414,41 @@ class PurchaseOrderReceivingTest extends TestCase
         ]);
     }
 
+
+    public function test_receiving_is_blocked_when_ingredient_unit_changed_after_order_approval(): void
+    {
+        $operator = $this->createUser('po-unit-change@example.com', [
+            'purchase_order.manage',
+            'purchase_order.approve',
+            'inventory.stock.manage',
+        ]);
+        $supplier = $this->createSupplier($operator);
+        $ingredient = $this->createIngredient();
+        $order = $this->createApprovedOrder($operator, $supplier, $ingredient);
+
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receivePayload(
+                $order['order_id'],
+                $order['item_id'],
+                '1.000'
+            ))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.purchase_order_item_id');
+
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('purchase_order_items', [
+            'id' => $order['item_id'],
+            'received_quantity' => '0.000',
+            'unit_snapshot' => 'gram',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'kg',
+            'current_stock' => '10.000',
+        ]);
+    }
+
 }
