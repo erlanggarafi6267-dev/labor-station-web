@@ -43,6 +43,9 @@ class PermissionSeeder extends Seeder
             ['name' => 'Melihat Purchase Order', 'slug' => 'purchase_order.view'],
             ['name' => 'Mengelola Purchase Order', 'slug' => 'purchase_order.manage'],
             ['name' => 'Menyetujui Purchase Order', 'slug' => 'purchase_order.approve'],
+
+            ['name' => 'Melihat Shift Kasir', 'slug' => 'cash_shift.view'],
+            ['name' => 'Mengelola Shift Kasir dan Kas Laci', 'slug' => 'cash_shift.manage'],
         ];
 
         foreach ($permissions as $permission) {
