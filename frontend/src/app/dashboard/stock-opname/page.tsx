@@ -88,7 +88,7 @@ export default function StockOpnamePage() {
   const [countedQuantity, setCountedQuantity] = useState("");
   const [ingredientSearch, setIngredientSearch] = useState("");
   const [notes, setNotes] = useState("");
-  const [countedAt, setCountedAt] = useState(() => localDateTimeValue(new Date()));
+  const [countedAt, setCountedAt] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | Opname["status"]>("ALL");
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -187,6 +187,7 @@ export default function StockOpnamePage() {
 
         if (active) {
           setCanManage(manage);
+          setCountedAt(localDateTimeValue(new Date()));
           void loadData();
         }
       } catch {
