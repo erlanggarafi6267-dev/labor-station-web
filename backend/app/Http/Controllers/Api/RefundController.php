@@ -7,6 +7,10 @@ use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use App\Models\Transaction;
+use App\Models\TransactionIngredientRestoration;
+use App\Models\TransactionIngredientUsage;
+use App\Models\TransactionInventoryConsumption;
+use App\Models\TransactionInventoryRestoration;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -116,6 +120,20 @@ class RefundController extends Controller
                 ]);
             }
 
+            $legacyUsage = $transaction->stockUsage()
+                ->with(['items.stockMovement'])
+                ->lockForUpdate()
+                ->first();
+
+            $inventoryConsumption = TransactionInventoryConsumption::query()
+                ->where('transaction_id', $transaction->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($legacyUsage && $inventoryConsumption) {
+                abort(409, 'Transaksi memiliki catatan pemakaian stok legacy dan inventaris baru. Refund diblokir untuk rekonsiliasi manual.');
+            }
+
             $refund = $transaction->refund()->create([
                 'processed_by' => $actor->id,
                 'amount' => $amount,
@@ -128,14 +146,138 @@ class RefundController extends Controller
                 'payment_status' => 'REFUNDED',
             ]);
 
-            $usage = $transaction->stockUsage()
-                ->with(['items.stockMovement'])
-                ->first();
-
-            $usageItems = $usage?->items ?? collect();
+            $usageItems = $legacyUsage?->items ?? collect();
             $restoredItemCount = 0;
+            $inventoryRestorationId = null;
 
-            if ($usageItems->isNotEmpty()) {
+            if ($inventoryConsumption) {
+                $usageRecords = TransactionIngredientUsage::query()
+                    ->where('consumption_id', $inventoryConsumption->id)
+                    ->orderBy('ingredient_id')
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                $movementIds = $usageRecords->pluck('stock_movement_id')->filter()->unique()->values();
+                $originalMovements = empty($movementIds->all())
+                    ? collect()
+                    : StockMovement::query()
+                        ->whereIn('id', $movementIds)
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+
+                $ingredientIds = $usageRecords
+                    ->pluck('ingredient_id')
+                    ->unique()
+                    ->sort()
+                    ->values();
+
+                $ingredients = $ingredientIds->isEmpty()
+                    ? collect()
+                    : Ingredient::query()
+                        ->whereIn('id', $ingredientIds)
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
+
+                $runningStock = [];
+                foreach ($usageRecords as $usageRecord) {
+                    $ingredient = $ingredients->get($usageRecord->ingredient_id);
+                    $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
+                    $quantity = $this->toMilliUnits($usageRecord->quantity);
+                    $movementQuantity = $originalMovement
+                        ? $this->toMilliUnits($originalMovement->quantity)
+                        : null;
+
+                    if (
+                        !$ingredient
+                        || !$originalMovement
+                        || $originalMovement->type !== 'OUT'
+                        || (int) $originalMovement->transaction_id !== (int) $transaction->id
+                        || (int) $originalMovement->ingredient_id !== (int) $usageRecord->ingredient_id
+                        || $originalMovement->refund_id !== null
+                        || $originalMovement->reverses_movement_id !== null
+                        || $quantity === null
+                        || $quantity <= 0
+                        || $movementQuantity !== $quantity
+                        || $usageRecord->unit_snapshot !== $ingredient->unit
+                        || TransactionIngredientRestoration::query()
+                            ->where('usage_id', $usageRecord->id)
+                            ->exists()
+                    ) {
+                        throw ValidationException::withMessages([
+                            'stock' => [
+                                'Snapshot pemakaian inventaris tidak konsisten atau satuan bahan berubah. Refund dibatalkan agar stok tidak salah.',
+                            ],
+                        ]);
+                    }
+
+                    $runningStock[$ingredient->id] ??= $this->toMilliUnits($ingredient->current_stock);
+                    if (
+                        $runningStock[$ingredient->id] === null
+                        || ($runningStock[$ingredient->id] + $quantity) > 99999999999999
+                    ) {
+                        throw ValidationException::withMessages([
+                            'stock' => ['Pemulihan stok melebihi kapasitas penyimpanan.'],
+                        ]);
+                    }
+
+                    $runningStock[$ingredient->id] += $quantity;
+                }
+
+                $restoration = TransactionInventoryRestoration::create([
+                    'transaction_id' => $transaction->id,
+                    'refund_id' => $refund->id,
+                    'restored_by' => $actor->id,
+                    'restored_at' => now(),
+                ]);
+                $inventoryRestorationId = $restoration->id;
+
+                foreach ($usageRecords as $usageRecord) {
+                    $ingredient = $ingredients->get($usageRecord->ingredient_id);
+                    $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
+                    $quantity = $this->toMilliUnits($usageRecord->quantity);
+                    $before = $runningStock[$ingredient->id] - $quantity;
+                    $after = $runningStock[$ingredient->id];
+
+                    $movement = StockMovement::create([
+                        'ingredient_id' => $ingredient->id,
+                        'transaction_id' => $transaction->id,
+                        'refund_id' => $refund->id,
+                        'reverses_movement_id' => $originalMovement->id,
+                        'user_id' => $actor->id,
+                        'type' => 'IN',
+                        'quantity' => $this->formatMilliUnits($quantity),
+                        'stock_before' => $this->formatMilliUnits($before),
+                        'stock_after' => $this->formatMilliUnits($after),
+                        'reason' => 'Pemulihan stok refund invoice ' . $transaction->invoice_number,
+                        'movement_at' => now(),
+                    ]);
+
+                    TransactionIngredientRestoration::create([
+                        'restoration_id' => $restoration->id,
+                        'usage_id' => $usageRecord->id,
+                        'stock_movement_id' => $movement->id,
+                        'quantity' => $this->formatMilliUnits($quantity),
+                        'unit_snapshot' => $usageRecord->unit_snapshot,
+                    ]);
+
+                    $restoredItemCount++;
+                }
+
+                foreach ($ingredients as $ingredient) {
+                    if (!isset($runningStock[$ingredient->id])) {
+                        continue;
+                    }
+
+                    $ingredient->update([
+                        'current_stock' => $this->formatMilliUnits($runningStock[$ingredient->id]),
+                    ]);
+                }
+            } elseif ($usageItems->isNotEmpty()) {
                 $ingredientIds = $usageItems
                     ->pluck('ingredient_id')
                     ->unique()
@@ -240,6 +382,8 @@ class RefundController extends Controller
                     'original_payment_method' => $payment->method,
                     'stock_restored' => $restoredItemCount > 0,
                     'stock_restored_item_count' => $restoredItemCount,
+                    'inventory_restoration_id' => $inventoryRestorationId,
+                    'inventory_consumption_recorded' => $inventoryConsumption !== null,
                 ],
                 'created_at' => now(),
             ]);
