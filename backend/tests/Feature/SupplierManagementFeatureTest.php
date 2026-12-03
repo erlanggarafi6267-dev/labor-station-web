@@ -54,6 +54,7 @@ class SupplierManagementFeatureTest extends TestCase
     {
         $manager = $this->createUser('supplier-manager@example.com', [
             'supplier.manage',
+            'supplier.view',
         ]);
 
         $created = $this->actingAs($manager, 'sanctum')
@@ -156,6 +157,7 @@ class SupplierManagementFeatureTest extends TestCase
     {
         $manager = $this->createUser('supplier-manager-inherit@example.com', [
             'supplier.manage',
+            'supplier.view',
         ]);
         $viewer = $this->createUser('supplier-view-no-manage@example.com', [
             'supplier.view',
@@ -205,6 +207,7 @@ class SupplierManagementFeatureTest extends TestCase
     {
         $manager = $this->createUser('supplier-lookup@example.com', [
             'supplier.manage',
+            'supplier.view',
         ]);
         Supplier::create([
             ...$this->supplierPayload(),
