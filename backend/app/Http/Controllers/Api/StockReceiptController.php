@@ -274,7 +274,7 @@ class StockReceiptController extends Controller
         );
         usort(
             $fingerprintItems,
-            fn (array $left, array $right): int => $left['ingredient_id'] <=> $right['ingredient_id']
+            fn (array $left, array $right): int => ($left['purchase_order_item_id'] ?? $left['ingredient_id'] ?? 0) <=> ($right['purchase_order_item_id'] ?? $right['ingredient_id'] ?? 0)
         );
 
         $requestHash = hash('sha256', json_encode([
