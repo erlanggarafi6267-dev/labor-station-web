@@ -266,13 +266,22 @@ class StockReceiptController extends Controller
                     $supplierKey = mb_strtolower(trim($supplierName));
                 }
 
-                if (
-                    $supplierInvoice !== null
-                    && StockReceipt::query()
-                        ->where('supplier_key', $supplierKey)
+                $duplicateInvoice = false;
+                if ($supplierInvoice !== null) {
+                    $duplicateInvoice = StockReceipt::query()
                         ->where('supplier_invoice_number', $supplierInvoice)
-                        ->exists()
-                ) {
+                        ->where(function ($query) use ($supplierId, $supplierKey) {
+                            if ($supplierId !== null) {
+                                $query->where('supplier_id', $supplierId);
+                            } else {
+                                $query->whereNull('supplier_id')
+                                    ->where('supplier_key', $supplierKey);
+                            }
+                        })
+                        ->exists();
+                }
+
+                if ($duplicateInvoice) {
                     throw ValidationException::withMessages([
                         'supplier_invoice_number' => [
                             'Nomor faktur pemasok ini sudah pernah dicatat.',
