@@ -195,8 +195,8 @@ class TransactionInventoryController extends Controller
                 ];
             }
 
-            // Lock all transaction items so recipe variants are checked even
-            // when the Owner explicitly confirms zero usage.
+            // Lock all catalog transaction items and use their immutable
+            // sale-time recipe snapshots. Current recipes must never rewrite history.
             $items = $transaction->items()
                 ->where('item_type', 'CATALOG')
                 ->whereNotNull('product_id')
@@ -215,66 +215,30 @@ class TransactionInventoryController extends Controller
                 }
             }
 
-            $productIds = $items->pluck('product_id')
-                ->unique()
-                ->sort()
-                ->values()
-                ->all();
-
-            $products = empty($productIds)
-                ? collect()
-                : Product::withTrashed()
-                    ->whereIn('id', $productIds)
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get()
-                    ->keyBy('id');
-
-            if ($products->count() !== count($productIds)) {
-                throw ValidationException::withMessages([
-                    'usages' => ['Produk dari satu atau lebih item transaksi tidak ditemukan.'],
-                ]);
-            }
-
-            $recipes = empty($productIds)
-                ? collect()
-                : ProductRecipe::query()
-                    ->with('ingredient:id,name,unit,is_active')
-                    ->whereIn('product_id', $productIds)
-                    ->orderBy('product_id')
-                    ->orderBy('temperature_key')
-                    ->orderBy('ingredient_id')
-                    ->get()
-                    ->groupBy('product_id');
-
             $recipeIngredientIds = [];
             foreach ($items as $item) {
-                $temperatureKey = $item->temperature
-                    ? strtoupper((string) $item->temperature)
-                    : 'ALL';
+                $snapshot = $item->recipe_snapshot ?? [];
+                if (!is_array($snapshot)) {
+                    abort(409, 'Snapshot resep transaksi tidak valid. Perlu rekonsiliasi data.');
+                }
 
-                $productRecipes = $recipes->get($item->product_id, collect())
-                    ->where('temperature_key', $temperatureKey);
+                foreach ($snapshot as $snapshotLine) {
+                    $ingredientId = (int) ($snapshotLine['ingredient_id'] ?? 0);
+                    $unitSnapshot = (string) ($snapshotLine['unit_snapshot'] ?? '');
+                    $quantityPerUnit = StockQuantity::parse(
+                        (string) ($snapshotLine['quantity_per_unit'] ?? '')
+                    );
 
-                foreach ($productRecipes as $recipe) {
-                    $ingredient = $recipe->ingredient;
-                    if (!$ingredient || !$ingredient->is_active) {
-                        throw ValidationException::withMessages([
-                            'recipes' => [
-                                'Bahan pada resep tidak aktif atau tidak tersedia. Perbarui resep sebelum menyelesaikan transaksi.',
-                            ],
-                        ]);
+                    if (
+                        $ingredientId <= 0
+                        || $unitSnapshot === ''
+                        || $quantityPerUnit === null
+                        || $quantityPerUnit <= 0
+                    ) {
+                        abort(409, 'Snapshot resep transaksi tidak lengkap atau rusak.');
                     }
 
-                    if ($recipe->unit_snapshot !== $ingredient->unit) {
-                        throw ValidationException::withMessages([
-                            'recipes' => [
-                                "Satuan bahan {$ingredient->name} berubah sejak resep disimpan. Perbarui resep sebelum menyelesaikan transaksi.",
-                            ],
-                        ]);
-                    }
-
-                    $recipeIngredientIds[$ingredient->id] = $ingredient->id;
+                    $recipeIngredientIds[$ingredientId] = $ingredientId;
                 }
             }
 
@@ -298,6 +262,28 @@ class TransactionInventoryController extends Controller
                         'Satu atau lebih bahan baku tidak ditemukan.',
                     ],
                 ]);
+            }
+
+            foreach ($items as $item) {
+                foreach (($item->recipe_snapshot ?? []) as $snapshotLine) {
+                    $ingredient = $ingredients->get((int) $snapshotLine['ingredient_id']);
+
+                    if (!$ingredient || !$ingredient->is_active) {
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                'Bahan pada snapshot resep tidak aktif atau tidak tersedia. Transaksi tidak dapat diselesaikan.',
+                            ],
+                        ]);
+                    }
+
+                    if ($ingredient->unit !== (string) $snapshotLine['unit_snapshot']) {
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                "Satuan bahan {$ingredient->name} berubah sejak transaksi dibuat. Periksa dan rekonsiliasi stok sebelum menyelesaikan transaksi.",
+                            ],
+                        ]);
+                    }
+                }
             }
 
             foreach ($ingredients as $ingredient) {
