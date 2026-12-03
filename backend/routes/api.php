@@ -49,6 +49,9 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     |--------------------------------------------------------------------------
     */
 
+    Route::get('/purchase-orders/lookups', [PurchaseOrderController::class, 'lookups'])
+        ->middleware('permission:purchase_order.view');
+
     Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])
         ->middleware('permission:purchase_order.view');
 
