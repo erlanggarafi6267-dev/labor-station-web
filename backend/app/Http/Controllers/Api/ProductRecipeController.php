@@ -210,6 +210,7 @@ class ProductRecipeController extends Controller
                     'ingredient_id' => $recipe->ingredient_id,
                     'temperature_key' => $recipe->temperature_key,
                     'quantity_per_unit' => $recipe->quantity_per_unit,
+                    'unit_snapshot' => $recipe->unit_snapshot,
                 ])
                 ->values()
                 ->all();
@@ -224,6 +225,7 @@ class ProductRecipeController extends Controller
                     'ingredient_id' => $line['ingredient_id'],
                     'temperature_key' => $line['temperature_key'],
                     'quantity_per_unit' => $line['quantity_per_unit'],
+                    'unit_snapshot' => $ingredients->get($line['ingredient_id'])->unit,
                 ]);
             }
 
@@ -239,6 +241,7 @@ class ProductRecipeController extends Controller
                     'ingredient_id' => $recipe->ingredient_id,
                     'temperature_key' => $recipe->temperature_key,
                     'quantity_per_unit' => $recipe->quantity_per_unit,
+                    'unit_snapshot' => $recipe->unit_snapshot,
                 ])
                 ->values()
                 ->all();
@@ -308,6 +311,10 @@ class ProductRecipeController extends Controller
                 : null,
             'temperature_key' => $recipe->temperature_key,
             'quantity_per_unit' => $recipe->quantity_per_unit,
+            'unit_snapshot' => $recipe->unit_snapshot,
+            'unit_changed' => $recipe->relationLoaded('ingredient')
+                && $recipe->ingredient
+                && $recipe->unit_snapshot !== $recipe->ingredient->unit,
         ];
     }
 }
