@@ -67,6 +67,17 @@ class User extends Authenticatable
             return false;
         }
 
+        // Purchase order managers and approvers must be able to read the
+        // order they are responsible for. This does not grant manage/approve.
+        if (
+            $permission === 'purchase_order.view'
+            && $this->permissions()
+                ->whereIn('slug', ['purchase_order.manage', 'purchase_order.approve'])
+                ->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)
