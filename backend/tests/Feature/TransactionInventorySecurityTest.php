@@ -190,7 +190,9 @@ class TransactionInventorySecurityTest extends TestCase
             ->postJson("/api/transactions/{$transaction->id}/complete", [
                 'usages' => [],
             ])
-            ->assertUnprocessable();
+            ->assertOk()
+            ->assertJsonPath('data.already_completed', true)
+            ->assertJsonPath('data.usage_count', 0);
 
         $this->assertDatabaseCount('transaction_inventory_consumptions', 1);
     }
