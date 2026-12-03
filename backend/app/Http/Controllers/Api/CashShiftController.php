@@ -117,7 +117,7 @@ class CashShiftController extends Controller
     {
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'opening_cash' => ['required', 'integer', 'min:0'],
+            'opening_cash' => ['required', 'integer', 'min:0', 'max:' . PHP_INT_MAX],
             'opening_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -225,7 +225,7 @@ class CashShiftController extends Controller
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
             'type' => ['required', 'in:IN,OUT'],
-            'amount' => ['required', 'integer', 'min:1'],
+            'amount' => ['required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
@@ -353,7 +353,7 @@ class CashShiftController extends Controller
     public function close(Request $request, int $id): JsonResponse
     {
         $validated = $request->validate([
-            'closing_cash' => ['required', 'integer', 'min:0'],
+            'closing_cash' => ['required', 'integer', 'min:0', 'max:' . PHP_INT_MAX],
             'closing_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
