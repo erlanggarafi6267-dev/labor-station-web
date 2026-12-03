@@ -314,7 +314,7 @@ class ProductRecipeController extends Controller
                     $quantityMilli,
                     $unitCostCents
                 );
-            } catch (\\OverflowException) {
+            } catch (\OverflowException) {
                 $estimatedCostCents = null;
             }
         }
