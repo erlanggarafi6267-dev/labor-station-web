@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\TransactionInventoryController;
 use App\Http\Controllers\Api\StockReceiptController;
+use App\Http\Controllers\Api\SupplierController;
 
 /*
 |--------------------------------------------------------------------------
@@ -40,6 +41,31 @@ Route::post('/login', [AuthController::class, 'login'])
 */
 
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
+
+    /*
+    |--------------------------------------------------------------------------
+    | SUPPLIER MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/suppliers', [SupplierController::class, 'index'])
+        ->middleware('permission:supplier.view');
+
+    Route::get('/suppliers/lookup', [SupplierController::class, 'lookup'])
+        ->middleware('permission:supplier.view');
+
+    Route::post('/suppliers', [SupplierController::class, 'store'])
+        ->middleware('permission:supplier.manage');
+
+    Route::get('/suppliers/{id}', [SupplierController::class, 'show'])
+        ->middleware('permission:supplier.view');
+
+    Route::put('/suppliers/{id}', [SupplierController::class, 'update'])
+        ->middleware('permission:supplier.manage');
+
+    Route::patch('/suppliers/{id}/status', [SupplierController::class, 'updateStatus'])
+        ->middleware('permission:supplier.manage');
+
 
     /*
     |--------------------------------------------------------------------------
