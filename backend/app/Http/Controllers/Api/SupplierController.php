@@ -317,17 +317,24 @@ class SupplierController extends Controller
         Request $request,
         string $permission
     ): User {
-        $actor = User::query()
-            ->with('role')
-            ->findOrFail((int) $request->user()->id);
+        $actorId = (int) $request->user()->id;
 
-        if (!$actor->hasPermission($permission)) {
+        $authorized = DB::transaction(function () use ($actorId, $permission): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
             throw new AuthorizationException(
                 'Kamu tidak memiliki izin untuk mengakses data pemasok.'
             );
         }
 
-        return $actor;
+        return $request->user();
     }
 
     private function supplierPayload(Supplier $supplier, bool $includePrivate): array
