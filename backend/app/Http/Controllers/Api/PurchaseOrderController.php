@@ -394,8 +394,7 @@ class PurchaseOrderController extends Controller
                 [
                     'supplier_id' => $supplier->id,
                     'item_count' => count($prepared),
-                    'subtotal' => $order->subtotal,
-                ]
+                        ]
             );
 
             return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
