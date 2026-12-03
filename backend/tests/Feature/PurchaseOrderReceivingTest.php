@@ -159,6 +159,38 @@ class PurchaseOrderReceivingTest extends TestCase
         ]);
     }
 
+    public function test_remaining_quantity_uses_exact_milli_units_for_fractional_receipts(): void
+    {
+        $operator = $this->createUser('po-receive-fractional@example.com', [
+            'purchase_order.manage',
+            'purchase_order.approve',
+            'inventory.stock.manage',
+        ]);
+        $supplier = $this->createSupplier($operator);
+        $ingredient = $this->createIngredient();
+        $order = $this->createApprovedOrder($operator, $supplier, $ingredient, '1.001');
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receivePayload(
+                $order['order_id'],
+                $order['item_id'],
+                '0.333'
+            ))
+            ->assertCreated();
+
+        $this->actingAs($operator, 'sanctum')
+            ->getJson("/api/purchase-orders/{$order['order_id']}")
+            ->assertOk()
+            ->assertJsonPath('data.items.0.ordered_quantity', '1.001')
+            ->assertJsonPath('data.items.0.received_quantity', '0.333')
+            ->assertJsonPath('data.items.0.remaining_quantity', '0.668');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.333',
+        ]);
+    }
+
     public function test_final_receipt_completes_order_after_multiple_deliveries(): void
     {
         $operator = $this->createUser('po-receive-complete@example.com', [
