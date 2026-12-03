@@ -139,13 +139,15 @@ class StockOpnameController extends Controller
             $notes = null;
         }
 
+        $actorId = (int) $request->user()->id;
+
         $requestHash = hash('sha256', json_encode([
+            'actor_id' => $actorId,
             'counted_at' => $countedAt->toIso8601String(),
             'notes' => $notes,
             'items' => $preparedItems,
         ], JSON_THROW_ON_ERROR));
 
-        $actorId = (int) $request->user()->id;
         $idempotencyKey = $validated['idempotency_key'];
 
         try {
