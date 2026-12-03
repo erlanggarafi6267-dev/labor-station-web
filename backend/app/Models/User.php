@@ -80,6 +80,14 @@ class User extends Authenticatable
             return true;
         }
 
+        // Cashiers who manage a drawer must be able to inspect their own shift.
+        if (
+            $permission === 'cash_shift.view'
+            && $this->permissions()->where('slug', 'cash_shift.manage')->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)
