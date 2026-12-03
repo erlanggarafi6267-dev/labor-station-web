@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductRecipe;
 use App\Models\User;
 use App\Support\StockQuantity;
+use App\Support\StockCost;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ class ProductRecipeController extends Controller
             $product = Product::query()
                 ->with([
                     'recipes' => fn ($query) => $query
-                        ->with('ingredient:id,name,unit,is_active')
+                        ->with('ingredient:id,name,unit,is_active,average_unit_cost')
                         ->orderBy('temperature_key')
                         ->orderBy('ingredient_id'),
                 ])
@@ -298,23 +299,45 @@ class ProductRecipeController extends Controller
 
     private function recipePayload(ProductRecipe $recipe): array
     {
+        $ingredient = $recipe->relationLoaded('ingredient')
+            ? $recipe->ingredient
+            : null;
+        $unitCostCents = $ingredient
+            ? StockCost::parseMoneyCents($ingredient->average_unit_cost)
+            : null;
+        $quantityMilli = StockQuantity::parse((string) $recipe->quantity_per_unit);
+        $estimatedCostCents = null;
+
+        if ($unitCostCents !== null && $quantityMilli !== null) {
+            try {
+                $estimatedCostCents = StockCost::calculateLineCostCents(
+                    $quantityMilli,
+                    $unitCostCents
+                );
+            } catch (\\OverflowException) {
+                $estimatedCostCents = null;
+            }
+        }
+
         return [
             'id' => $recipe->id,
             'ingredient_id' => $recipe->ingredient_id,
-            'ingredient' => $recipe->relationLoaded('ingredient') && $recipe->ingredient
+            'ingredient' => $ingredient
                 ? [
-                    'id' => $recipe->ingredient->id,
-                    'name' => $recipe->ingredient->name,
-                    'unit' => $recipe->ingredient->unit,
-                    'is_active' => (bool) $recipe->ingredient->is_active,
+                    'id' => $ingredient->id,
+                    'name' => $ingredient->name,
+                    'unit' => $ingredient->unit,
+                    'is_active' => (bool) $ingredient->is_active,
+                    'average_unit_cost' => StockCost::formatMoneyCents($unitCostCents),
                 ]
                 : null,
             'temperature_key' => $recipe->temperature_key,
             'quantity_per_unit' => $recipe->quantity_per_unit,
             'unit_snapshot' => $recipe->unit_snapshot,
-            'unit_changed' => $recipe->relationLoaded('ingredient')
-                && $recipe->ingredient
-                && $recipe->unit_snapshot !== $recipe->ingredient->unit,
+            'unit_changed' => $ingredient
+                && $recipe->unit_snapshot !== $ingredient->unit,
+            'estimated_cost_per_unit' => StockCost::formatMoneyCents($estimatedCostCents),
+            'cost_known' => $unitCostCents !== null && $estimatedCostCents !== null,
         ];
     }
 }
