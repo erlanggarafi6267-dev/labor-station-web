@@ -389,6 +389,19 @@ class PurchaseOrderReceivingTest extends TestCase
             ))
             ->assertForbidden();
 
+        // Permission denial must happen before validation can reveal foreign IDs.
+        $this->actingAs($receiver, 'sanctum')
+            ->postJson('/api/inventory/receipts', [
+                'idempotency_key' => (string) Str::uuid(),
+                'purchase_order_id' => 99999999,
+                'received_at' => now()->toIso8601String(),
+                'items' => [[
+                    'purchase_order_item_id' => 99999999,
+                    'quantity' => '1.000',
+                ]],
+            ])
+            ->assertForbidden();
+
         $this->assertDatabaseCount('stock_receipts', 0);
         $this->assertDatabaseCount('stock_movements', 0);
         $this->assertDatabaseHas('purchase_order_items', [
