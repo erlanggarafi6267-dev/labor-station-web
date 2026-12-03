@@ -581,7 +581,7 @@ class StockReceiptController extends Controller
                             $quantity,
                             $line['unit_cost_cents']
                         );
-                    } catch (\\OverflowException) {
+                    } catch (\OverflowException) {
                         throw ValidationException::withMessages([
                             'items' => [
                                 'Nilai persediaan bahan baku melebihi kapasitas valuasi. Periksa saldo dan harga satuan sebelum menerima stok.',
