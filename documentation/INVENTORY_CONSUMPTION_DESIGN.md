@@ -154,3 +154,20 @@ A completed order stays `COMPLETED`. Do not reopen or cancel it as a side effect
 6. Backfill only from trustworthy historical records. Never infer old usage from today's recipe or product configuration.
 7. Release only after all Critical/High findings are closed and the production DB, backup/restore, and monitoring checks are evidenced.
 
+## Immutable sale-time recipe snapshots
+
+When a catalog transaction is created, the backend snapshots the selected recipe variant into the transaction item. The snapshot contains the ingredient ID and name, temperature key, quantity per product unit, and unit at sale time.
+
+- Inventory suggestions are calculated only from this immutable transaction snapshot, never from the latest live recipe.
+- Recipe changes therefore affect future sales but cannot rewrite historical transactions.
+- A sale is rejected if a selected recipe contains an inactive ingredient, an invalid quantity, or a unit snapshot that no longer matches the ingredient.
+- Completion revalidates every snapshot ingredient under row locks. A unit change or inactive ingredient blocks completion, including attempts to confirm zero usage.
+- Legacy transactions without a sale-time recipe snapshot do not receive suggestions from current recipes. The Owner must record actual usage manually or explicitly confirm zero usage.
+
+## Completion and legacy ledger boundary
+
+New transactions are completed only through the Owner-only inventory completion endpoint. That endpoint atomically records the consumption header, immutable usage rows, stock movements, ingredient balances, audit event, and COMPLETED status.
+
+The legacy transaction stock-usage endpoint remains available for historical completed transactions, but it rejects transactions that already have a new inventory-consumption record. The new completion endpoint likewise rejects transactions with a legacy stock-usage record. Mixed ledger states are blocked for manual reconciliation.
+
+Refund restoration follows the ledger that consumed the stock. New inventory usage restoration validates the original OUT movement, transaction link, quantity, and unit snapshot before creating an IN movement linked to the refund and original movement. A changed ingredient unit blocks refund finalization rather than restoring an amount in an ambiguous unit.
