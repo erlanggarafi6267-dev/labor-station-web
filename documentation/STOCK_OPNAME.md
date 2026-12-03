@@ -20,7 +20,7 @@ Stock Opname mencatat hasil hitung fisik bahan baku, membandingkannya dengan sal
 - `inventory.view` untuk melihat daftar dan detail.
 - `inventory.stock.manage` untuk membuat, finalisasi, dan membatalkan draft.
 - Permission diperiksa kembali terhadap user dan role yang tersimpan di database; frontend hanya mengatur tampilan.
-- Request creation memakai UUID idempotency key dan hash payload. Key yang sama dengan payload berbeda ditolak HTTP 409.
+- Request creation memakai UUID idempotency key dan hash payload yang terikat ke aktor pembuat. Key yang sama dengan payload berbeda atau replay dari aktor lain ditolak HTTP 409.
 - Bahan baku harus aktif, unik dalam satu dokumen, dan kuantitas harus non-negatif dengan presisi maksimum 3 desimal.
 - Semua kalkulasi stok menggunakan integer milli-units, bukan floating point.
 - Snapshot yang stale menggagalkan seluruh finalisasi, bukan hanya item yang berubah.
