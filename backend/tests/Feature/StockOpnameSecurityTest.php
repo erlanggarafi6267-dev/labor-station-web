@@ -325,6 +325,25 @@ class StockOpnameSecurityTest extends TestCase
         ]);
     }
 
+    public function test_inactive_ingredient_cannot_be_added_to_a_stock_opname(): void
+    {
+        $manager = $this->createStaff('opname-inactive@example.com', [
+            'inventory.stock.manage',
+        ]);
+        $ingredient = $this->createIngredient('Gula Nonaktif', '5.000');
+        $ingredient->update(['is_active' => false]);
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/inventory/opnames', $this->payload([
+                ['ingredient_id' => $ingredient->id, 'counted_quantity' => '4.000'],
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('stock_opnames', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_duplicate_ingredients_and_invalid_precision_are_rejected(): void
     {
         $manager = $this->createStaff('opname-invalid@example.com', [
@@ -381,6 +400,10 @@ class StockOpnameSecurityTest extends TestCase
 
         $this->actingAs($viewer, 'sanctum')
             ->postJson("/api/inventory/opnames/{$opnameId}/finalize")
+            ->assertForbidden();
+
+        $this->actingAs($viewer, 'sanctum')
+            ->patchJson("/api/inventory/opnames/{$opnameId}/cancel")
             ->assertForbidden();
 
         $this->actingAs($viewer, 'sanctum')
