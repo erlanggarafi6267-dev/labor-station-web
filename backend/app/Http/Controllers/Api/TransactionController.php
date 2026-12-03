@@ -404,6 +404,10 @@ class TransactionController extends Controller
                     $recipe->unit_snapshot !== $ingredient->unit
                     || $quantityPerUnitMilli === null
                     || $quantityPerUnitMilli <= 0
+                    || $quantityPerUnitMilli > intdiv(
+                        StockQuantity::MAX_MILLI,
+                        (int) $validated['items'][$index]['quantity']
+                    )
                 ) {
                     throw ValidationException::withMessages([
                         'items' => [
