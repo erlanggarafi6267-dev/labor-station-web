@@ -379,12 +379,18 @@ export default function PurchaseOrdersPage() {
       setReceiveOpen(false);
       setReceiveIdempotencyKey("");
       setSuccess("Penerimaan stok berhasil dicatat dan saldo inventaris diperbarui.");
-      await loadOrders();
+      void loadOrders();
 
-      const detailResponse = await apiRequest(`/purchase-orders/${selected.id}`);
-      const detailPayload = (await detailResponse.json()) as ApiResult<PurchaseOrder>;
-      if (detailResponse.ok && detailPayload.data) {
-        setSelected(detailPayload.data);
+      try {
+        const detailResponse = await apiRequest(`/purchase-orders/${selected.id}`);
+        const detailPayload = (await detailResponse.json()) as ApiResult<PurchaseOrder>;
+        if (detailResponse.ok && detailPayload.data) {
+          setSelected(detailPayload.data);
+        } else {
+          setError("Penerimaan tersimpan, tetapi detail purchase order belum dapat diperbarui. Muat ulang halaman untuk melihat saldo terbaru.");
+        }
+      } catch {
+        setError("Penerimaan tersimpan, tetapi detail purchase order belum dapat diperbarui. Muat ulang halaman untuk melihat saldo terbaru.");
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Gagal mencatat penerimaan stok.");
