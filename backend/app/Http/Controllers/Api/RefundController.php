@@ -254,6 +254,12 @@ class RefundController extends Controller
                         $ingredient->average_unit_cost
                     );
 
+                    if ($runningStock[$ingredient->id] === null) {
+                        throw ValidationException::withMessages([
+                            'stock' => ['Saldo bahan baku tidak valid; refund dibatalkan.'],
+                        ]);
+                    }
+
                     if ($unitCostSnapshotCents !== null) {
                         try {
                             $runningAverageCostCents[$ingredient->id] = StockCost::weightedAverageCostCents(
