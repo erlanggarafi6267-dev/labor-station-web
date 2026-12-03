@@ -145,7 +145,7 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
-    public function test_ready_paid_order_can_move_to_completed(): void
+    public function test_ready_paid_order_cannot_be_completed_through_generic_status_endpoint(): void
     {
         $user = $this->createCashier('status-completed-paid@example.com');
 
@@ -160,19 +160,15 @@ class OrderStatusSecurityTest extends TestCase
                 'order_status' => 'COMPLETED',
             ]);
 
-        $response->assertOk();
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transaction->id,
-            'order_status' => 'COMPLETED',
+            'order_status' => 'READY',
             'payment_status' => 'PAID',
+            'completed_at' => null,
         ]);
-
-        $this->assertNotNull(
-            DB::table('transactions')
-                ->where('id', $transaction->id)
-                ->value('completed_at')
-        );
     }
 
 
