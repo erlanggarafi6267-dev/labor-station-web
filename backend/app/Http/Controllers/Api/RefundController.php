@@ -211,6 +211,14 @@ class RefundController extends Controller
                     $costSnapshotValid = ($unitCostSnapshotCents === null)
                         === ($lineCostSnapshotCents === null);
 
+                    if (
+                        $costSnapshotValid
+                        && $unitCostSnapshotCents !== null
+                        && ($unitCostSnapshotCents < 0 || $lineCostSnapshotCents < 0)
+                    ) {
+                        $costSnapshotValid = false;
+                    }
+
                     if ($costSnapshotValid && $unitCostSnapshotCents !== null && $quantity !== null) {
                         try {
                             $costSnapshotValid = StockCost::calculateLineCostCents(
