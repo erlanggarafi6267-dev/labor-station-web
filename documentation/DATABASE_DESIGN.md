@@ -487,6 +487,16 @@ Informasi pencairan GrabFood disimpan pada tabel `transactions` melalui:
 - `payout_status`
 - `payout_date`
 
+### 7.6 Cashier Shifts & Drawer Ledger
+
+Cash drawer reconciliation menggunakan tabel:
+- `cash_shifts`: kasir, modal awal, status OPEN/CLOSED, uang fisik aktual, saldo ekspektasi, variance, dan waktu pembukaan/penutupan.
+- `cash_movements`: kas masuk/keluar manual, alasan, pencatat, dan idempotency key.
+- `payments.cash_shift_id`: menautkan pembayaran CASH ke shift yang menerima uang.
+- `refunds.cash_shift_id`: menautkan refund CASH ke shift yang mengeluarkan uang.
+
+Satu kasir hanya boleh memiliki satu shift OPEN. Shift tidak dihapus; relasi pembayaran, refund, dan pergerakan kas memakai `restrictOnDelete`. Nominal kas menggunakan integer Rupiah; API mengirim nominal sebagai string untuk menjaga presisi frontend.
+
 ### 7.5 Manual Transaction Items
 
 Kolom `product_id` pada `transaction_items` bersifat nullable.
