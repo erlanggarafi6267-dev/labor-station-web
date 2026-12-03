@@ -339,12 +339,12 @@ export default function CompleteOrdersPage() {
   );
 
   useEffect(() => {
-    void loadInitialData();
+    void Promise.resolve().then(loadInitialData);
   }, [loadInitialData]);
 
   useEffect(() => {
     if (!authChecking && authorized) {
-      void loadSuggestions(selectedTransactionId);
+      void Promise.resolve().then(() => loadSuggestions(selectedTransactionId));
     }
   }, [authChecking, authorized, loadSuggestions, refreshToken, selectedTransactionId]);
 
