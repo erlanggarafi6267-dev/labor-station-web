@@ -147,9 +147,36 @@ export default function TransactionsPage() {
 
   const [cashReceived, setCashReceived] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
+  const [cashShift, setCashShift] = useState<{
+    id: number;
+    shift_number: string;
+    expected_cash: string;
+  } | null>(null);
+  const [cashShiftLoading, setCashShiftLoading] = useState(true);
 
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+
+  const loadCashShift = useCallback(async () => {
+    setCashShiftLoading(true);
+    try {
+      const response = await apiRequest("/cash-shifts/current");
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
+      if (!response.ok) {
+        setCashShift(null);
+        return;
+      }
+      const payload = await response.json();
+      setCashShift(payload.data || null);
+    } catch {
+      setCashShift(null);
+    } finally {
+      setCashShiftLoading(false);
+    }
+  }, []);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -231,8 +258,9 @@ export default function TransactionsPage() {
     if (!isAuthenticated) return;
     queueMicrotask(() => {
       void loadProducts();
+      void loadCashShift();
     });
-  }, [isAuthenticated, loadProducts]);
+  }, [isAuthenticated, loadProducts, loadCashShift]);
 
   const getPrice = (product: Product) => {
     const price = product.prices?.find(
@@ -463,6 +491,11 @@ export default function TransactionsPage() {
   const confirmPayment = async () => {
     if (!pendingTransaction) return;
 
+    if (paymentMethod === "CASH" && !cashShift) {
+      setError("Buka shift kasir terlebih dahulu sebelum menerima pembayaran tunai.");
+      return;
+    }
+
     if (paymentMethod === "CASH" && !cashValid) {
       setError("Uang diterima kurang dari total pembayaran.");
       return;
@@ -539,6 +572,10 @@ export default function TransactionsPage() {
       setManualName("");
       setManualPrice("");
       setManualQuantity("1");
+
+      if (paymentMethod === "CASH") {
+        await loadCashShift();
+      }
 
       setMessage(
         `Pembayaran invoice ${paidTransaction.invoice_number} berhasil.`
@@ -772,11 +809,19 @@ export default function TransactionsPage() {
             <h1 className="text-xl font-bold">Transaksi Kasir</h1>
           </div>
 
-          <div className="sm:text-right">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <a
+              href="/dashboard/cash-shifts"
+              className="rounded-xl border border-[#dfc7b0] bg-white px-4 py-2.5 text-sm font-semibold text-[#694329] hover:bg-[#f5eee5]"
+            >
+              Shift Kasir
+            </a>
+            <div className="sm:text-right">
             <p className="font-semibold">LABOR_STATION</p>
             <p className="text-xs text-[#a47b5d]">
               Coffee Station Management
             </p>
+            </div>
           </div>
         </div>
       </header>
@@ -1186,6 +1231,25 @@ export default function TransactionsPage() {
               )}
             </div>
 
+            {paymentMethod === "CASH" && (
+              <div className={cashShift ? "mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900" : "mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"}>
+                {cashShiftLoading ? (
+                  "Memeriksa shift kasir..."
+                ) : cashShift ? (
+                  <>
+                    <p className="font-bold">Shift aktif: {cashShift.shift_number}</p>
+                    <p className="mt-1">Saldo kas ekspektasi: {rupiah(Number(cashShift.expected_cash))}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-bold">Belum ada shift kasir aktif.</p>
+                    <p className="mt-1">Pembayaran tunai hanya dapat dilakukan setelah shift dibuka.</p>
+                    <a href="/dashboard/cash-shifts" className="mt-2 inline-flex font-bold underline">Buka Shift Kasir</a>
+                  </>
+                )}
+              </div>
+            )}
+
             {isCash && (
               <div className="mt-4">
                 <label className="mb-2 block text-sm font-bold">
@@ -1249,7 +1313,7 @@ export default function TransactionsPage() {
             <div className="mt-6">
               <button
                 onClick={confirmPayment}
-                disabled={paying || (isCash && !cashValid)}
+                disabled={paying || (isCash && (!cashValid || !cashShift || cashShiftLoading))}
                 className="w-full rounded-xl bg-[#4b2d1c] px-4 py-3 font-bold text-white disabled:opacity-40"
               >
                 {paying ? "Memproses Pembayaran..." : "Konfirmasi Pembayaran"}
