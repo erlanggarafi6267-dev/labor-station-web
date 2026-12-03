@@ -39,7 +39,7 @@ final class StockCost
             return null;
         }
 
-        if ($cents < 0 || $cents > self::MAX_UNIT_COST_CENTS) {
+        if ($cents < 0 || $cents > self::MAX_INVENTORY_VALUE_CENTS) {
             throw new InvalidArgumentException('Unit cost cents is outside the supported range.');
         }
 
