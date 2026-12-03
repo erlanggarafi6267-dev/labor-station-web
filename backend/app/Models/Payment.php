@@ -9,6 +9,7 @@ class Payment extends Model
 {
     protected $fillable = [
         'transaction_id',
+        'cash_shift_id',
         'verified_by',
         'method',
         'amount',
@@ -26,6 +27,11 @@ class Payment extends Model
             'change_amount' => 'integer',
             'paid_at' => 'datetime',
         ];
+    }
+
+    public function cashShift(): BelongsTo
+    {
+        return $this->belongsTo(CashShift::class);
     }
 
     public function transaction(): BelongsTo
