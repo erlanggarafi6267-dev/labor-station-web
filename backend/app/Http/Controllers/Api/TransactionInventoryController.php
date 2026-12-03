@@ -29,6 +29,8 @@ class TransactionInventoryController extends Controller
      */
     public function complete(Request $request, string $id): JsonResponse
     {
+        $this->authorizeOwnerRequest($request);
+
         $validated = $request->validate([
             'usages' => ['present', 'array', 'max:500'],
             'usages.*.transaction_item_id' => [
@@ -71,6 +73,47 @@ class TransactionInventoryController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($id);
 
+            $legacyUsageExists = $transaction->stockUsage()->exists();
+            $refundExists = $transaction->refund()->exists();
+            $existingConsumption = TransactionInventoryConsumption::query()
+                ->withCount('usages')
+                ->where('transaction_id', $transaction->id)
+                ->first();
+
+            if ($legacyUsageExists && $existingConsumption) {
+                abort(409, 'Transaksi memiliki dua jenis catatan pemakaian stok. Perlu rekonsiliasi manual.');
+            }
+
+            if ($refundExists) {
+                throw ValidationException::withMessages([
+                    'transaction' => ['Transaksi yang sudah direfund tidak dapat diselesaikan.'],
+                ]);
+            }
+
+            if ($legacyUsageExists) {
+                abort(409, 'Pemakaian stok legacy sudah tercatat untuk transaksi ini.');
+            }
+
+            if ($existingConsumption) {
+                if (
+                    $transaction->order_status !== 'COMPLETED'
+                    || $transaction->payment_status !== 'PAID'
+                ) {
+                    abort(409, 'Catatan konsumsi inventaris tidak konsisten dengan status transaksi.');
+                }
+
+                return [
+                    'transaction_id' => $transaction->id,
+                    'invoice_number' => $transaction->invoice_number,
+                    'order_status' => 'COMPLETED',
+                    'payment_status' => 'PAID',
+                    'completed_at' => $transaction->completed_at,
+                    'consumption_id' => $existingConsumption->id,
+                    'usage_count' => (int) $existingConsumption->usages_count,
+                    'already_completed' => true,
+                ];
+            }
+
             if (
                 $transaction->order_status !== 'READY'
                 || $transaction->payment_status !== 'PAID'
@@ -83,23 +126,19 @@ class TransactionInventoryController extends Controller
             }
 
             $payment = $transaction->payment()->first();
+            $validPaymentMethod = $transaction->sales_channel === 'GRABFOOD'
+                ? $payment?->method === 'GRAB_PLATFORM'
+                : in_array($payment?->method, ['CASH', 'QRIS', 'TRANSFER'], true);
 
             if (
                 !$payment
                 || (int) $payment->amount !== (int) $transaction->total
                 || (int) $transaction->total <= 0
+                || !$validPaymentMethod
             ) {
                 throw ValidationException::withMessages([
                     'payment' => [
                         'Catatan pembayaran tidak valid untuk penyelesaian pesanan.',
-                    ],
-                ]);
-            }
-
-            if ($transaction->inventoryConsumption()->exists()) {
-                throw ValidationException::withMessages([
-                    'usages' => [
-                        'Keputusan pemakaian stok untuk transaksi ini sudah tercatat.',
                     ],
                 ]);
             }
@@ -156,31 +195,91 @@ class TransactionInventoryController extends Controller
                 ];
             }
 
-            $items = empty($itemIds)
+            // Lock all transaction items so recipe variants are checked even
+            // when the Owner explicitly confirms zero usage.
+            $items = $transaction->items()
+                ->where('item_type', 'CATALOG')
+                ->whereNotNull('product_id')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            foreach ($itemIds as $itemId) {
+                if (!$items->has($itemId)) {
+                    throw ValidationException::withMessages([
+                        'usages' => [
+                            'Item pemakaian tidak termasuk item katalog transaksi yang dipilih.',
+                        ],
+                    ]);
+                }
+            }
+
+            $productIds = $items->pluck('product_id')
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            $products = empty($productIds)
                 ? collect()
-                : $transaction->items()
-                    ->whereIn('id', array_values($itemIds))
+                : Product::withTrashed()
+                    ->whereIn('id', $productIds)
                     ->orderBy('id')
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
 
-            if ($items->count() !== count($itemIds)) {
+            if ($products->count() !== count($productIds)) {
                 throw ValidationException::withMessages([
-                    'usages' => [
-                        'Item pemakaian tidak termasuk dalam transaksi yang dipilih.',
-                    ],
+                    'usages' => ['Produk dari satu atau lebih item transaksi tidak ditemukan.'],
                 ]);
             }
 
+            $recipes = empty($productIds)
+                ? collect()
+                : ProductRecipe::query()
+                    ->with('ingredient:id,name,unit,is_active')
+                    ->whereIn('product_id', $productIds)
+                    ->orderBy('product_id')
+                    ->orderBy('temperature_key')
+                    ->orderBy('ingredient_id')
+                    ->get()
+                    ->groupBy('product_id');
+
+            $recipeIngredientIds = [];
             foreach ($items as $item) {
-                if ($item->item_type !== 'CATALOG' || !$item->product_id) {
-                    throw ValidationException::withMessages([
-                        'usages' => [
-                            'Pemakaian bahan baku hanya dapat dikaitkan dengan item katalog.',
-                        ],
-                    ]);
+                $temperatureKey = $item->temperature
+                    ? strtoupper((string) $item->temperature)
+                    : 'ALL';
+
+                $productRecipes = $recipes->get($item->product_id, collect())
+                    ->where('temperature_key', $temperatureKey);
+
+                foreach ($productRecipes as $recipe) {
+                    $ingredient = $recipe->ingredient;
+                    if (!$ingredient || !$ingredient->is_active) {
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                'Bahan pada resep tidak aktif atau tidak tersedia. Perbarui resep sebelum menyelesaikan transaksi.',
+                            ],
+                        ]);
+                    }
+
+                    if ($recipe->unit_snapshot !== $ingredient->unit) {
+                        throw ValidationException::withMessages([
+                            'recipes' => [
+                                "Satuan bahan {$ingredient->name} berubah sejak resep disimpan. Perbarui resep sebelum menyelesaikan transaksi.",
+                            ],
+                        ]);
+                    }
+
+                    $recipeIngredientIds[$ingredient->id] = $ingredient->id;
                 }
+            }
+
+            foreach ($recipeIngredientIds as $ingredientId) {
+                $ingredientIds[$ingredientId] = $ingredientId;
             }
 
             // Lock ingredient rows in deterministic ascending order to reduce deadlocks.
@@ -214,7 +313,7 @@ class TransactionInventoryController extends Controller
                     (string) $ingredient->current_stock
                 );
 
-                if ($totalsByIngredient[$ingredient->id] > $availableMilli) {
+                if (($totalsByIngredient[$ingredient->id] ?? 0) > $availableMilli) {
                     throw ValidationException::withMessages([
                         'usages' => [
                             "Stok bahan baku {$ingredient->name} tidak mencukupi.",
@@ -257,6 +356,7 @@ class TransactionInventoryController extends Controller
 
                 $movement = StockMovement::create([
                     'ingredient_id' => $ingredient->id,
+                    'transaction_id' => $transaction->id,
                     'user_id' => $actor->id,
                     'type' => 'OUT',
                     'quantity' => $this->formatMilliUnits($line['quantity_milli']),
@@ -318,6 +418,7 @@ class TransactionInventoryController extends Controller
                 'completed_at' => $now,
                 'consumption_id' => $consumption->id,
                 'usage_count' => $usageCount,
+                'already_completed' => false,
             ];
         }, 3);
 
