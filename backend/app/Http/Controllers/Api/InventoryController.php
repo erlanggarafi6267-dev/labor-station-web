@@ -401,7 +401,7 @@ class InventoryController extends Controller
                     $stockMilli,
                     $unitCostCents
                 );
-            } catch (\\OverflowException) {
+            } catch (\OverflowException) {
                 throw ValidationException::withMessages([
                     'average_unit_cost' => [
                         'Nilai persediaan melebihi batas perhitungan yang aman. Periksa saldo atau harga satuan.',
