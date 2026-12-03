@@ -11,7 +11,10 @@ use App\Models\StockReceipt;
 use App\Models\StockReceiptItem;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\StockQuantity;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -119,7 +122,9 @@ class PurchaseOrderReceivingTest extends TestCase
         ]);
         $supplier = $this->createSupplier($operator);
         $ingredient = $this->createIngredient();
+        $originalSupplierName = $supplier->name;
         $order = $this->createApprovedOrder($operator, $supplier, $ingredient);
+        $supplier->update(['name' => 'Supplier Renamed After PO Approval']);
 
         $response = $this->actingAs($operator, 'sanctum')
             ->postJson('/api/inventory/receipts', $this->receivePayload(
@@ -129,7 +134,7 @@ class PurchaseOrderReceivingTest extends TestCase
             ))
             ->assertCreated()
             ->assertJsonPath('data.purchase_order_id', $order['order_id'])
-            ->assertJsonPath('data.supplier_name', $supplier->name)
+            ->assertJsonPath('data.supplier_name', $originalSupplierName)
             ->assertJsonPath('data.total_amount', '50000.00');
 
         $receiptId = $response->json('data.id');
@@ -320,6 +325,60 @@ class PurchaseOrderReceivingTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.000',
+        ]);
+    }
+
+    public function test_legacy_manual_receipt_idempotency_hash_remains_compatible(): void
+    {
+        $operator = $this->createUser('legacy-receipt-idempotency@example.com', [
+            'inventory.stock.manage',
+        ]);
+        $ingredient = $this->createIngredient();
+        $supplierName = 'Supplier Manual Legacy';
+        $receivedAt = now()->toIso8601String();
+        $payload = [
+            'idempotency_key' => (string) Str::uuid(),
+            'supplier_name' => $supplierName,
+            'supplier_invoice_number' => null,
+            'received_at' => $receivedAt,
+            'notes' => null,
+            'items' => [[
+                'ingredient_id' => $ingredient->id,
+                'quantity' => '2.000',
+                'unit_cost' => '10000.00',
+            ]],
+        ];
+
+        $created = $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertCreated();
+
+        $legacyHash = hash('sha256', json_encode([
+            'supplier_id' => null,
+            'supplier_key' => mb_strtolower($supplierName),
+            'supplier_invoice_number' => null,
+            'received_at' => Carbon::parse($receivedAt)->toIso8601String(),
+            'notes' => null,
+            'items' => [[
+                'ingredient_id' => $ingredient->id,
+                'quantity_milli' => StockQuantity::parse('2.000'),
+                'unit_cost_cents' => 1000000,
+            ]],
+        ], JSON_THROW_ON_ERROR));
+
+        DB::table('stock_receipts')
+            ->where('id', $created->json('data.id'))
+            ->update(['request_hash' => $legacyHash]);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.id', $created->json('data.id'));
+
+        $this->assertDatabaseCount('stock_receipts', 1);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '12.000',
         ]);
     }
 
