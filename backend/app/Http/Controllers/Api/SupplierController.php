@@ -337,12 +337,6 @@ class SupplierController extends Controller
             return $actor;
         });
 
-        if (!$actor) {
-            throw new AuthorizationException(
-                'Kamu tidak memiliki izin untuk mengakses data pemasok.'
-            );
-        }
-
         return $actor;
     }
 
