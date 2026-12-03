@@ -577,6 +577,13 @@ class StockReceiptController extends Controller
                     $afterFormatted = StockQuantity::format($stockAfter);
                     $unitCostFormatted = $this->formatMoneyCents($line['unit_cost_cents']);
                     $lineTotalFormatted = $this->formatMoneyCents($line['line_total_cents']);
+                    $purchaseOrderItem = isset($line['purchase_order_item_id'])
+                        ? $purchaseOrderItems->get($line['purchase_order_item_id'])
+                        : null;
+                    $ingredientNameSnapshot = $purchaseOrderItem?->ingredient_name_snapshot
+                        ?? $ingredient->name;
+                    $unitSnapshot = $purchaseOrderItem?->unit_snapshot
+                        ?? $ingredient->unit;
 
                     $movement = StockMovement::create([
                         'ingredient_id' => $ingredient->id,
@@ -599,17 +606,14 @@ class StockReceiptController extends Controller
                         'ingredient_id' => $ingredient->id,
                         'stock_movement_id' => $movement->id,
                         'purchase_order_item_id' => $line['purchase_order_item_id'] ?? null,
-                        'ingredient_name_snapshot' => $ingredient->name,
-                        'unit_snapshot' => $ingredient->unit,
+                        'ingredient_name_snapshot' => $ingredientNameSnapshot,
+                        'unit_snapshot' => $unitSnapshot,
                         'quantity' => $quantityFormatted,
                         'unit_cost' => $unitCostFormatted,
                         'line_total' => $lineTotalFormatted,
                     ]);
 
                     if ($purchaseOrder !== null) {
-                        $purchaseOrderItem = $purchaseOrderItems->get(
-                            $line['purchase_order_item_id']
-                        );
                         $receivedQuantity = StockQuantity::parse(
                             (string) $purchaseOrderItem->received_quantity
                         );
@@ -629,8 +633,8 @@ class StockReceiptController extends Controller
 
                     $auditItems[] = [
                         'ingredient_id' => $ingredient->id,
-                        'ingredient_name' => $ingredient->name,
-                        'unit' => $ingredient->unit,
+                        'ingredient_name' => $ingredientNameSnapshot,
+                        'unit' => $unitSnapshot,
                         'quantity' => $quantityFormatted,
                         'unit_cost' => $unitCostFormatted,
                         'line_total' => $lineTotalFormatted,
