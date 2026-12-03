@@ -614,6 +614,19 @@ class TransactionInventoryController extends Controller
         ]);
     }
 
+    private function authorizeOwnerRequest(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat menyelesaikan pesanan dan mencatat pemakaian stok.'
+            );
+        }
+    }
+
     private function toMilliUnits(string $value): int
     {
         $parsed = StockQuantity::parse($value);
