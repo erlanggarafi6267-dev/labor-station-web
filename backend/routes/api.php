@@ -22,6 +22,8 @@ use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\StockReceiptController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\StockOpnameController;
+use App\Http\Controllers\Api\ProductRecipeController;
+use App\Http\Controllers\Api\TransactionInventoryController;
 use App\Http\Controllers\Api\TransactionStockUsageController;
 
 /*
@@ -182,6 +184,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/', [ProductManagementController::class, 'store'])
             ->middleware('permission:product.create');
 
+        Route::get('/{id}/recipe', [ProductRecipeController::class, 'show'])
+            ->middleware('role:owner');
+
+        Route::put('/{id}/recipe', [ProductRecipeController::class, 'update'])
+            ->middleware('role:owner');
+
         Route::get('/{id}', [ProductManagementController::class, 'show'])
             ->middleware('permission:product.view');
 
@@ -245,6 +253,16 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::post('/transactions/{id}/stock-usage', [TransactionStockUsageController::class, 'store'])
         ->middleware('role:owner');
+
+    Route::get(
+        '/transactions/{id}/inventory-suggestions',
+        [TransactionInventoryController::class, 'suggestions']
+    )->middleware('role:owner');
+
+    Route::post(
+        '/transactions/{id}/complete',
+        [TransactionInventoryController::class, 'complete']
+    )->middleware('role:owner');
 
     Route::post('/transactions/{id}/payment', [PaymentController::class, 'store'])
         ->middleware('permission:transaction.payment');
