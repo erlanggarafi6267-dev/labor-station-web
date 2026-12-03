@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -14,13 +15,14 @@ use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionIngredientUsage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class RefundSecurityTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function createCashier(string $email, bool $canRefund = true): User
+    private function createCashier(string $email, bool $canRefund = true, bool $openShift = true, int $openingCash = 100000): User
     {
         $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
         $user = User::create([
@@ -36,6 +38,25 @@ class RefundSecurityTest extends TestCase
                 ['name' => 'Memproses Refund Transaksi']
             );
             $user->permissions()->attach($permission->id);
+
+            $shiftPermission = Permission::firstOrCreate(
+                ['slug' => 'cash_shift.manage'],
+                ['name' => 'Manage Cash Shift']
+            );
+            $user->permissions()->attach($shiftPermission->id);
+
+            if ($openShift) {
+                CashShift::create([
+                    'shift_number' => 'CSH-' . Str::upper((string) Str::ulid()),
+                    'idempotency_key' => (string) Str::uuid(),
+                    'request_hash' => hash('sha256', $email),
+                    'cashier_id' => $user->id,
+                    'opened_by' => $user->id,
+                    'opening_cash' => $openingCash,
+                    'status' => 'OPEN',
+                    'opened_at' => now(),
+                ]);
+            }
         }
 
         return $user;
@@ -114,6 +135,44 @@ class RefundSecurityTest extends TestCase
             'action' => 'TRANSACTION_REFUNDED',
             'entity_type' => 'TRANSACTION',
             'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_cash_refund_requires_an_open_shift_and_sufficient_drawer_balance(): void
+    {
+        $noShiftCashier = $this->createCashier(
+            'refund-no-shift@example.com',
+            true,
+            false
+        );
+        $noShiftTransaction = $this->createPaidTransaction($noShiftCashier);
+
+        $this->actingAs($noShiftCashier, 'sanctum')
+            ->postJson("/api/transactions/{$noShiftTransaction->id}/refund", [
+                'reason' => 'Refund tanpa shift aktif.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_shift');
+
+        $lowCashier = $this->createCashier(
+            'refund-low-cash@example.com',
+            true,
+            true,
+            100
+        );
+        $lowCashTransaction = $this->createPaidTransaction($lowCashier);
+
+        $this->actingAs($lowCashier, 'sanctum')
+            ->postJson("/api/transactions/{$lowCashTransaction->id}/refund", [
+                'reason' => 'Saldo kas laci tidak cukup.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_shift');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $lowCashTransaction->id,
+            'payment_status' => 'PAID',
         ]);
     }
 
