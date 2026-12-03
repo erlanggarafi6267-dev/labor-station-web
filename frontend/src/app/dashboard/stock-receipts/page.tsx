@@ -300,6 +300,52 @@ export default function StockReceiptsPage() {
     );
   }
 
+  async function selectPurchaseOrder(value: string) {
+    setIdempotencyKey("");
+    setPurchaseOrderId(value);
+    setSupplierId("");
+    setSupplierName("");
+    setSupplierInvoice("");
+
+    if (!value) {
+      setItems([emptyItem()]);
+      return;
+    }
+
+    try {
+      const result = await request(`/purchase-orders/${value}`);
+      const order = result.data as {
+        items?: Array<{
+          id: number;
+          ingredient_id: number;
+          ordered_quantity: string;
+          received_quantity: string;
+          remaining_quantity: string;
+          unit_cost: string;
+        }>;
+      };
+
+      const remainingItems = (order.items || []).filter(
+        (item) => Number(item.remaining_quantity) > 0
+      );
+
+      if (remainingItems.length === 0) {
+        throw new Error("Purchase order ini tidak memiliki sisa kuantitas untuk diterima.");
+      }
+
+      setItems(remainingItems.map((item) => ({
+        ingredient_id: String(item.ingredient_id),
+        purchase_order_item_id: String(item.id),
+        quantity: item.remaining_quantity,
+        unit_cost: item.unit_cost,
+      })));
+    } catch (cause) {
+      setPurchaseOrderId("");
+      setItems([emptyItem()]);
+      setError(cause instanceof Error ? cause.message : "Gagal memuat detail purchase order.");
+    }
+  }
+
   async function submitReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -442,7 +488,34 @@ export default function StockReceiptsPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {canViewSuppliers && (
+              {canViewPurchaseOrders && (
+                <label className="space-y-2 sm:col-span-2">
+                  <span className="text-sm font-bold text-[#69452d]">Purchase order (opsional)</span>
+                  <select
+                    value={purchaseOrderId}
+                    onChange={(event) => void selectPurchaseOrder(event.target.value)}
+                    disabled={saving}
+                    className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none focus:border-[#8b6140]"
+                  >
+                    <option value="">Penerimaan manual / tanpa PO</option>
+                    {purchaseOrders.map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.po_number} · {order.supplier?.name || "Pemasok"} · {order.status === "APPROVED" ? "Disetujui" : "Diterima sebagian"}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block text-xs text-[#92775f]">
+                    Jika PO dipilih, pemasok, bahan, dan harga otomatis diambil dari dokumen yang telah disetujui.
+                    {" "}<Link href="/dashboard/purchase-orders" className="font-bold underline">Kelola purchase order</Link>
+                  </span>
+                </label>
+              )}
+              {purchaseOrderId && (
+                <div className="sm:col-span-2 rounded-xl border border-[#d8e7dc] bg-[#f0f8f2] p-3 text-sm text-[#315b3e]">
+                  Mode penerimaan berdasarkan PO aktif. Sistem hanya mengizinkan sisa kuantitas dan memakai harga snapshot PO.
+                </div>
+              )}
+              {!purchaseOrderId && canViewSuppliers && (
                 <label className="space-y-2 sm:col-span-2">
                   <span className="text-sm font-bold text-[#69452d]">Pemasok terdaftar (opsional)</span>
                   <select
@@ -465,7 +538,7 @@ export default function StockReceiptsPage() {
                   </span>
                 </label>
               )}
-              {!supplierId && (
+              {!purchaseOrderId && !supplierId && (
                 <label className="space-y-2 sm:col-span-2">
                   <span className="text-sm font-bold text-[#69452d]">Nama pemasok manual *</span>
                   <input
@@ -519,13 +592,13 @@ export default function StockReceiptsPage() {
                     Satu bahan hanya boleh muncul sekali dalam satu faktur penerimaan.
                   </p>
                 </div>
-                <button
+                {!purchaseOrderId && <button
                   type="button"
                   onClick={addItem}
                   className="rounded-xl border border-[#cdb59f] px-3 py-2 text-xs font-bold text-[#69452d] hover:bg-[#f5eadf]"
                 >
                   + Tambah baris
-                </button>
+                </button>}
               </div>
 
               {items.map((item, index) => (
@@ -533,7 +606,8 @@ export default function StockReceiptsPage() {
                   <label className="space-y-2 sm:col-span-2 lg:col-span-1">
                     <span className="text-xs font-bold text-[#8b735e]">Bahan baku *</span>
                     <select
-                      required
+                      required={!purchaseOrderId}
+                      disabled={Boolean(purchaseOrderId)}
                       value={item.ingredient_id}
                       onChange={(event) => updateItem(index, "ingredient_id", event.target.value)}
                       className="w-full rounded-lg border border-[#dfcdbb] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#8b6140]"
@@ -568,6 +642,7 @@ export default function StockReceiptsPage() {
                     <span className="text-xs font-bold text-[#8b735e]">Harga / satuan (Rp) *</span>
                     <input
                       required
+                      readOnly={Boolean(purchaseOrderId)}
                       inputMode="decimal"
                       pattern="[0-9]+([.][0-9]{1,2})?"
                       value={item.unit_cost}
@@ -584,6 +659,7 @@ export default function StockReceiptsPage() {
                     <button
                       type="button"
                       onClick={() => removeItem(index)}
+                      disabled={items.length === 1}
                       aria-label={"Hapus baris " + (index + 1)}
                       className="rounded-lg px-2 py-1 text-xs font-bold text-red-700 hover:bg-red-50"
                     >
