@@ -30,6 +30,7 @@ A DRAFT may be edited. Only an approver with the dedicated permission may approv
 - Approval records the approver and timestamp.
 - Receipt requests identify a purchase order and its item IDs. The server derives supplier identity, ingredient, and unit cost from locked purchase order records; client overrides are rejected.
 - Receipt quantities cannot exceed the remaining ordered quantity. The purchase order row and item rows are locked so concurrent receiving attempts serialize.
+- PO-linked receiving is rejected before foreign-ID validation unless the operator has explicit purchase order read access. The server also blocks receiving when an ingredient's live unit no longer matches the PO's immutable unit snapshot.
 - Partial receipts update received quantities and order status atomically with stock ledger movements, ingredient balances, receipt rows, and audit events.
 - Receipt idempotency also uses a canonical request hash; mismatched payload replay returns HTTP 409.
 - Cancelling a partially received order preserves historical receipts and quantities but prevents further receiving.
