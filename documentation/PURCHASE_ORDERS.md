@@ -19,7 +19,7 @@ A DRAFT may be edited. Only an approver with the dedicated permission may approv
 | `purchase_order.approve` | Approve a DRAFT order |
 | `inventory.stock.manage` | Receive stock against an approved purchase order |
 
-Permissions are independent. Backend routes and controller transactions verify persisted user permissions; frontend checks are presentation only.
+`purchase_order.manage` and `purchase_order.approve` include read access to the orders required for those workflows, but neither grants the other action. Backend routes and controller transactions verify persisted user permissions; frontend checks are presentation only.
 
 ## Integrity Controls
 
