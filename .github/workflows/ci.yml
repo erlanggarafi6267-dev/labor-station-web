@@ -8,6 +8,7 @@ on:
       - fix/email-validator-dependency-clean
       - integration/supplier-stock-receiving
       - integration/purchase-orders
+      - integration/stock-opname
 
   push:
     branches:
@@ -126,10 +127,79 @@ jobs:
           QUEUE_CONNECTION: sync
           MAIL_MAILER: log
 
+      - name: Verify recipe snapshot migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_03_000002_add_recipe_snapshot_to_transaction_items.php --force
+          php artisan migrate --path=database/migrations/2026_12_03_000002_add_recipe_snapshot_to_transaction_items.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
       - name: Verify stock opname migration rollback and reapply
         run: |
-          php artisan migrate:rollback --step=1 --force
-          php artisan migrate --force
+          php artisan migrate:rollback --path=database/migrations/2026_12_03_000001_create_stock_opname_tables.php --force
+          php artisan migrate --path=database/migrations/2026_12_03_000001_create_stock_opname_tables.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify product recipe migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_01_000003_create_product_recipes_table.php --force
+          php artisan migrate --path=database/migrations/2026_12_01_000003_create_product_recipes_table.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify transaction inventory migrations rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_11_30_000004_create_transaction_ingredient_restorations_table.php --force
+          php artisan migrate:rollback --path=database/migrations/2026_11_30_000003_create_transaction_inventory_restorations_table.php --force
+          php artisan migrate:rollback --path=database/migrations/2026_11_30_000002_create_transaction_ingredient_usages_table.php --force
+          php artisan migrate:rollback --path=database/migrations/2026_11_30_000001_create_transaction_inventory_consumptions_table.php --force
+          php artisan migrate --path=database/migrations/2026_11_30_000001_create_transaction_inventory_consumptions_table.php --force
+          php artisan migrate --path=database/migrations/2026_11_30_000002_create_transaction_ingredient_usages_table.php --force
+          php artisan migrate --path=database/migrations/2026_11_30_000003_create_transaction_inventory_restorations_table.php --force
+          php artisan migrate --path=database/migrations/2026_11_30_000004_create_transaction_ingredient_restorations_table.php --force
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
@@ -416,6 +486,65 @@ jobs:
           grep -q "stock_opname_items_quantity_check" /tmp/opname-negative-count-check.log
 
           psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET status = 'FINALIZED', finalized_at = NOW() WHERE id = ${OPNAME_ID};"
+
+      - name: Verify PostgreSQL recipe and inventory consumption constraints
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Recipe Integrity', 'ci-recipe-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
+
+          CATEGORY_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO categories (name, slug, is_active, created_at, updated_at) VALUES ('CI Recipe Integrity', 'ci-recipe-integrity', true, NOW(), NOW()) RETURNING id;")
+
+          PRODUCT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO products (category_id, name, slug, sku, is_active, offline_status, grabfood_status, created_at, updated_at) VALUES (${CATEGORY_ID}, 'CI Recipe Product', 'ci-recipe-product', 'CI-RECIPE-001', true, 'AVAILABLE', 'AVAILABLE', NOW(), NOW()) RETURNING id;")
+
+          INGREDIENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at) VALUES ('CI Recipe Ingredient', 'gram', 10, 1, true, NOW(), NOW()) RETURNING id;")
+
+          RECIPE_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO product_recipes (product_id, ingredient_id, temperature_key, quantity_per_unit, unit_snapshot, created_at, updated_at) VALUES (${PRODUCT_ID}, ${INGREDIENT_ID}, 'ICED', 1.250, 'gram', NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE product_recipes SET quantity_per_unit = 0 WHERE id = ${RECIPE_ID};" > /tmp/recipe-quantity-check.log 2>&1; then
+            echo "Non-positive product recipe quantity unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "product_recipes_quantity_positive_check" /tmp/recipe-quantity-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE product_recipes SET temperature_key = 'FROZEN' WHERE id = ${RECIPE_ID};" > /tmp/recipe-temperature-check.log 2>&1; then
+            echo "Unsupported product recipe temperature unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "product_recipes_temperature_key_check" /tmp/recipe-temperature-check.log
+
+          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, customer_name, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-INVENTORY-CONSUMPTION', ${USER_ID}, 'CI Recipe Customer', 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
+
+          ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${PRODUCT_ID}, 'CATALOG', 'ICED', 'CI Recipe Product', 1000, 1, 1000, NOW(), NOW()) RETURNING id;")
+
+          OUT_MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, transaction_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${TRANSACTION_ID}, ${USER_ID}, 'OUT', 1.250, 10.000, 8.750, 'CI recipe consumption', NOW(), NOW(), NOW()) RETURNING id;")
+
+          CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
+
+          USAGE_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_ingredient_usages (consumption_id, transaction_item_id, transaction_item_name_snapshot, temperature_snapshot, ingredient_id, stock_movement_id, quantity, unit_snapshot, created_at, updated_at) VALUES (${CONSUMPTION_ID}, ${ITEM_ID}, 'CI Recipe Product', 'ICED', ${INGREDIENT_ID}, ${OUT_MOVEMENT_ID}, 1.250, 'gram', NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transaction_ingredient_usages SET quantity = 0 WHERE id = ${USAGE_ID};" > /tmp/usage-quantity-check.log 2>&1; then
+            echo "Non-positive transaction ingredient usage unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "transaction_ingredient_usages_quantity_positive_check" /tmp/usage-quantity-check.log
+
+          REFUND_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO refunds (transaction_id, processed_by, amount, method, reason, refunded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, 1000, 'CASH', 'CI inventory restoration', NOW(), NOW(), NOW()) RETURNING id;")
+
+          RESTORATION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_restorations (transaction_id, refund_id, restored_by, restored_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${REFUND_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
+
+          IN_MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, transaction_id, refund_id, reverses_movement_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${TRANSACTION_ID}, ${REFUND_ID}, ${OUT_MOVEMENT_ID}, ${USER_ID}, 'IN', 1.250, 8.750, 10.000, 'CI recipe restoration', NOW(), NOW(), NOW()) RETURNING id;")
+
+          RESTORATION_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_ingredient_restorations (restoration_id, usage_id, stock_movement_id, quantity, unit_snapshot, created_at, updated_at) VALUES (${RESTORATION_ID}, ${USAGE_ID}, ${IN_MOVEMENT_ID}, 1.250, 'gram', NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transaction_ingredient_restorations SET quantity = 0 WHERE id = ${RESTORATION_ITEM_ID};" > /tmp/restoration-quantity-check.log 2>&1; then
+            echo "Non-positive transaction ingredient restoration unexpectedly persisted."
+            exit 1
+          fi
+          grep -q "transaction_ingredient_restorations_quantity_positive_check" /tmp/restoration-quantity-check.log
 
   frontend:
     name: Frontend lint, typecheck and build

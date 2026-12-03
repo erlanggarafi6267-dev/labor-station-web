@@ -41,4 +41,9 @@ class Product extends Model
     {
         return $this->hasMany(ProductPrice::class);
     }
+
+    public function recipes(): HasMany
+    {
+        return $this->hasMany(ProductRecipe::class);
+    }
 }

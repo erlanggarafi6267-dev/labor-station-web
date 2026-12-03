@@ -3,9 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\StockMovement;
 use App\Models\Transaction;
+use App\Models\TransactionIngredientUsage;
+use App\Models\TransactionInventoryConsumption;
+use App\Models\TransactionItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -63,6 +68,64 @@ class RefundSecurityTest extends TestCase
         ]);
 
         return $transaction;
+    }
+
+    private function createInventoryConsumption(
+        Transaction $transaction,
+        User $recordedBy,
+        Ingredient $ingredient,
+        string $quantity = '1.250'
+    ): array {
+        $transactionItem = TransactionItem::create([
+            'transaction_id' => $transaction->id,
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'temperature' => null,
+            'product_name_snapshot' => 'Item Refund Inventory',
+            'unit_price' => 15000,
+            'quantity' => 1,
+            'subtotal' => 15000,
+            'recipe_snapshot' => [],
+        ]);
+
+        $quantityMilli = (int) round((float) $quantity * 1000);
+        $stockBefore = (int) round((float) $ingredient->current_stock * 1000);
+        $stockAfter = $stockBefore - $quantityMilli;
+
+        $consumption = TransactionInventoryConsumption::create([
+            'transaction_id' => $transaction->id,
+            'recorded_by' => $recordedBy->id,
+            'recorded_at' => now(),
+        ]);
+
+        $movement = StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'transaction_id' => $transaction->id,
+            'user_id' => $recordedBy->id,
+            'type' => 'OUT',
+            'quantity' => $quantity,
+            'stock_before' => number_format($stockBefore / 1000, 3, '.', ''),
+            'stock_after' => number_format($stockAfter / 1000, 3, '.', ''),
+            'reason' => 'Pemakaian transaksi ' . $transaction->invoice_number,
+            'movement_at' => now(),
+        ]);
+
+        $usage = TransactionIngredientUsage::create([
+            'consumption_id' => $consumption->id,
+            'transaction_item_id' => $transactionItem->id,
+            'transaction_item_name_snapshot' => $transactionItem->product_name_snapshot,
+            'temperature_snapshot' => null,
+            'ingredient_id' => $ingredient->id,
+            'stock_movement_id' => $movement->id,
+            'quantity' => $quantity,
+            'unit_snapshot' => $ingredient->unit,
+        ]);
+
+        $ingredient->update([
+            'current_stock' => number_format($stockAfter / 1000, 3, '.', ''),
+        ]);
+
+        return [$consumption, $usage, $movement, $transactionItem];
     }
 
     public function test_cashier_can_refund_paid_offline_transaction_and_original_payment_is_preserved(): void
@@ -270,4 +333,115 @@ class RefundSecurityTest extends TestCase
 
         $this->assertDatabaseCount('refunds', 0);
     }
+
+    public function test_refund_restores_new_inventory_consumption_with_reversal_links(): void
+    {
+        $cashier = $this->createCashier('refund-new-inventory@example.com');
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'refund-new-inventory-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+        $transaction = $this->createPaidTransaction($cashier);
+        $ingredient = Ingredient::create([
+            'name' => 'Gula Refund Inventory',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        [$consumption, $usage, $originalMovement] = $this->createInventoryConsumption(
+            $transaction,
+            $owner,
+            $ingredient
+        );
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund dengan pemulihan stok.',
+            ])
+            ->assertCreated();
+
+        $refundId = \DB::table('refunds')
+            ->where('transaction_id', $transaction->id)
+            ->value('id');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.000',
+        ]);
+        $this->assertDatabaseHas('transaction_inventory_restorations', [
+            'transaction_id' => $transaction->id,
+            'refund_id' => $refundId,
+            'restored_by' => $cashier->id,
+        ]);
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => $usage->id,
+            'quantity' => '1.250',
+            'unit_snapshot' => 'gram',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'transaction_id' => $transaction->id,
+            'refund_id' => $refundId,
+            'reverses_movement_id' => $originalMovement->id,
+            'type' => 'IN',
+            'quantity' => '1.250',
+            'stock_before' => '8.750',
+            'stock_after' => '10.000',
+        ]);
+        $this->assertDatabaseHas('transaction_inventory_consumptions', [
+            'id' => $consumption->id,
+            'transaction_id' => $transaction->id,
+        ]);
+        $this->assertDatabaseCount('stock_movements', 2);
+    }
+
+    public function test_refund_is_blocked_if_inventory_usage_unit_changed_since_consumption(): void
+    {
+        $cashier = $this->createCashier('refund-unit-change@example.com');
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'refund-unit-change-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+        $transaction = $this->createPaidTransaction($cashier);
+        $ingredient = Ingredient::create([
+            'name' => 'Tepung Refund Unit',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        $this->createInventoryConsumption($transaction, $owner, $ingredient);
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Unit sudah berubah.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('stock');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 0);
+        $this->assertDatabaseCount('transaction_ingredient_restorations', 0);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'kg',
+            'current_stock' => '8.750',
+        ]);
+    }
+
 }

@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Category;
+use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\ProductRecipe;
+use App\Models\TransactionItem;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -394,4 +397,117 @@ class TransactionCreationSecurityTest extends TestCase
             'total' => 12000,
         ]);
     }
+
+    public function test_transaction_item_keeps_immutable_recipe_snapshot_from_sale_time(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-recipe-snapshot@example.com',
+            ['transaction.create']
+        );
+
+        $product = $this->createCatalogProduct(
+            active: true,
+            offlinePriceStatus: 'AVAILABLE',
+            temperatures: ['ICED']
+        );
+
+        $ingredient = Ingredient::create([
+            'name' => 'Gula Snapshot',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        $recipe = ProductRecipe::create([
+            'product_id' => $product->id,
+            'ingredient_id' => $ingredient->id,
+            'temperature_key' => 'ICED',
+            'quantity_per_unit' => '1.250',
+            'unit_snapshot' => 'gram',
+        ]);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'CATALOG',
+                    'product_id' => $product->id,
+                    'quantity' => 2,
+                    'temperature' => 'ICED',
+                ]],
+            ]);
+
+        $response->assertCreated();
+        $transactionId = $response->json('data.id');
+        $item = TransactionItem::query()
+            ->where('transaction_id', $transactionId)
+            ->firstOrFail();
+
+        $expectedSnapshot = [[
+            'ingredient_id' => $ingredient->id,
+            'ingredient_name_snapshot' => $ingredient->name,
+            'temperature_key' => 'ICED',
+            'quantity_per_unit' => '1.250',
+            'unit_snapshot' => 'gram',
+        ]];
+
+        $this->assertSame($expectedSnapshot, $item->recipe_snapshot);
+
+        $recipe->update(['quantity_per_unit' => '2.000']);
+        $ingredient->update(['name' => 'Gula Baru']);
+
+        $item->refresh();
+
+        $this->assertSame($expectedSnapshot, $item->recipe_snapshot);
+    }
+
+
+    public function test_sale_is_blocked_when_selected_recipe_unit_snapshot_is_stale(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-stale-recipe-unit@example.com',
+            ['transaction.create']
+        );
+        $product = $this->createCatalogProduct(
+            active: true,
+            offlinePriceStatus: 'AVAILABLE',
+            temperatures: ['ICED']
+        );
+        $ingredient = Ingredient::create([
+            'name' => 'Bahan Satuan Berubah',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        ProductRecipe::create([
+            'product_id' => $product->id,
+            'ingredient_id' => $ingredient->id,
+            'temperature_key' => 'ICED',
+            'quantity_per_unit' => '1.000',
+            'unit_snapshot' => 'gram',
+        ]);
+        $ingredient->update(['unit' => 'kg']);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'CATALOG',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                    'temperature' => 'ICED',
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+    }
+
 }

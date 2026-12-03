@@ -7,6 +7,7 @@ use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
+use App\Models\TransactionInventoryConsumption;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -453,6 +454,36 @@ class TransactionStockUsageSecurityTest extends TestCase
 
         $response->assertOk()
             ->assertJsonMissingPath('data.stock_usage');
+    }
+
+
+    public function test_legacy_stock_usage_cannot_be_written_after_new_inventory_consumption(): void
+    {
+        $owner = $this->createUser('usage-new-ledger-owner@example.com');
+        $transaction = $this->createPaidCompletedTransaction($owner);
+        $ingredient = $this->createIngredient('New Ledger Ingredient');
+
+        TransactionInventoryConsumption::create([
+            'transaction_id' => $transaction->id,
+            'recorded_by' => $owner->id,
+            'recorded_at' => now(),
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
+                'items' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '2.500',
+                ]],
+            ])
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('transaction_stock_usages', 0);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '100.000',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 0);
     }
 
 }

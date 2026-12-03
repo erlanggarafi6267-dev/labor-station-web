@@ -26,6 +26,14 @@ class OrderStatusController extends Controller
             ],
         ]);
 
+        if ($validated['order_status'] === 'COMPLETED') {
+            throw ValidationException::withMessages([
+                'order_status' => [
+                    'Status COMPLETED hanya dapat ditetapkan melalui penyelesaian pesanan yang mencatat pemakaian inventaris.',
+                ],
+            ]);
+        }
+
         $actorId = (int) $request->user()->id;
 
         $transaction = DB::transaction(function () use (
