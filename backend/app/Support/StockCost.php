@@ -75,8 +75,16 @@ final class StockCost
         int $quantityMilli,
         int $unitCostCents
     ): int {
-        if ($quantityMilli < 0 || $unitCostCents < 0) {
-            throw new InvalidArgumentException('Quantity and unit cost cannot be negative.');
+        if (
+            $quantityMilli < 0
+            || $unitCostCents < 0
+            || $unitCostCents > self::MAX_UNIT_COST_CENTS
+        ) {
+            throw new InvalidArgumentException('Quantity and unit cost are outside the supported range.');
+        }
+
+        if ($quantityMilli > StockQuantity::MAX_MILLI) {
+            throw new OverflowException('Inventory quantity exceeds the supported stock limit.');
         }
 
         if ($quantityMilli === 0 || $unitCostCents === 0) {
@@ -109,6 +117,9 @@ final class StockCost
             $oldStockMilli < 0
             || $incomingQuantityMilli <= 0
             || $incomingUnitCostCents < 0
+            || $incomingUnitCostCents > self::MAX_UNIT_COST_CENTS
+            || ($oldAverageCostCents !== null
+                && ($oldAverageCostCents < 0 || $oldAverageCostCents > self::MAX_UNIT_COST_CENTS))
         ) {
             throw new InvalidArgumentException('Weighted average cost inputs are invalid.');
         }
