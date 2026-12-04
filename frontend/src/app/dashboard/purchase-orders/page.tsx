@@ -232,7 +232,7 @@ export default function PurchaseOrdersPage() {
         items: (item.items || []).map((line) => ({
           ingredient_id: String(line.ingredient_id),
           quantity: line.ordered_quantity,
-          unit_cost: line.unit_cost,
+          unit_cost: line.unit_cost ?? "0.00",
         })),
       });
       setFormOpen(true);
