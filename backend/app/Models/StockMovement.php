@@ -8,6 +8,21 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class StockMovement extends Model
 {
+    /**
+     * Stock movements are an append-only accounting ledger. Corrections must
+     * be represented by a new compensating movement, never by rewriting history.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (StockMovement $movement): void {
+            throw new \LogicException('Stock movements are immutable.');
+        });
+
+        static::deleting(static function (StockMovement $movement): void {
+            throw new \LogicException('Stock movements are immutable.');
+        });
+    }
+
     protected $fillable = [
         'ingredient_id',
         'transaction_id',
