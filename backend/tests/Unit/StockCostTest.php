@@ -105,4 +105,25 @@ class StockCostTest extends TestCase
             StockCost::MAX_UNIT_COST_CENTS
         );
     }
+
+    public function test_unit_cost_above_supported_database_precision_is_rejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        StockCost::calculateLineCostCents(
+            1,
+            StockCost::MAX_UNIT_COST_CENTS + 1
+        );
+    }
+
+    public function test_quantity_above_supported_stock_precision_is_rejected(): void
+    {
+        $this->expectException(OverflowException::class);
+
+        StockCost::calculateLineCostCents(
+            \App\Support\StockQuantity::MAX_MILLI + 1,
+            100
+        );
+    }
+
 }
