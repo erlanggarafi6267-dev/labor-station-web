@@ -258,9 +258,18 @@ class RefundController extends Controller
                     }
 
                     $runningStock[$ingredient->id] ??= $this->toMilliUnits($ingredient->current_stock);
-                    $runningAverageCostCents[$ingredient->id] ??= StockCost::parseMoneyCents(
-                        $ingredient->average_unit_cost
-                    );
+                    if (!array_key_exists($ingredient->id, $runningAverageCostCents)) {
+                        $existingCostRaw = $ingredient->average_unit_cost;
+                        $existingCostCents = StockCost::parseMoneyCents($existingCostRaw);
+
+                        if ($existingCostRaw !== null && $existingCostCents === null) {
+                            throw ValidationException::withMessages([
+                                'stock' => ['Cost basis bahan baku tidak valid; refund dibatalkan sampai data direkonsiliasi.'],
+                            ]);
+                        }
+
+                        $runningAverageCostCents[$ingredient->id] = $existingCostCents;
+                    }
 
                     if ($runningStock[$ingredient->id] === null) {
                         throw ValidationException::withMessages([
