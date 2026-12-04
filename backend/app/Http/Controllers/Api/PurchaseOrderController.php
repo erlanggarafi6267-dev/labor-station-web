@@ -685,7 +685,6 @@ class PurchaseOrderController extends Controller
             'status' => $order->status,
             'ordered_at' => $order->ordered_at?->toDateString(),
             'expected_at' => $order->expected_at?->toDateString(),
-            'subtotal' => $order->subtotal,
             'notes' => $order->notes,
             'items_count' => $order->relationLoaded('items')
                 ? $order->items->count()
