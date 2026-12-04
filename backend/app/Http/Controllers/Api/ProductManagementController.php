@@ -358,15 +358,6 @@ class ProductManagementController extends Controller
             $permissionChecks[] = 'product.status.update';
         }
 
-        foreach (array_unique($permissionChecks) as $permission) {
-            if (!$preflightActor->hasPermission($permission)) {
-                return response()->json([
-                    'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
-                    'required_permission' => $permission,
-                ], 403);
-            }
-        }
-
         if (empty($permissionChecks)) {
             return response()->json([
                 'message' => 'Tidak ada perubahan produk yang valid.',
