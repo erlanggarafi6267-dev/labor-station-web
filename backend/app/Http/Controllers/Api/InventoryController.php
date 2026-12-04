@@ -602,11 +602,19 @@ class InventoryController extends Controller
             $afterFormatted = $this->formatMilliUnits($after);
             $quantityFormatted = $this->formatMilliUnits($quantity);
 
+            // A manual stock increase has no verified acquisition cost.
+            // Keeping the previous average cost would silently overstate
+            // valuation, so invalidate the cost basis until an Owner reconciles it.
+            $costBasisBefore = $ingredient->average_unit_cost;
+            $costBasisInvalidated = $after > $before
+                && $costBasisBefore !== null;
+
             $ingredient->update([
                 'current_stock' => $afterFormatted,
+                ...($costBasisInvalidated ? ['average_unit_cost' => null] : []),
             ]);
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'ingredient_id' => $ingredient->id,
                 'user_id' => $actor->id,
                 'type' => $validated['type'],
@@ -616,6 +624,25 @@ class InventoryController extends Controller
                 'reason' => trim($validated['reason']),
                 'movement_at' => now(),
             ]);
+
+            $this->writeAuditLog(
+                $actor,
+                'MANUAL_STOCK_MOVEMENT',
+                $ingredient,
+                [
+                    'stock_movement_id' => $movement->id,
+                    'type' => $validated['type'],
+                    'quantity' => $quantityFormatted,
+                    'stock_before' => $beforeFormatted,
+                    'stock_after' => $afterFormatted,
+                    'reason' => trim($validated['reason']),
+                    'cost_basis_before' => $costBasisBefore,
+                    'cost_basis_after' => $ingredient->average_unit_cost,
+                    'cost_basis_invalidated' => $costBasisInvalidated,
+                ]
+            );
+
+            return $movement;
         });
 
         return response()->json([
