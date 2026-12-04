@@ -259,7 +259,7 @@ class RefundController extends Controller
 
                     $runningStock[$ingredient->id] ??= $this->toMilliUnits($ingredient->current_stock);
                     if (!array_key_exists($ingredient->id, $runningAverageCostCents)) {
-                        $existingCostRaw = $ingredient->average_unit_cost;
+                        $existingCostRaw = $ingredient->getRawOriginal('average_unit_cost');
                         $existingCostCents = StockCost::parseMoneyCents($existingCostRaw);
 
                         if ($existingCostRaw !== null && $existingCostCents === null) {
