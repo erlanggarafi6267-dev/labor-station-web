@@ -180,6 +180,45 @@ class StockReceiptFeatureTest extends TestCase
         ]);
     }
 
+    public function test_idempotency_key_cannot_replay_another_operators_receipt(): void
+    {
+        $firstOperator = $this->createUser(
+            'stock-receipt-idempotency-first-actor@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $secondOperator = $this->createUser(
+            'stock-receipt-idempotency-second-actor@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload(
+            $ingredient,
+            'Supplier Idempotency Actor',
+            null
+        );
+
+        $this->actingAs($firstOperator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertCreated();
+
+        $this->actingAs($secondOperator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('stock_receipts', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('stock_receipts', [
+            'received_by' => $firstOperator->id,
+            'idempotency_key' => $payload['idempotency_key'],
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+    }
+
     public function test_idempotency_key_cannot_be_reused_with_a_different_receipt_payload(): void
     {
         $operator = $this->createUser(
