@@ -637,7 +637,7 @@ class TransactionInventoryController extends Controller
                                 $suggestedMilli,
                                 $unitCostCents
                             );
-                    } catch (\\OverflowException) {
+                    } catch (\OverflowException) {
                         throw ValidationException::withMessages([
                             'cost' => [
                                 'Estimasi biaya pemakaian bahan baku melebihi batas perhitungan yang aman.',
