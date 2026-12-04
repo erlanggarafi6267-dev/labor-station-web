@@ -273,7 +273,7 @@ class StockReceiptFeatureTest extends TestCase
                 $this->receiptPayload(
                     $ingredient,
                     '  SUPPLIER KOPI NUSANTARA  ',
-                    'INV-2026-001',
+                    'inv-2026-001',
                     '4.000',
                     '15000.00'
                 )
@@ -288,6 +288,29 @@ class StockReceiptFeatureTest extends TestCase
             'current_stock' => '7.500',
         ]);
         $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
+    }
+
+    public function test_blank_supplier_name_is_rejected_after_trimming(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-blank-supplier@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload($ingredient, '   ', null);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('supplier_name');
+
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.000',
+        ]);
     }
 
     public function test_inactive_ingredient_cannot_be_received(): void
