@@ -594,10 +594,21 @@ class StockReceiptController extends Controller
 
                     $stockAfter = $stockBefore + $quantity;
 
+                    $existingCostRaw = $ingredient->average_unit_cost;
+                    $existingCostCents = StockCost::parseMoneyCents($existingCostRaw);
+
+                    if ($existingCostRaw !== null && $existingCostCents === null) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Cost basis bahan baku tidak valid. Rekonsiliasi data sebelum menerima stok.',
+                            ],
+                        ]);
+                    }
+
                     try {
                         $averageUnitCostCents = StockCost::weightedAverageCostCents(
                             $stockBefore,
-                            StockCost::parseMoneyCents($ingredient->average_unit_cost),
+                            $existingCostCents,
                             $quantity,
                             $line['unit_cost_cents']
                         );
