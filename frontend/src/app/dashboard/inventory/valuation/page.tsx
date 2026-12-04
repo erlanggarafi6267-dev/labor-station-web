@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 
 type IngredientValuation = {
@@ -53,7 +53,12 @@ export default function InventoryValuationPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [accessDenied, setAccessDenied] = useState(false);
+  const [editingIngredient, setEditingIngredient] = useState<IngredientValuation | null>(null);
+  const [costInput, setCostInput] = useState("");
+  const [costReason, setCostReason] = useState("");
+  const [savingCost, setSavingCost] = useState(false);
   const [userName, setUserName] = useState("Owner");
 
   const loadValuation = useCallback(async (silent = false) => {
@@ -114,6 +119,53 @@ export default function InventoryValuationPage() {
   useEffect(() => {
     void Promise.resolve().then(() => loadValuation());
   }, [loadValuation]);
+
+  const saveCostBasis = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingIngredient || savingCost) return;
+
+    if (!/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(costInput.trim())) {
+      setError("Masukkan biaya nonnegatif dengan maksimal dua angka desimal.");
+      return;
+    }
+    if (costReason.trim().length < 5) {
+      setError("Alasan rekonsiliasi minimal lima karakter.");
+      return;
+    }
+
+    setSavingCost(true);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await apiRequest(`/inventory/${editingIngredient.id}/cost`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          average_unit_cost: costInput.trim(),
+          reason: costReason.trim(),
+        }),
+      });
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
+
+      const payload = (await response.json().catch(() => ({}))) as ApiPayload;
+      if (!response.ok) {
+        throw new Error(getErrorMessage(payload, "Cost basis gagal disimpan."));
+      }
+
+      setEditingIngredient(null);
+      setCostInput("");
+      setCostReason("");
+      setSuccess("Cost basis berhasil diperbarui dan dicatat pada audit log.");
+      await loadValuation(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Cost basis gagal disimpan.");
+    } finally {
+      setSavingCost(false);
+    }
+  };
 
   return (
     <main className="min-h-screen bg-[#f5eee6] text-[#392619]">
@@ -204,6 +256,11 @@ export default function InventoryValuationPage() {
               {error}
             </div>
           )}
+          {success && (
+            <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+              {success}
+            </div>
+          )}
 
           {accessDenied ? (
             <section className="rounded-3xl border border-[#eadccf] bg-[#fffaf4] p-8 text-center shadow-sm">
@@ -275,11 +332,12 @@ export default function InventoryValuationPage() {
                         <th scope="col" className="px-5 py-4 text-right">Biaya rata-rata</th>
                         <th scope="col" className="px-5 py-4 text-right">Nilai persediaan</th>
                         <th scope="col" className="px-5 py-4">Status</th>
+                        <th scope="col" className="px-5 py-4 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.ingredients.length === 0 ? (
-                        <tr><td colSpan={5} className="px-5 py-12 text-center text-[#92775f]">Belum ada bahan baku.</td></tr>
+                        <tr><td colSpan={6} className="px-5 py-12 text-center text-[#92775f]">Belum ada bahan baku.</td></tr>
                       ) : data.ingredients.map((ingredient) => (
                         <tr key={ingredient.id} className="border-t border-[#f0e5da]">
                           <td className="px-5 py-4">
@@ -296,12 +354,105 @@ export default function InventoryValuationPage() {
                               <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-900">Belum dinilai</span>
                             )}
                           </td>
+                          <td className="px-5 py-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setError("");
+                                setSuccess("");
+                                setEditingIngredient(ingredient);
+                                setCostInput(ingredient.average_unit_cost || "");
+                                setCostReason("");
+                              }}
+                              className="rounded-lg border border-[#d9c6b4] px-3 py-2 text-xs font-bold text-[#69452d] transition hover:bg-[#f2e6d9]"
+                            >
+                              {ingredient.cost_basis_known ? "Rekonsiliasi" : "Tetapkan biaya"}
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               </section>
+
+              {editingIngredient && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#20150f]/60 p-4">
+                  <section
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="cost-basis-title"
+                    className="w-full max-w-xl rounded-3xl border border-[#eadccf] bg-[#fffaf4] p-6 shadow-2xl"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#9b795b]">Owner control</p>
+                        <h2 id="cost-basis-title" className="mt-1 text-xl font-black">Tetapkan cost basis</h2>
+                        <p className="mt-1 text-sm text-[#92775f]">{editingIngredient.name} · per {editingIngredient.unit}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingIngredient(null)}
+                        disabled={savingCost}
+                        aria-label="Tutup formulir cost basis"
+                        className="rounded-lg px-2 text-2xl text-[#92775f] disabled:opacity-40"
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    <form onSubmit={saveCostBasis} className="mt-6 space-y-4">
+                      <label className="block text-sm font-bold">
+                        Biaya rata-rata per satuan (IDR)
+                        <input
+                          required
+                          inputMode="decimal"
+                          pattern="\\d+(\\.\\d{1,2})?"
+                          maxLength={15}
+                          value={costInput}
+                          onChange={(event) => setCostInput(event.target.value)}
+                          placeholder="Contoh: 12500.00"
+                          className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 font-medium outline-none focus:border-[#9b795b]"
+                        />
+                      </label>
+                      <label className="block text-sm font-bold">
+                        Alasan penetapan atau rekonsiliasi
+                        <textarea
+                          required
+                          minLength={5}
+                          maxLength={1000}
+                          rows={3}
+                          value={costReason}
+                          onChange={(event) => setCostReason(event.target.value)}
+                          placeholder="Contoh: diverifikasi dari invoice pembelian tanggal ..."
+                          className="mt-2 w-full rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 font-medium outline-none focus:border-[#9b795b]"
+                        />
+                      </label>
+                      <p className="rounded-xl bg-[#f7efe6] p-3 text-xs leading-5 text-[#80664e]">
+                        Perubahan hanya memperbarui dasar valuasi, tidak mengubah jumlah stok.
+                        Nilai sebelum dan sesudah beserta alasan akan masuk ke audit log.
+                      </p>
+                      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setEditingIngredient(null)}
+                          disabled={savingCost}
+                          className="rounded-xl border border-[#d9c6b4] px-5 py-3 text-sm font-bold text-[#69452d] disabled:opacity-50"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingCost}
+                          className="rounded-xl bg-[#69452d] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#543923] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {savingCost ? "Menyimpan..." : "Simpan cost basis"}
+                        </button>
+                      </div>
+                    </form>
+                  </section>
+                </div>
+              )}
             </>
           ) : (
             <section className="rounded-3xl border border-[#eadccf] bg-[#fffaf4] p-8 text-center text-sm text-[#80664e]">
