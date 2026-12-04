@@ -710,9 +710,14 @@ class PurchaseOrderController extends Controller
 
     private function canViewCosts(User $user): bool
     {
-        return $user->role?->slug === 'owner'
-            || $user->hasPermission('purchase_order.manage')
-            || $user->hasPermission('purchase_order.approve');
+        // Re-read persisted role state to avoid cost disclosure via stale relations.
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $user->id);
+
+        return $actor->role?->slug === 'owner'
+            || $actor->hasPermission('purchase_order.manage')
+            || $actor->hasPermission('purchase_order.approve');
     }
 
     private function orderPayload(
