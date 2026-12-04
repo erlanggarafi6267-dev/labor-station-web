@@ -452,4 +452,36 @@ class PurchaseOrderFeatureTest extends TestCase
             'entity_id' => $orderId,
         ]);
     }
+
+    public function test_cost_fields_are_hidden_when_cached_owner_role_is_stale_after_demotion(): void
+    {
+        $manager = $this->createUser('po-stale-owner-role@example.com', [
+            'purchase_order.manage',
+        ]);
+        $supplier = $this->createSupplier($manager);
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
+            ->assertCreated();
+        $orderId = $created->json('data.id');
+
+        $staffRole = Role::firstOrCreate(['slug' => 'staff'], ['name' => 'Staff']);
+        $ownerRole = Role::firstOrCreate(['slug' => 'owner'], ['name' => 'Owner']);
+        $manager->update(['role_id' => $staffRole->id]);
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'purchase_order.view'],
+            ['name' => 'Purchase Order View']
+        );
+        $manager->permissions()->sync([$viewPermission->id]);
+        $manager->setRelation('role', $ownerRole);
+
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/purchase-orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.subtotal')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total');
+    }
+
 }
