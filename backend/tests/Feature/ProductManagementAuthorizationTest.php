@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Permission;
@@ -480,6 +481,34 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
     ]);
 }
 
+
+    public function test_controller_denies_product_create_before_validation_without_permission(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-create-validation-probe@example.com'
+        );
+        $category = $this->createProduct()->category;
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => 999999,
+                'name' => '',
+                'sku' => 'INVALID-PROBE',
+                'offline_status' => 'INVALID',
+                'grabfood_status' => 'AVAILABLE',
+                'prices' => [],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseMissing('products', [
+            'sku' => 'INVALID-PROBE',
+        ]);
+        $this->assertDatabaseCount('products', 1);
+    }
 
     public function test_staff_without_create_permission_cannot_create_product(): void
     {
