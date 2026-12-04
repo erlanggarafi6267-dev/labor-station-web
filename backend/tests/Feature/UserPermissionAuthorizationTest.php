@@ -39,6 +39,22 @@ class UserPermissionAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_controller_denies_permission_update_before_validation_for_non_owner(): void
+    {
+        $staffRole = $this->createRole('staff');
+        $staff = $this->createUser($staffRole, 'permission-probe-staff@example.com');
+        $target = $this->createUser($staffRole, 'permission-probe-target@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson("/api/owner/users/{$target->id}/permissions", [
+                'permissions' => 'not-an-array',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('user_permissions', 0);
+    }
+
     public function test_user_without_role_cannot_use_direct_permission(): void
     {
         $user = $this->createUser(null, 'norole@example.com');
