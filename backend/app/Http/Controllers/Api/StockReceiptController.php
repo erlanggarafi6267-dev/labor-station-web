@@ -37,8 +37,7 @@ class StockReceiptController extends Controller
             'search' => ['nullable', 'string', 'max:150'],
         ]);
 
-        $canViewCosts = $request->user()->role?->slug === 'owner'
-            || $request->user()->hasPermission('inventory.stock.manage');
+        $canViewCosts = $this->canViewCosts($request);
 
         $receipts = StockReceipt::query()
             ->with(['receivedBy:id,name', 'purchaseOrder:id,po_number'])
@@ -80,8 +79,7 @@ class StockReceiptController extends Controller
     {
         $this->authorizeInventoryPermission($request, 'inventory.view');
 
-        $canViewCosts = $request->user()->role?->slug === 'owner'
-            || $request->user()->hasPermission('inventory.stock.manage');
+        $canViewCosts = $this->canViewCosts($request);
 
         $receipt = StockReceipt::query()
             ->with([
@@ -792,6 +790,17 @@ class StockReceiptController extends Controller
             'message' => 'Penerimaan stok berhasil dicatat dan saldo bahan baku diperbarui.',
             'data' => $this->receiptPayload($receipt, true, true),
         ], 201);
+    }
+
+    /** Resolve sensitive cost visibility from the persisted actor role. */
+    private function canViewCosts(Request $request): bool
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        return $actor->role?->slug === 'owner'
+            || $actor->hasPermission('inventory.stock.manage');
     }
 
     private function authorizeInventoryPermission(
