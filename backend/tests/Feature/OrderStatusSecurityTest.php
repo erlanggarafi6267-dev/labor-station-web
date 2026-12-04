@@ -72,6 +72,27 @@ class OrderStatusSecurityTest extends TestCase
         return $transaction;
     }
 
+    public function test_controller_denies_status_update_before_validation_without_permission(): void
+    {
+        $user = $this->createCashier(
+            'status-validation-probe@example.com',
+            false
+        );
+        $transaction = $this->createTransaction($user);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->patchJson("/api/transactions/{$transaction->id}/status", [
+                'order_status' => 'INVALID',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'NEW',
+        ]);
+    }
+
     public function test_new_order_can_move_to_preparing(): void
     {
         $user = $this->createCashier('status-preparing@example.com');
