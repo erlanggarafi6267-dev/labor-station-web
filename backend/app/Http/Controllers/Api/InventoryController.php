@@ -390,7 +390,7 @@ class InventoryController extends Controller
             }
 
             $before = [
-                'average_unit_cost' => $ingredient->average_unit_cost,
+                'average_unit_cost' => $ingredient->getRawOriginal('average_unit_cost'),
                 'current_stock' => $ingredient->current_stock,
                 'unit' => $ingredient->unit,
             ];
@@ -407,7 +407,7 @@ class InventoryController extends Controller
                 [
                     'before' => $before,
                     'after' => [
-                        'average_unit_cost' => $ingredient->average_unit_cost,
+                        'average_unit_cost' => $ingredient->getRawOriginal('average_unit_cost'),
                         'current_stock' => $ingredient->current_stock,
                         'unit' => $ingredient->unit,
                     ],
@@ -622,7 +622,7 @@ class InventoryController extends Controller
             // A manual stock increase has no verified acquisition cost.
             // Keeping the previous average cost would silently overstate
             // valuation, so invalidate the cost basis until an Owner reconciles it.
-            $costBasisBefore = $ingredient->average_unit_cost;
+            $costBasisBefore = $ingredient->getRawOriginal('average_unit_cost');
             $costBasisInvalidated = $after > $before
                 && $costBasisBefore !== null;
 
@@ -654,7 +654,7 @@ class InventoryController extends Controller
                     'stock_after' => $afterFormatted,
                     'reason' => trim($validated['reason']),
                     'cost_basis_before' => $costBasisBefore,
-                    'cost_basis_after' => $ingredient->average_unit_cost,
+                    'cost_basis_after' => $ingredient->getRawOriginal('average_unit_cost'),
                     'cost_basis_invalidated' => $costBasisInvalidated,
                 ]
             );
