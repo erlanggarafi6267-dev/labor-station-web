@@ -411,6 +411,55 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 2);
     }
 
+    public function test_refund_rejects_malformed_current_cost_basis_without_restoring_stock(): void
+    {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $cashier = $this->createCashier('refund-corrupt-cost@example.com');
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'refund-corrupt-cost-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+        $transaction = $this->createPaidTransaction($cashier);
+        $ingredient = Ingredient::create([
+            'name' => 'Bahan Cost Corrupt Refund',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
+            'is_active' => true,
+        ]);
+        $this->createInventoryConsumption($transaction, $owner, $ingredient, '1.250');
+
+        \Illuminate\Support\Facades\DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update(['average_unit_cost' => 'not-a-money-value']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Cost basis tidak valid.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('stock');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '8.750',
+            'average_unit_cost' => 'not-a-money-value',
+        ]);
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
     public function test_refund_restores_each_ingredient_with_its_own_immutable_cost_snapshot(): void
     {
         $cashier = $this->createCashier('refund-multi-cost@example.com');
