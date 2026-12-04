@@ -283,6 +283,7 @@ class InventoryController extends Controller
 
             if ($newUnit !== $ingredient->unit) {
                 $hasUnitHistory = $this->toMilliUnits($ingredient->current_stock) > 0
+                    || $this->toMilliUnits($ingredient->minimum_stock) > 0
                     || StockMovement::query()->where('ingredient_id', $ingredient->id)->exists()
                     || StockReceiptItem::query()->where('ingredient_id', $ingredient->id)->exists()
                     || PurchaseOrderItem::query()->where('ingredient_id', $ingredient->id)->exists()
