@@ -295,25 +295,6 @@ class ProductManagementController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        // Resolve the actor's current permissions from the database instead
-        // of trusting a potentially stale authenticated-model relationship.
-        $preflightActor = User::query()
-            ->with('role')
-            ->findOrFail((int) $request->user()->id);
-
-        $availableUpdatePermissions = [
-            'product.update',
-            'product.price.update',
-            'product.status.update',
-        ];
-
-        $canUpdateAnyProductField = collect($availableUpdatePermissions)
-            ->contains(fn (string $permission) => $preflightActor->hasPermission($permission));
-
-        if (!$canUpdateAnyProductField) {
-            abort(403, 'Kamu tidak memiliki izin untuk mengubah produk.');
-        }
-
         $allowedFields = [
             'category_id',
             'name',
@@ -349,6 +330,9 @@ class ProductManagementController extends Controller
             ], 422);
         }
 
+        // Keep malformed/empty payloads as 422, but authorize every valid
+        // mutation against the persisted role and permission records before
+        // running field validation.
         $permissionChecks = [];
 
         if ($request->hasAny([
@@ -387,6 +371,19 @@ class ProductManagementController extends Controller
             return response()->json([
                 'message' => 'Tidak ada perubahan produk yang valid.',
             ], 422);
+        }
+
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        foreach (array_unique($permissionChecks) as $permission) {
+            if (!$preflightActor->hasPermission($permission)) {
+                return response()->json([
+                    'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
+                    'required_permission' => $permission,
+                ], 403);
+            }
         }
 
         $validated = $request->validate([
