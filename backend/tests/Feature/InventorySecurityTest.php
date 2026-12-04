@@ -196,7 +196,7 @@ class InventorySecurityTest extends TestCase
         $response = $this->actingAs($user, 'sanctum')
             ->putJson("/api/inventory/{$ingredient->id}", [
                 'name' => $ingredient->name . ' Updated',
-                'unit' => 'kilogram',
+                'unit' => 'gram',
                 'minimum_stock' => '3.500',
                 'is_active' => true,
             ]);
@@ -225,7 +225,7 @@ class InventorySecurityTest extends TestCase
         );
 
         $this->assertSame(
-            'kilogram',
+            'gram',
             $audit->metadata['after']['unit']
         );
 
