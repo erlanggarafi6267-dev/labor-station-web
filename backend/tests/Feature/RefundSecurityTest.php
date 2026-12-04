@@ -629,4 +629,49 @@ class RefundSecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_refund_of_unvalued_consumption_invalidates_a_later_cost_basis(): void
+    {
+        $cashier = $this->createCashier('refund-unvalued-cost@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $ingredient = Ingredient::create([
+            'name' => 'Unvalued Refund Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => null,
+            'is_active' => true,
+        ]);
+
+        $this->createInventoryConsumption(
+            $transaction,
+            $cashier,
+            $ingredient,
+            '1.250'
+        );
+
+        // A later reconciliation must not retroactively assign a cost to the
+        // historical stock usage that was consumed with an unknown cost basis.
+        $ingredient->update(['average_unit_cost' => '200.00']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund stok dengan HPP historis tidak diketahui.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.000',
+            'average_unit_cost' => null,
+        ]);
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => TransactionIngredientUsage::query()
+                ->where('ingredient_id', $ingredient->id)
+                ->value('id'),
+            'unit_cost_snapshot_cents' => null,
+            'line_cost_snapshot_cents' => null,
+        ]);
+    }
+
 }
