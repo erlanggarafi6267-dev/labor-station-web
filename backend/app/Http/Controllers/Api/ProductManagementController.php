@@ -116,6 +116,16 @@ class ProductManagementController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Reject unauthorized callers before validation can disclose payload
+        // rules, uniqueness, or referenced-record existence.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('product.create')) {
+            abort(403, 'Kamu tidak memiliki izin untuk membuat produk.');
+        }
+
         $validated = $request->validate([
             'category_id' => [
                 'required',
