@@ -503,6 +503,37 @@ class ProductRecipeFeatureTest extends TestCase
     }
 
 
+    public function test_recipe_hpp_rejects_malformed_non_null_cost_basis(): void
+    {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $owner = $this->createUser('owner', 'recipe-cost-corrupt@example.com');
+        $product = $this->createProduct([]);
+        $ingredient = $this->createIngredient('Bahan Cost Corrupt Recipe');
+
+        ProductRecipe::create([
+            'product_id' => $product->id,
+            'ingredient_id' => $ingredient->id,
+            'temperature_key' => 'ALL',
+            'quantity_per_unit' => '1.000',
+            'unit_snapshot' => $ingredient->unit,
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update(['average_unit_cost' => 'not-a-money-value']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}/recipe")
+            ->assertStatus(409)
+            ->assertJsonPath(
+                'message',
+                'Cost basis bahan baku tidak valid; estimasi HPP dihentikan sampai data direkonsiliasi.'
+            );
+    }
+
     public function test_recipe_hpp_is_marked_unknown_when_ingredient_has_no_verified_cost_basis(): void
     {
         $owner = $this->createUser('owner', 'recipe-cost-unknown@example.com');
