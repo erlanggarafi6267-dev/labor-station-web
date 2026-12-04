@@ -594,7 +594,7 @@ class StockReceiptController extends Controller
 
                     $stockAfter = $stockBefore + $quantity;
 
-                    $existingCostRaw = $ingredient->average_unit_cost;
+                    $existingCostRaw = $ingredient->getRawOriginal('average_unit_cost');
                     $existingCostCents = StockCost::parseMoneyCents($existingCostRaw);
 
                     if ($existingCostRaw !== null && $existingCostCents === null) {
