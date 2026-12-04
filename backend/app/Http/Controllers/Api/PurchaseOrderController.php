@@ -153,7 +153,6 @@ class PurchaseOrderController extends Controller
         $idempotencyKey = $validated['idempotency_key'];
 
         $requestHash = $this->requestHash(
-            $actorId,
             $supplierId,
             $orderedAt,
             $expectedAt,
@@ -180,7 +179,10 @@ class PurchaseOrderController extends Controller
                     ->first();
 
                 if ($existing) {
-                    if (!hash_equals($existing->request_hash, $requestHash)) {
+                    if (
+                        (int) $existing->created_by !== $actorId
+                        || !hash_equals($existing->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk purchase order yang berbeda.');
                     }
 
@@ -278,7 +280,11 @@ class PurchaseOrderController extends Controller
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
-            if (!$existing || !hash_equals($existing->request_hash, $requestHash)) {
+            if (
+                !$existing
+                || (int) $existing->created_by !== $actorId
+                || !hash_equals($existing->request_hash, $requestHash)
+            ) {
                 throw ValidationException::withMessages([
                     'idempotency_key' => ['Purchase order dengan kunci tersebut sudah tercatat.'],
                 ]);
@@ -580,7 +586,6 @@ class PurchaseOrderController extends Controller
     }
 
     private function requestHash(
-        int $actorId,
         int $supplierId,
         string $orderedAt,
         ?string $expectedAt,
@@ -601,7 +606,6 @@ class PurchaseOrderController extends Controller
         );
 
         return hash('sha256', json_encode([
-            'actor_id' => $actorId,
             'supplier_id' => $supplierId,
             'ordered_at' => $orderedAt,
             'expected_at' => $expectedAt,
