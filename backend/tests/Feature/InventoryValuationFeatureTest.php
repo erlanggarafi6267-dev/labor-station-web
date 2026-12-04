@@ -177,6 +177,28 @@ class InventoryValuationFeatureTest extends TestCase
         ]);
     }
 
+    public function test_owner_valuation_rejects_malformed_non_null_cost_basis(): void
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $owner = $this->createUser('inventory-valuation-corrupt-cost@example.com', 'owner');
+        $ingredient = $this->createIngredient('Bahan Cost Corrupt');
+
+        DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update(['average_unit_cost' => 'not-a-money-value']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/owner/inventory/valuation')
+            ->assertStatus(409)
+            ->assertJsonPath(
+                'message',
+                'Cost basis bahan baku tidak valid; valuasi dihentikan sampai data direkonsiliasi.'
+            );
+    }
+
     public function test_postgresql_rejects_partial_restoration_cost_snapshots(): void
     {
         if (DB::getDriverName() !== 'pgsql') {
