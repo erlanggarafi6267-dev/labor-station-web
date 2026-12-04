@@ -345,7 +345,16 @@ class InventoryController extends Controller
                     }
                 },
             ],
-            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+            'reason' => [
+                'required',
+                'string',
+                'max:1000',
+                function ($attribute, $value, $fail) {
+                    if (!is_string($value) || mb_strlen(trim($value)) < 5) {
+                        $fail('Alasan penetapan cost basis minimal lima karakter setelah spasi dihapus.');
+                    }
+                },
+            ],
         ]);
 
         $actorId = (int) $request->user()->id;
