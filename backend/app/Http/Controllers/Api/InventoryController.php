@@ -361,6 +361,13 @@ class InventoryController extends Controller
 
         $result = DB::transaction(function () use ($validated, $actorId, $id): array {
             $actor = $this->lockAuthorizedActor($actorId, 'inventory.manage');
+
+            if ($actor->role?->slug !== 'owner') {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat menetapkan atau merekonsiliasi cost basis persediaan.'
+                );
+            }
+
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
