@@ -162,6 +162,14 @@ class InventoryValuationFeatureTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['average_unit_cost', 'reason']);
 
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/inventory/{$ingredient->id}/cost", [
+                'average_unit_cost' => '100.00',
+                'reason' => '     ',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('reason');
+
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'average_unit_cost' => null,
