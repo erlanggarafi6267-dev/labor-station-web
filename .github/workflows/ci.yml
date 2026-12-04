@@ -278,6 +278,27 @@ jobs:
           QUEUE_CONNECTION: sync
           MAIL_MAILER: log
 
+      - name: Verify stock movement migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_04_000001_make_stock_movements_append_only.php --force
+          php artisan migrate --path=database/migrations/2026_12_04_000001_make_stock_movements_append_only.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
       - name: Verify PostgreSQL audit log append-only trigger
         shell: bash
         env:
@@ -307,6 +328,37 @@ jobs:
           fi
 
           grep -q "Audit logs are immutable" /tmp/audit-truncate-check.log
+
+      - name: Verify PostgreSQL stock movement append-only trigger
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Stock Ledger Integrity', 'ci-stock-ledger-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
+
+          INGREDIENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at) VALUES ('CI Stock Ledger Integrity', 'unit', 1, 0, true, NOW(), NOW()) RETURNING id;")
+
+          MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${USER_ID}, 'IN', 1, 0, 1, 'CI append-only verification', NOW(), NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_movements SET reason = 'ALTERED' WHERE id = ${MOVEMENT_ID};" > /tmp/stock-movement-update-check.log 2>&1; then
+            echo "Stock movement UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock movements are immutable" /tmp/stock-movement-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM stock_movements WHERE id = ${MOVEMENT_ID};" > /tmp/stock-movement-delete-check.log 2>&1; then
+            echo "Stock movement DELETE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock movements are immutable" /tmp/stock-movement-delete-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE stock_movements;" > /tmp/stock-movement-truncate-check.log 2>&1; then
+            echo "Stock movement TRUNCATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock movements are immutable" /tmp/stock-movement-truncate-check.log
 
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
