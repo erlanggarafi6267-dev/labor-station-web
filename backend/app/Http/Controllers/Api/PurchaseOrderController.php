@@ -439,10 +439,49 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
-            if (!$order->items()->exists()) {
+            $orderItems = $order->items()
+                ->orderBy('ingredient_id')
+                ->get();
+
+            if ($orderItems->isEmpty()) {
                 throw ValidationException::withMessages([
                     'items' => ['Purchase order harus memiliki minimal satu item.'],
                 ]);
+            }
+
+            $ingredientIds = $orderItems->pluck('ingredient_id')
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            $ingredients = Ingredient::query()
+                ->whereIn('id', $ingredientIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            if ($ingredients->count() !== count($ingredientIds)) {
+                throw ValidationException::withMessages([
+                    'items' => ['Satu atau lebih bahan baku purchase order tidak lagi tersedia.'],
+                ]);
+            }
+
+            foreach ($orderItems as $item) {
+                $ingredient = $ingredients->get($item->ingredient_id);
+
+                if (
+                    !$ingredient
+                    || !$ingredient->is_active
+                    || $ingredient->unit !== $item->unit_snapshot
+                ) {
+                    throw ValidationException::withMessages([
+                        'items' => [
+                            'Semua bahan baku harus aktif dan satuannya harus sesuai dengan snapshot purchase order sebelum disetujui.',
+                        ],
+                    ]);
+                }
             }
 
             $order->update([
