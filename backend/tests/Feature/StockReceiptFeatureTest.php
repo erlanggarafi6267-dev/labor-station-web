@@ -594,4 +594,37 @@ class StockReceiptFeatureTest extends TestCase
         ]);
     }
 
+
+    public function test_receipt_cost_fields_are_hidden_when_cached_owner_role_is_stale_after_demotion(): void
+    {
+        $operator = $this->createUser(
+            'receipt-stale-owner-role@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload($ingredient))
+            ->assertCreated();
+        $receiptId = $created->json('data.id');
+
+        $staffRole = Role::firstOrCreate(['slug' => 'staff'], ['name' => 'Staff']);
+        $ownerRole = Role::firstOrCreate(['slug' => 'owner'], ['name' => 'Owner']);
+        $operator->update(['role_id' => $staffRole->id]);
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.view'],
+            ['name' => 'Inventory View']
+        );
+        $operator->permissions()->sync([$viewPermission->id]);
+        $operator->setRelation('role', $ownerRole);
+
+        $this->actingAs($operator, 'sanctum')
+            ->getJson("/api/inventory/receipts/{$receiptId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.total_amount')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total');
+    }
+
 }
