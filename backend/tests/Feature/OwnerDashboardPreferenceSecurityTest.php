@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
@@ -37,6 +38,25 @@ class OwnerDashboardPreferenceSecurityTest extends TestCase
             'best_sellers' => false,
             'grabfood_payout' => $grabFoodPayout,
         ];
+    }
+
+    public function test_controller_denies_preference_update_before_validation_for_non_owner(): void
+    {
+        $staff = $this->createUser(
+            'staff',
+            'preference-validation-probe@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson('/api/owner/dashboard/preferences', [
+                'preferences' => 'invalid',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('owner_dashboard_preferences', [
+            'user_id' => $staff->id,
+        ]);
     }
 
     public function test_owner_preference_update_is_audited_with_before_and_after_values(): void

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -12,6 +13,7 @@ use App\Models\TransactionIngredientUsage;
 use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionItem;
 use App\Models\User;
+use App\Support\StockCost;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -89,6 +91,10 @@ class RefundSecurityTest extends TestCase
         ]);
 
         $quantityMilli = (int) round((float) $quantity * 1000);
+        $unitCostSnapshotCents = StockCost::parseMoneyCents($ingredient->average_unit_cost);
+        $lineCostSnapshotCents = $unitCostSnapshotCents === null
+            ? null
+            : StockCost::calculateLineCostCents($quantityMilli, $unitCostSnapshotCents);
         $stockBefore = (int) round((float) $ingredient->current_stock * 1000);
         $stockAfter = $stockBefore - $quantityMilli;
 
@@ -119,6 +125,8 @@ class RefundSecurityTest extends TestCase
             'stock_movement_id' => $movement->id,
             'quantity' => $quantity,
             'unit_snapshot' => $ingredient->unit,
+            'unit_cost_snapshot_cents' => $unitCostSnapshotCents,
+            'line_cost_snapshot_cents' => $lineCostSnapshotCents,
         ]);
 
         $ingredient->update([
@@ -126,6 +134,30 @@ class RefundSecurityTest extends TestCase
         ]);
 
         return [$consumption, $usage, $movement, $transactionItem];
+    }
+
+    public function test_controller_denies_refund_before_validation_without_permission(): void
+    {
+        $user = $this->createCashier(
+            'refund-validation-probe@example.com',
+            false
+        );
+        $transaction = $this->createPaidTransaction($user);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => '',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('refunds', [
+            'transaction_id' => $transaction->id,
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
     }
 
     public function test_cashier_can_refund_paid_offline_transaction_and_original_payment_is_preserved(): void
@@ -350,6 +382,7 @@ class RefundSecurityTest extends TestCase
             'unit' => 'gram',
             'current_stock' => '10.000',
             'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
             'is_active' => true,
         ]);
 
@@ -372,6 +405,7 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.000',
+            'average_unit_cost' => '100.00',
         ]);
         $this->assertDatabaseHas('transaction_inventory_restorations', [
             'transaction_id' => $transaction->id,
@@ -382,6 +416,8 @@ class RefundSecurityTest extends TestCase
             'usage_id' => $usage->id,
             'quantity' => '1.250',
             'unit_snapshot' => 'gram',
+            'unit_cost_snapshot_cents' => 10000,
+            'line_cost_snapshot_cents' => 12500,
         ]);
         $this->assertDatabaseHas('stock_movements', [
             'ingredient_id' => $ingredient->id,
@@ -400,6 +436,154 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 2);
     }
 
+    public function test_refund_rejects_malformed_current_cost_basis_without_restoring_stock(): void
+    {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $cashier = $this->createCashier('refund-corrupt-cost@example.com');
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'refund-corrupt-cost-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+        $transaction = $this->createPaidTransaction($cashier);
+        $ingredient = Ingredient::create([
+            'name' => 'Bahan Cost Corrupt Refund',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
+            'is_active' => true,
+        ]);
+        $this->createInventoryConsumption($transaction, $owner, $ingredient, '1.250');
+
+        \Illuminate\Support\Facades\DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update(['average_unit_cost' => 'not-a-money-value']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Cost basis tidak valid.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('stock');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '8.750',
+            'average_unit_cost' => 'not-a-money-value',
+        ]);
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('stock_movements', 1);
+    }
+
+    public function test_refund_restores_each_ingredient_with_its_own_immutable_cost_snapshot(): void
+    {
+        $cashier = $this->createCashier('refund-multi-cost@example.com');
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'refund-multi-cost-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+        $transaction = $this->createPaidTransaction($cashier);
+
+        $firstIngredient = Ingredient::create([
+            'name' => 'Gula Multi Cost Refund',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
+            'is_active' => true,
+        ]);
+        [$consumption, $firstUsage] = $this->createInventoryConsumption(
+            $transaction,
+            $owner,
+            $firstIngredient,
+            '1.250'
+        );
+
+        $secondIngredient = Ingredient::create([
+            'name' => 'Susu Multi Cost Refund',
+            'unit' => 'ml',
+            'current_stock' => '20.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => '200.00',
+            'is_active' => true,
+        ]);
+        $secondItem = TransactionItem::create([
+            'transaction_id' => $transaction->id,
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'temperature' => null,
+            'product_name_snapshot' => 'Item Susu Refund',
+            'unit_price' => 15000,
+            'quantity' => 1,
+            'subtotal' => 15000,
+            'recipe_snapshot' => [],
+        ]);
+        $secondMovement = StockMovement::create([
+            'ingredient_id' => $secondIngredient->id,
+            'transaction_id' => $transaction->id,
+            'user_id' => $owner->id,
+            'type' => 'OUT',
+            'quantity' => '2.000',
+            'stock_before' => '20.000',
+            'stock_after' => '18.000',
+            'reason' => 'Pemakaian transaksi ' . $transaction->invoice_number,
+            'movement_at' => now(),
+        ]);
+        $secondUsage = TransactionIngredientUsage::create([
+            'consumption_id' => $consumption->id,
+            'transaction_item_id' => $secondItem->id,
+            'transaction_item_name_snapshot' => $secondItem->product_name_snapshot,
+            'temperature_snapshot' => null,
+            'ingredient_id' => $secondIngredient->id,
+            'stock_movement_id' => $secondMovement->id,
+            'quantity' => '2.000',
+            'unit_snapshot' => 'ml',
+            'unit_cost_snapshot_cents' => 20000,
+            'line_cost_snapshot_cents' => 40000,
+        ]);
+        $secondIngredient->update(['current_stock' => '18.000']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund dengan beberapa bahan baku.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => $firstUsage->id,
+            'unit_cost_snapshot_cents' => 10000,
+            'line_cost_snapshot_cents' => 12500,
+        ]);
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => $secondUsage->id,
+            'unit_cost_snapshot_cents' => 20000,
+            'line_cost_snapshot_cents' => 40000,
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $firstIngredient->id,
+            'current_stock' => '10.000',
+            'average_unit_cost' => '100.00',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $secondIngredient->id,
+            'current_stock' => '20.000',
+            'average_unit_cost' => '200.00',
+        ]);
+    }
+
     public function test_refund_is_blocked_if_inventory_usage_unit_changed_since_consumption(): void
     {
         $cashier = $this->createCashier('refund-unit-change@example.com');
@@ -416,6 +600,7 @@ class RefundSecurityTest extends TestCase
             'unit' => 'gram',
             'current_stock' => '10.000',
             'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
             'is_active' => true,
         ]);
 
@@ -441,6 +626,51 @@ class RefundSecurityTest extends TestCase
             'id' => $ingredient->id,
             'unit' => 'kg',
             'current_stock' => '8.750',
+        ]);
+    }
+
+
+    public function test_refund_of_unvalued_consumption_invalidates_a_later_cost_basis(): void
+    {
+        $cashier = $this->createCashier('refund-unvalued-cost@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $ingredient = Ingredient::create([
+            'name' => 'Unvalued Refund Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => null,
+            'is_active' => true,
+        ]);
+
+        $this->createInventoryConsumption(
+            $transaction,
+            $cashier,
+            $ingredient,
+            '1.250'
+        );
+
+        // A later reconciliation must not retroactively assign a cost to the
+        // historical stock usage that was consumed with an unknown cost basis.
+        $ingredient->update(['average_unit_cost' => '200.00']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund stok dengan HPP historis tidak diketahui.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.000',
+            'average_unit_cost' => null,
+        ]);
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => TransactionIngredientUsage::query()
+                ->where('ingredient_id', $ingredient->id)
+                ->value('id'),
+            'unit_cost_snapshot_cents' => null,
+            'line_cost_snapshot_cents' => null,
         ]);
     }
 

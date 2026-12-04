@@ -97,6 +97,7 @@ class ProductRecipeFeatureTest extends TestCase
         $owner = $this->createUser('owner', 'recipe-owner-save@example.com');
         $product = $this->createProduct(['HOT', 'ICED']);
         $ingredient = $this->createIngredient('Gula Resep');
+        $ingredient->update(['average_unit_cost' => '100.00']);
 
         $response = $this->actingAs($owner, 'sanctum')
             ->putJson("/api/owner/products/{$product->id}/recipe", [
@@ -116,7 +117,11 @@ class ProductRecipeFeatureTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.product.id', $product->id)
-            ->assertJsonCount(2, 'data.recipes');
+            ->assertJsonCount(2, 'data.recipes')
+            ->assertJsonPath('data.recipes.0.estimated_cost_per_unit', '125.00')
+            ->assertJsonPath('data.recipes.0.cost_known', true)
+            ->assertJsonPath('data.recipes.1.estimated_cost_per_unit', '175.00')
+            ->assertJsonPath('data.recipes.1.cost_known', true);
 
         $this->assertDatabaseHas('product_recipes', [
             'product_id' => $product->id,
@@ -495,6 +500,58 @@ class ProductRecipeFeatureTest extends TestCase
         ]);
         $this->assertDatabaseCount('transaction_inventory_consumptions', 0);
         $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+
+    public function test_recipe_hpp_rejects_malformed_non_null_cost_basis(): void
+    {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $owner = $this->createUser('owner', 'recipe-cost-corrupt@example.com');
+        $product = $this->createProduct([]);
+        $ingredient = $this->createIngredient('Bahan Cost Corrupt Recipe');
+
+        ProductRecipe::create([
+            'product_id' => $product->id,
+            'ingredient_id' => $ingredient->id,
+            'temperature_key' => 'ALL',
+            'quantity_per_unit' => '1.000',
+            'unit_snapshot' => $ingredient->unit,
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update(['average_unit_cost' => 'not-a-money-value']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}/recipe")
+            ->assertStatus(409)
+            ->assertJsonPath(
+                'message',
+                'Cost basis bahan baku tidak valid; estimasi HPP dihentikan sampai data direkonsiliasi.'
+            );
+    }
+
+    public function test_recipe_hpp_is_marked_unknown_when_ingredient_has_no_verified_cost_basis(): void
+    {
+        $owner = $this->createUser('owner', 'recipe-cost-unknown@example.com');
+        $product = $this->createProduct([]);
+        $ingredient = $this->createIngredient('Bahan Belum Dinilai');
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}/recipe", [
+                'recipes' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'temperature_key' => 'ALL',
+                    'quantity_per_unit' => '2.000',
+                ]],
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.recipes.0.cost_known', false)
+            ->assertJsonPath('data.recipes.0.estimated_cost_per_unit', null);
     }
 
 }

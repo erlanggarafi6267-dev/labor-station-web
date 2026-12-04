@@ -195,8 +195,8 @@ class InventorySecurityTest extends TestCase
 
         $response = $this->actingAs($user, 'sanctum')
             ->putJson("/api/inventory/{$ingredient->id}", [
-                'name' => $ingredient->name,
-                'unit' => 'kilogram',
+                'name' => $ingredient->name . ' Updated',
+                'unit' => 'gram',
                 'minimum_stock' => '3.500',
                 'is_active' => true,
             ]);
@@ -205,7 +205,8 @@ class InventorySecurityTest extends TestCase
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
-            'unit' => 'kilogram',
+            'name' => $ingredient->name . ' Updated',
+            'unit' => 'gram',
             'minimum_stock' => '3.500',
             'current_stock' => '10.000',
         ]);
@@ -224,7 +225,7 @@ class InventorySecurityTest extends TestCase
         );
 
         $this->assertSame(
-            'kilogram',
+            'gram',
             $audit->metadata['after']['unit']
         );
 
@@ -269,6 +270,7 @@ class InventorySecurityTest extends TestCase
         );
 
         $ingredient = $this->createIngredient('10.125');
+        $ingredient->update(['average_unit_cost' => '100.00']);
 
         $response = $this->actingAs($user, 'sanctum')
             ->postJson(
@@ -285,6 +287,7 @@ class InventorySecurityTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.250',
+            'average_unit_cost' => null,
         ]);
 
         $this->assertDatabaseHas('stock_movements', [
@@ -294,6 +297,22 @@ class InventorySecurityTest extends TestCase
             'stock_before' => '10.125',
             'stock_after' => '10.250',
         ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'MANUAL_STOCK_MOVEMENT',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'MANUAL_STOCK_MOVEMENT')
+            ->where('entity_id', $ingredient->id)
+            ->firstOrFail();
+
+        $this->assertTrue($audit->metadata['cost_basis_invalidated']);
+        $this->assertSame('100.00', $audit->metadata['cost_basis_before']);
+        $this->assertNull($audit->metadata['cost_basis_after']);
     }
 
     public function test_stock_out_cannot_exceed_available_stock(): void
@@ -582,10 +601,119 @@ class InventorySecurityTest extends TestCase
         ]);
     }
 
+    public function test_inventory_create_authorizes_before_payload_validation_without_middleware(): void
+    {
+        $user = $this->createStaff('inventory-preflight-create@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/inventory', [])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('ingredients', 0);
+    }
+
+    public function test_inventory_update_authorizes_before_payload_validation_without_middleware(): void
+    {
+        $user = $this->createStaff('inventory-preflight-update@example.com');
+        $ingredient = $this->createIngredient();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'name' => $ingredient->name,
+            'unit' => 'gram',
+            'minimum_stock' => '2.000',
+        ]);
+    }
+
+    public function test_stock_movement_authorizes_before_payload_validation_without_middleware(): void
+    {
+        $user = $this->createStaff('inventory-preflight-movement@example.com');
+        $ingredient = $this->createIngredient('5.000');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.000',
+        ]);
+        $this->assertDatabaseMissing('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+        ]);
+    }
+
     public function test_guest_cannot_access_inventory(): void
     {
         $response = $this->getJson('/api/inventory');
 
         $response->assertUnauthorized();
     }
+
+    public function test_ingredient_unit_cannot_change_after_stock_history_exists(): void
+    {
+        $user = $this->createStaff(
+            'inventory-unit-history@example.com',
+            ['inventory.manage']
+        );
+        $ingredient = $this->createIngredient('10.000');
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [
+                'name' => $ingredient->name,
+                'unit' => 'kilogram',
+                'minimum_stock' => '2.000',
+                'is_active' => true,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('unit');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_INGREDIENT',
+            'entity_id' => $ingredient->id,
+        ]);
+    }
+
+
+    public function test_ingredient_unit_cannot_change_when_only_minimum_stock_threshold_exists(): void
+    {
+        $user = $this->createStaff(
+            'inventory-unit-minimum-only@example.com',
+            ['inventory.manage']
+        );
+        $ingredient = $this->createIngredient('0.000');
+
+        $this->assertSame('0.000', $ingredient->current_stock);
+        $this->assertSame('2.000', $ingredient->minimum_stock);
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [
+                'name' => $ingredient->name,
+                'unit' => 'kilogram',
+                'minimum_stock' => '2.000',
+                'is_active' => true,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('unit');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '2.000',
+        ]);
+    }
+
 }

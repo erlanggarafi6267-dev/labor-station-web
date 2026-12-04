@@ -580,6 +580,7 @@ export default function InventoryPage() {
             ["Riwayat Transaksi", "/dashboard/history"],
             ["Produk", "/dashboard/products"],
             ["Inventori", "/dashboard/inventory"],
+            ["Valuasi Persediaan", "/dashboard/inventory/valuation"],
             ["Penerimaan Stok", "/dashboard/stock-receipts"],
             ["Purchase Order", "/dashboard/purchase-orders"],
             ["Stock Opname", "/dashboard/stock-opname"],

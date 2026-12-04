@@ -13,6 +13,7 @@ use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionInventoryRestoration;
 use App\Models\User;
 use App\Support\StockQuantity;
+use App\Support\StockCost;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,16 @@ class RefundController extends Controller
 {
     public function store(Request $request, string $id): JsonResponse
     {
+        // Deny before validating the refund reason to prevent unauthorized
+        // callers from probing accepted input constraints.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('transaction.refund')) {
+            abort(403, 'Kamu tidak memiliki izin untuk memproses refund.');
+        }
+
         $validated = $request->validate([
             'reason' => ['required', 'string', 'max:1000'],
         ]);
@@ -191,6 +202,8 @@ class RefundController extends Controller
                         ->keyBy('id');
 
                 $runningStock = [];
+                $runningAverageCostCents = [];
+
                 foreach ($usageRecords as $usageRecord) {
                     $ingredient = $ingredients->get($usageRecord->ingredient_id);
                     $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
@@ -199,6 +212,33 @@ class RefundController extends Controller
                     $movementQuantity = $originalMovement
                         ? $this->toMilliUnits($originalMovement->quantity)
                         : null;
+                    $unitCostSnapshotCents = $usageRecord->unit_cost_snapshot_cents === null
+                        ? null
+                        : (int) $usageRecord->unit_cost_snapshot_cents;
+                    $lineCostSnapshotCents = $usageRecord->line_cost_snapshot_cents === null
+                        ? null
+                        : (int) $usageRecord->line_cost_snapshot_cents;
+                    $costSnapshotValid = ($unitCostSnapshotCents === null)
+                        === ($lineCostSnapshotCents === null);
+
+                    if (
+                        $costSnapshotValid
+                        && $unitCostSnapshotCents !== null
+                        && ($unitCostSnapshotCents < 0 || $lineCostSnapshotCents < 0)
+                    ) {
+                        $costSnapshotValid = false;
+                    }
+
+                    if ($costSnapshotValid && $unitCostSnapshotCents !== null && $quantity !== null) {
+                        try {
+                            $costSnapshotValid = StockCost::calculateLineCostCents(
+                                $quantity,
+                                $unitCostSnapshotCents
+                            ) === $lineCostSnapshotCents;
+                        } catch (\OverflowException) {
+                            $costSnapshotValid = false;
+                        }
+                    }
 
                     if (
                         !$ingredient
@@ -215,6 +255,7 @@ class RefundController extends Controller
                         || $quantity <= 0
                         || $movementQuantity !== $quantity
                         || $usageRecord->unit_snapshot !== $ingredient->unit
+                        || !$costSnapshotValid
                         || TransactionIngredientRestoration::query()
                             ->where('usage_id', $usageRecord->id)
                             ->exists()
@@ -227,6 +268,46 @@ class RefundController extends Controller
                     }
 
                     $runningStock[$ingredient->id] ??= $this->toMilliUnits($ingredient->current_stock);
+                    if (!array_key_exists($ingredient->id, $runningAverageCostCents)) {
+                        $existingCostRaw = $ingredient->getRawOriginal('average_unit_cost');
+                        $existingCostCents = StockCost::parseMoneyCents($existingCostRaw);
+
+                        if ($existingCostRaw !== null && $existingCostCents === null) {
+                            throw ValidationException::withMessages([
+                                'stock' => ['Cost basis bahan baku tidak valid; refund dibatalkan sampai data direkonsiliasi.'],
+                            ]);
+                        }
+
+                        $runningAverageCostCents[$ingredient->id] = $existingCostCents;
+                    }
+
+                    if ($runningStock[$ingredient->id] === null) {
+                        throw ValidationException::withMessages([
+                            'stock' => ['Saldo bahan baku tidak valid; refund dibatalkan.'],
+                        ]);
+                    }
+
+                    if ($unitCostSnapshotCents === null) {
+                        // The returned stock has no trustworthy historical cost.
+                        // Never value it using a later average established after the sale.
+                        $runningAverageCostCents[$ingredient->id] = null;
+                    } else {
+                        try {
+                            $runningAverageCostCents[$ingredient->id] = StockCost::weightedAverageCostCents(
+                                $runningStock[$ingredient->id],
+                                $runningAverageCostCents[$ingredient->id],
+                                $quantity,
+                                $unitCostSnapshotCents
+                            );
+                        } catch (\OverflowException) {
+                            throw ValidationException::withMessages([
+                                'stock' => [
+                                    'Pemulihan biaya persediaan melebihi batas perhitungan yang aman.',
+                                ],
+                            ]);
+                        }
+                    }
+
                     if (
                         $runningStock[$ingredient->id] === null
                         || ($runningStock[$ingredient->id] + $quantity) > StockQuantity::MAX_MILLI
@@ -258,6 +339,15 @@ class RefundController extends Controller
                     $ingredient = $ingredients->get($usageRecord->ingredient_id);
                     $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
                     $quantity = $this->toMilliUnits($usageRecord->quantity);
+                    // Re-read each ledger row's own immutable COGS snapshot.
+                    // The validation pass above iterates separately; reusing its
+                    // last loop variables would copy one ingredient's cost to all restorations.
+                    $unitCostSnapshotCents = $usageRecord->unit_cost_snapshot_cents === null
+                        ? null
+                        : (int) $usageRecord->unit_cost_snapshot_cents;
+                    $lineCostSnapshotCents = $usageRecord->line_cost_snapshot_cents === null
+                        ? null
+                        : (int) $usageRecord->line_cost_snapshot_cents;
                     $before = $movementRunningStock[$ingredient->id];
                     $after = $before + $quantity;
                     $movementRunningStock[$ingredient->id] = $after;
@@ -282,6 +372,8 @@ class RefundController extends Controller
                         'stock_movement_id' => $movement->id,
                         'quantity' => $this->formatMilliUnits($quantity),
                         'unit_snapshot' => $usageRecord->unit_snapshot,
+                        'unit_cost_snapshot_cents' => $unitCostSnapshotCents,
+                        'line_cost_snapshot_cents' => $lineCostSnapshotCents,
                     ]);
 
                     $restoredItemCount++;
@@ -294,6 +386,9 @@ class RefundController extends Controller
 
                     $ingredient->update([
                         'current_stock' => $this->formatMilliUnits($runningStock[$ingredient->id]),
+                        'average_unit_cost' => StockCost::formatMoneyCents(
+                            $runningAverageCostCents[$ingredient->id] ?? null
+                        ),
                     ]);
                 }
             } elseif ($usageItems->isNotEmpty()) {

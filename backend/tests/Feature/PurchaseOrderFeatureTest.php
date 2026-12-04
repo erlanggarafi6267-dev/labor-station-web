@@ -153,6 +153,33 @@ class PurchaseOrderFeatureTest extends TestCase
         $this->assertDatabaseCount('purchase_order_items', 1);
     }
 
+    public function test_idempotency_key_cannot_replay_another_operators_purchase_order(): void
+    {
+        $firstManager = $this->createUser('po-idempotency-first-actor@example.com', [
+            'purchase_order.manage',
+        ]);
+        $secondManager = $this->createUser('po-idempotency-second-actor@example.com', [
+            'purchase_order.manage',
+        ]);
+        $supplier = $this->createSupplier($firstManager);
+        $ingredient = $this->createIngredient();
+        $payload = $this->orderPayload($supplier, $ingredient);
+
+        $this->actingAs($firstManager, 'sanctum')
+            ->postJson('/api/purchase-orders', $payload)
+            ->assertCreated();
+
+        $this->actingAs($secondManager, 'sanctum')
+            ->postJson('/api/purchase-orders', $payload)
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('purchase_orders', 1);
+        $this->assertDatabaseHas('purchase_orders', [
+            'created_by' => $firstManager->id,
+            'idempotency_key' => $payload['idempotency_key'],
+        ]);
+    }
+
     public function test_idempotency_key_cannot_be_reused_for_different_purchase_order_payload(): void
     {
         $manager = $this->createUser('po-idempotency-conflict@example.com', [
@@ -259,6 +286,41 @@ class PurchaseOrderFeatureTest extends TestCase
         ]);
     }
 
+    public function test_approver_cannot_approve_order_after_ingredient_becomes_inactive(): void
+    {
+        $manager = $this->createUser('po-inactive-approval-manager@example.com', [
+            'purchase_order.manage',
+        ]);
+        $approver = $this->createUser('po-inactive-approval-approver@example.com', [
+            'purchase_order.approve',
+        ]);
+        $supplier = $this->createSupplier($manager);
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
+            ->assertCreated();
+        $orderId = $created->json('data.id');
+
+        $ingredient->update(['is_active' => false]);
+
+        $this->actingAs($approver, 'sanctum')
+            ->patchJson("/api/purchase-orders/{$orderId}/approve")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseHas('purchase_orders', [
+            'id' => $orderId,
+            'status' => 'DRAFT',
+            'approved_by' => null,
+            'approved_at' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'APPROVE_PURCHASE_ORDER',
+            'entity_id' => $orderId,
+        ]);
+    }
+
     public function test_inactive_supplier_and_ingredient_cannot_be_used_for_new_order(): void
     {
         $manager = $this->createUser('po-inactive-entities@example.com', [
@@ -336,7 +398,15 @@ class PurchaseOrderFeatureTest extends TestCase
 
         $this->actingAs($viewer, 'sanctum')
             ->getJson('/api/purchase-orders')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonMissingPath('data.data.0.subtotal');
+
+        $this->actingAs($viewer, 'sanctum')
+            ->getJson("/api/purchase-orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.subtotal')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total');
 
         $this->actingAs($viewer, 'sanctum')
             ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
@@ -382,4 +452,36 @@ class PurchaseOrderFeatureTest extends TestCase
             'entity_id' => $orderId,
         ]);
     }
+
+    public function test_cost_fields_are_hidden_when_cached_owner_role_is_stale_after_demotion(): void
+    {
+        $manager = $this->createUser('po-stale-owner-role@example.com', [
+            'purchase_order.manage',
+        ]);
+        $supplier = $this->createSupplier($manager);
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
+            ->assertCreated();
+        $orderId = $created->json('data.id');
+
+        $staffRole = Role::firstOrCreate(['slug' => 'staff'], ['name' => 'Staff']);
+        $ownerRole = Role::firstOrCreate(['slug' => 'owner'], ['name' => 'Owner']);
+        $manager->update(['role_id' => $staffRole->id]);
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'purchase_order.view'],
+            ['name' => 'Purchase Order View']
+        );
+        $manager->permissions()->sync([$viewPermission->id]);
+        $manager->setRelation('role', $ownerRole);
+
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/purchase-orders/{$orderId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.subtotal')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total');
+    }
+
 }

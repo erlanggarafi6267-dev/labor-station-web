@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\ProductManagementController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
+use App\Http\Controllers\Api\InventoryValuationController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\StockReceiptController;
 use App\Http\Controllers\Api\PurchaseOrderController;
@@ -137,6 +138,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::put('/{id}', [InventoryController::class, 'update'])
             ->middleware('permission:inventory.manage');
+
+        Route::patch('/{id}/cost', [InventoryController::class, 'updateCostBasis'])
+            ->middleware('role:owner');
 
         Route::delete('/{id}', [InventoryController::class, 'destroy'])
             ->middleware('permission:inventory.manage');
@@ -317,6 +321,8 @@ Route::middleware('auth:sanctum')->group(function () {
         */
 
         Route::get('/owner/dashboard', [OwnerDashboardController::class, 'index']);
+
+        Route::get('/owner/inventory/valuation', [InventoryValuationController::class, 'index']);
 
         Route::get(
             '/owner/dashboard/preferences',

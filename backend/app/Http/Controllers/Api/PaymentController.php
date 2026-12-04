@@ -15,6 +15,16 @@ class PaymentController extends Controller
 {
     public function store(Request $request, string $id): JsonResponse
     {
+        // Deny before validating the payload to avoid exposing validation rules
+        // and payment input constraints to callers without payment permission.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('transaction.payment')) {
+            abort(403, 'Kamu tidak memiliki izin untuk memproses pembayaran.');
+        }
+
         $validated = $request->validate([
             'method' => [
                 'required',

@@ -180,6 +180,78 @@ class StockReceiptFeatureTest extends TestCase
         ]);
     }
 
+    public function test_receipt_rejects_malformed_existing_cost_basis_without_changing_stock(): void
+    {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $operator = $this->createUser(
+            'stock-receipt-corrupt-cost@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        \Illuminate\Support\Facades\DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update([
+                'average_unit_cost' => 'not-a-money-value',
+            ]);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload($ingredient))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.000',
+            'average_unit_cost' => 'not-a-money-value',
+        ]);
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_idempotency_key_cannot_replay_another_operators_receipt(): void
+    {
+        $firstOperator = $this->createUser(
+            'stock-receipt-idempotency-first-actor@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $secondOperator = $this->createUser(
+            'stock-receipt-idempotency-second-actor@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload(
+            $ingredient,
+            'Supplier Idempotency Actor',
+            null
+        );
+
+        $this->actingAs($firstOperator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertCreated();
+
+        $this->actingAs($secondOperator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('stock_receipts', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('stock_receipts', [
+            'received_by' => $firstOperator->id,
+            'idempotency_key' => $payload['idempotency_key'],
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+    }
+
     public function test_idempotency_key_cannot_be_reused_with_a_different_receipt_payload(): void
     {
         $operator = $this->createUser(
@@ -273,7 +345,7 @@ class StockReceiptFeatureTest extends TestCase
                 $this->receiptPayload(
                     $ingredient,
                     '  SUPPLIER KOPI NUSANTARA  ',
-                    'INV-2026-001',
+                    'inv-2026-001',
                     '4.000',
                     '15000.00'
                 )
@@ -288,6 +360,70 @@ class StockReceiptFeatureTest extends TestCase
             'current_stock' => '7.500',
         ]);
         $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
+    }
+
+    public function test_invoice_duplicate_check_handles_legacy_mixed_case_rows(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-legacy-invoice@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'Supplier Legacy Case',
+                'INV-LEGACY-CASE'
+            ))
+            ->assertCreated();
+
+        // Simulate a historical row written before invoice normalization shipped.
+        StockReceipt::query()->firstOrFail()->update([
+            'supplier_invoice_number' => 'inv-legacy-case',
+        ]);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'SUPPLIER LEGACY CASE',
+                'INV-LEGACY-CASE',
+                '1.000',
+                '12000.00'
+            ))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('supplier_invoice_number');
+
+        $this->assertDatabaseCount('stock_receipts', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+    }
+
+    public function test_blank_supplier_name_is_rejected_after_trimming(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-blank-supplier@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload($ingredient, '   ', null);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('supplier_name');
+
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.000',
+        ]);
     }
 
     public function test_inactive_ingredient_cannot_be_received(): void
@@ -392,12 +528,103 @@ class StockReceiptFeatureTest extends TestCase
             ->getJson('/api/inventory/receipts')
             ->assertOk()
             ->assertJsonPath('data.data.0.id', $receiptId)
-            ->assertJsonMissingPath('data.data.0.supplier_key');
+            ->assertJsonMissingPath('data.data.0.supplier_key')
+            ->assertJsonMissingPath('data.data.0.total_amount');
 
         $this->actingAs($viewer, 'sanctum')
             ->getJson('/api/inventory/receipts/' . $receiptId)
             ->assertOk()
             ->assertJsonPath('data.items.0.ingredient_name', $ingredient->name)
+            ->assertJsonMissingPath('data.total_amount')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total')
             ->assertJsonMissingPath('data.items.0.stock_movement.user.email');
     }
+
+    public function test_receipt_updates_weighted_average_cost_when_existing_cost_basis_is_known(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-weighted-cost@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient('5.000');
+        $ingredient->update(['average_unit_cost' => '100.00']);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'Supplier Cost Weighted',
+                'INV-WEIGHTED-001',
+                '2.500',
+                '12000.00'
+            ))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+            'average_unit_cost' => '4066.67',
+        ]);
+    }
+
+    public function test_receipt_does_not_invent_cost_basis_for_existing_unvalued_opening_stock(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-unknown-cost@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient('5.000');
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'Supplier Cost Unknown',
+                'INV-UNKNOWN-001',
+                '2.500',
+                '12000.00'
+            ))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+            'average_unit_cost' => null,
+        ]);
+    }
+
+
+    public function test_receipt_cost_fields_are_hidden_when_cached_owner_role_is_stale_after_demotion(): void
+    {
+        $operator = $this->createUser(
+            'receipt-stale-owner-role@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload($ingredient))
+            ->assertCreated();
+        $receiptId = $created->json('data.id');
+
+        $staffRole = Role::firstOrCreate(['slug' => 'staff'], ['name' => 'Staff']);
+        $ownerRole = Role::firstOrCreate(['slug' => 'owner'], ['name' => 'Owner']);
+        $operator->update(['role_id' => $staffRole->id]);
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.view'],
+            ['name' => 'Inventory View']
+        );
+        $operator->permissions()->sync([$viewPermission->id]);
+        $operator->setRelation('role', $ownerRole);
+
+        $this->actingAs($operator, 'sanctum')
+            ->getJson("/api/inventory/receipts/{$receiptId}")
+            ->assertOk()
+            ->assertJsonMissingPath('data.total_amount')
+            ->assertJsonMissingPath('data.items.0.unit_cost')
+            ->assertJsonMissingPath('data.items.0.line_total');
+    }
+
 }

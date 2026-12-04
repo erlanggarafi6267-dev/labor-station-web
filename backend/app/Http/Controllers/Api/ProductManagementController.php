@@ -116,6 +116,16 @@ class ProductManagementController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Reject unauthorized callers before validation can disclose payload
+        // rules, uniqueness, or referenced-record existence.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('product.create')) {
+            abort(403, 'Kamu tidak memiliki izin untuk membuat produk.');
+        }
+
         $validated = $request->validate([
             'category_id' => [
                 'required',
@@ -320,6 +330,9 @@ class ProductManagementController extends Controller
             ], 422);
         }
 
+        // Keep malformed/empty payloads as 422, but authorize every valid
+        // mutation against the persisted role and permission records before
+        // running field validation.
         $permissionChecks = [];
 
         if ($request->hasAny([
@@ -345,19 +358,23 @@ class ProductManagementController extends Controller
             $permissionChecks[] = 'product.status.update';
         }
 
+        if (empty($permissionChecks)) {
+            return response()->json([
+                'message' => 'Tidak ada perubahan produk yang valid.',
+            ], 422);
+        }
+
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
         foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
+            if (!$preflightActor->hasPermission($permission)) {
                 return response()->json([
                     'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
                     'required_permission' => $permission,
                 ], 403);
             }
-        }
-
-        if (empty($permissionChecks)) {
-            return response()->json([
-                'message' => 'Tidak ada perubahan produk yang valid.',
-            ], 422);
         }
 
         $validated = $request->validate([
