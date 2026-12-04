@@ -124,7 +124,7 @@ export default function InventoryValuationPage() {
     event.preventDefault();
     if (!editingIngredient || savingCost) return;
 
-    if (!/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(costInput.trim())) {
+    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(costInput.trim())) {
       setError("Masukkan biaya nonnegatif dengan maksimal dua angka desimal.");
       return;
     }
@@ -407,7 +407,7 @@ export default function InventoryValuationPage() {
                         <input
                           required
                           inputMode="decimal"
-                          pattern="\\d+(\\.\\d{1,2})?"
+                          pattern="\d+(\.\d{1,2})?"
                           maxLength={15}
                           value={costInput}
                           onChange={(event) => setCostInput(event.target.value)}
