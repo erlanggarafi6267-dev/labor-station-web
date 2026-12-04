@@ -222,6 +222,7 @@ class InventoryValuationFeatureTest extends TestCase
 
         $usageMovementId = DB::table('stock_movements')->insertGetId([
             'ingredient_id' => $ingredient->id,
+            'transaction_id' => $transactionId,
             'user_id' => $owner->id,
             'type' => 'OUT',
             'quantity' => '1.000',
@@ -268,6 +269,8 @@ class InventoryValuationFeatureTest extends TestCase
 
         $restorationMovementId = DB::table('stock_movements')->insertGetId([
             'ingredient_id' => $ingredient->id,
+            'refund_id' => $refundId,
+            'reverses_movement_id' => $usageMovementId,
             'user_id' => $owner->id,
             'type' => 'IN',
             'quantity' => '1.000',
