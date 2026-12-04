@@ -96,7 +96,7 @@ function moneyLabel(cents: bigint): string {
   const whole = cents / BigInt(100);
   const fraction = String(cents % BigInt(100)).padStart(2, "0");
 
-  return \`Rp \${new Intl.NumberFormat("id-ID").format(whole)},\${fraction}\`;
+  return "Rp " + new Intl.NumberFormat("id-ID").format(whole) + "," + fraction;
 }
 
 function emptyDraft(temperature: RecipeDraft["temperature_key"]): RecipeDraft {
