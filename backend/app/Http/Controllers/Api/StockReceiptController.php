@@ -302,6 +302,7 @@ class StockReceiptController extends Controller
         );
 
         $requestHash = hash('sha256', json_encode([
+            'actor_id' => $actorId,
             'supplier_id' => $supplierId,
             'purchase_order_id' => $purchaseOrderId,
             'supplier_key' => $supplierKey,
