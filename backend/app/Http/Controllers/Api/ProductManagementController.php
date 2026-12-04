@@ -295,6 +295,25 @@ class ProductManagementController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        // Resolve the actor's current permissions from the database instead
+        // of trusting a potentially stale authenticated-model relationship.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        $availableUpdatePermissions = [
+            'product.update',
+            'product.price.update',
+            'product.status.update',
+        ];
+
+        $canUpdateAnyProductField = collect($availableUpdatePermissions)
+            ->contains(fn (string $permission) => $preflightActor->hasPermission($permission));
+
+        if (!$canUpdateAnyProductField) {
+            abort(403, 'Kamu tidak memiliki izin untuk mengubah produk.');
+        }
+
         $allowedFields = [
             'category_id',
             'name',
@@ -356,7 +375,7 @@ class ProductManagementController extends Controller
         }
 
         foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
+            if (!$preflightActor->hasPermission($permission)) {
                 return response()->json([
                     'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
                     'required_permission' => $permission,
