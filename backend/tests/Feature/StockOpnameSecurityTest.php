@@ -193,6 +193,46 @@ class StockOpnameSecurityTest extends TestCase
             ->count());
     }
 
+    public function test_positive_stock_opname_variance_invalidates_known_cost_basis_and_audits_it(): void
+    {
+        $manager = $this->createStaff('opname-positive-cost@example.com', [
+            'inventory.view',
+            'inventory.stock.manage',
+        ]);
+        $ingredient = $this->createIngredient('Gula Positive Cost', '5.000');
+        $ingredient->update(['average_unit_cost' => '125.00']);
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/inventory/opnames', $this->payload([
+                ['ingredient_id' => $ingredient->id, 'counted_quantity' => '6.500'],
+            ]))
+            ->assertCreated();
+
+        $opnameId = $created->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')
+            ->postJson("/api/inventory/opnames/{$opnameId}/finalize")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'FINALIZED');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '6.500',
+            'average_unit_cost' => null,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'FINALIZE_STOCK_OPNAME')
+            ->where('entity_id', $opnameId)
+            ->first();
+
+        $this->assertNotNull($audit);
+        $this->assertSame(1, $audit->metadata['cost_basis_invalidated_count']);
+        $this->assertSame($ingredient->id, $audit->metadata['cost_basis_invalidations'][0]['ingredient_id']);
+        $this->assertSame('125.00', $audit->metadata['cost_basis_invalidations'][0]['cost_basis_before']);
+        $this->assertNull($audit->metadata['cost_basis_invalidations'][0]['cost_basis_after']);
+    }
+
     public function test_finalize_rejects_stale_system_snapshot_without_partial_adjustment(): void
     {
         $manager = $this->createStaff('opname-stale@example.com', [
