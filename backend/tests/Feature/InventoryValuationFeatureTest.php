@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
@@ -125,6 +126,14 @@ class InventoryValuationFeatureTest extends TestCase
 
         $this->actingAs($staff, 'sanctum')
             ->getJson('/api/owner/inventory/valuation')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->patchJson("/api/inventory/{$ingredient->id}/cost", [
+                'average_unit_cost' => '100.00',
+                'reason' => 'Mencoba melewati middleware role.',
+            ])
             ->assertForbidden();
 
         $this->actingAs($staff, 'sanctum')
