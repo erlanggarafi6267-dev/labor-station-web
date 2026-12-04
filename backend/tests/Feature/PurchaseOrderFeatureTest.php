@@ -153,6 +153,33 @@ class PurchaseOrderFeatureTest extends TestCase
         $this->assertDatabaseCount('purchase_order_items', 1);
     }
 
+    public function test_idempotency_key_cannot_replay_another_operators_purchase_order(): void
+    {
+        $firstManager = $this->createUser('po-idempotency-first-actor@example.com', [
+            'purchase_order.manage',
+        ]);
+        $secondManager = $this->createUser('po-idempotency-second-actor@example.com', [
+            'purchase_order.manage',
+        ]);
+        $supplier = $this->createSupplier($firstManager);
+        $ingredient = $this->createIngredient();
+        $payload = $this->orderPayload($supplier, $ingredient);
+
+        $this->actingAs($firstManager, 'sanctum')
+            ->postJson('/api/purchase-orders', $payload)
+            ->assertCreated();
+
+        $this->actingAs($secondManager, 'sanctum')
+            ->postJson('/api/purchase-orders', $payload)
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('purchase_orders', 1);
+        $this->assertDatabaseHas('purchase_orders', [
+            'created_by' => $firstManager->id,
+            'idempotency_key' => $payload['idempotency_key'],
+        ]);
+    }
+
     public function test_idempotency_key_cannot_be_reused_for_different_purchase_order_payload(): void
     {
         $manager = $this->createUser('po-idempotency-conflict@example.com', [
