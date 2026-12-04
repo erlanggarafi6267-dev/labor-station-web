@@ -302,9 +302,13 @@ class ProductRecipeController extends Controller
         $ingredient = $recipe->relationLoaded('ingredient')
             ? $recipe->ingredient
             : null;
-        $unitCostCents = $ingredient
-            ? StockCost::parseMoneyCents($ingredient->average_unit_cost)
-            : null;
+        $averageCostRaw = $ingredient?->average_unit_cost;
+        $unitCostCents = StockCost::parseMoneyCents($averageCostRaw);
+
+        if ($averageCostRaw !== null && $unitCostCents === null) {
+            abort(409, 'Cost basis bahan baku tidak valid; estimasi HPP dihentikan sampai data direkonsiliasi.');
+        }
+
         $quantityMilli = StockQuantity::parse((string) $recipe->quantity_per_unit);
         $estimatedCostCents = null;
 
