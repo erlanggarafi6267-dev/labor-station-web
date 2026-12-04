@@ -165,6 +165,15 @@ class StockReceiptController extends Controller
                         && trim($value) !== ''
                     ) {
                         $fail('Gunakan supplier_id atau nama pemasok manual, bukan keduanya.');
+                        return;
+                    }
+
+                    if (
+                        !$request->filled('supplier_id')
+                        && !$request->filled('purchase_order_id')
+                        && (!is_string($value) || mb_strlen(trim($value)) < 2)
+                    ) {
+                        $fail('Nama pemasok wajib diisi minimal 2 karakter setelah spasi dihapus.');
                     }
                 },
             ],
@@ -264,8 +273,10 @@ class StockReceiptController extends Controller
         $purchaseOrderId = isset($validated['purchase_order_id'])
             ? (int) $validated['purchase_order_id']
             : null;
+        // Invoice identity is case-insensitive; normalize before hashing and
+        // persistence so casing cannot bypass the supplier/invoice uniqueness rule.
         $supplierInvoice = isset($validated['supplier_invoice_number'])
-            ? trim($validated['supplier_invoice_number'])
+            ? mb_strtoupper(trim($validated['supplier_invoice_number']))
             : null;
 
         if ($supplierInvoice === '') {
