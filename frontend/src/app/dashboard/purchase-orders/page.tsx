@@ -256,7 +256,7 @@ export default function PurchaseOrdersPage() {
         items: form.items.map((item) => ({
           ingredient_id: Number(item.ingredient_id),
           quantity: item.quantity,
-          unit_cost: item.unit_cost,
+          unit_cost: item.unit_cost ?? "0.00",
         })),
       };
       const response = await apiRequest(
