@@ -566,6 +566,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Verify DOMPurify registry integrity
+        run: npm view dompurify@3.5.1 dist.integrity
+
       - name: Install frontend dependencies
         run: npm ci
 
