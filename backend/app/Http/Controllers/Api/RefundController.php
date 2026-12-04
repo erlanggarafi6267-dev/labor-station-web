@@ -316,6 +316,15 @@ class RefundController extends Controller
                     $ingredient = $ingredients->get($usageRecord->ingredient_id);
                     $originalMovement = $originalMovements->get($usageRecord->stock_movement_id);
                     $quantity = $this->toMilliUnits($usageRecord->quantity);
+                    // Re-read each ledger row's own immutable COGS snapshot.
+                    // The validation pass above iterates separately; reusing its
+                    // last loop variables would copy one ingredient's cost to all restorations.
+                    $unitCostSnapshotCents = $usageRecord->unit_cost_snapshot_cents === null
+                        ? null
+                        : (int) $usageRecord->unit_cost_snapshot_cents;
+                    $lineCostSnapshotCents = $usageRecord->line_cost_snapshot_cents === null
+                        ? null
+                        : (int) $usageRecord->line_cost_snapshot_cents;
                     $before = $movementRunningStock[$ingredient->id];
                     $after = $before + $quantity;
                     $movementRunningStock[$ingredient->id] = $after;
