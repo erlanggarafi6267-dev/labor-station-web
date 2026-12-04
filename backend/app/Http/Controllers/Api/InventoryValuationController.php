@@ -38,7 +38,7 @@ class InventoryValuationController extends Controller
 
         foreach ($ingredients as $ingredient) {
             $stockMilli = StockQuantity::parse((string) $ingredient->current_stock);
-            $averageCostRaw = $ingredient->average_unit_cost;
+            $averageCostRaw = $ingredient->getRawOriginal('average_unit_cost');
             $averageCostCents = StockCost::parseMoneyCents($averageCostRaw);
 
             if ($averageCostRaw !== null && $averageCostCents === null) {
