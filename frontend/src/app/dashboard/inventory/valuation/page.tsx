@@ -157,7 +157,13 @@ export default function InventoryValuationPage() {
           <p className="mt-1 text-xs text-[#d8bfa5]">Owner Account</p>
           <button
             type="button"
-            onClick={() => void apiRequest("/logout").then(() => window.location.replace("/"))}
+            onClick={async () => {
+              try {
+                await apiRequest("/logout", { method: "POST" });
+              } finally {
+                window.location.replace("/");
+              }
+            }}
             className="mt-5 w-full rounded-xl px-4 py-3 text-left text-sm text-[#f2c6b8] hover:bg-red-500/10"
           >
             Sign Out
