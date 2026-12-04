@@ -180,6 +180,39 @@ class StockReceiptFeatureTest extends TestCase
         ]);
     }
 
+    public function test_receipt_rejects_malformed_existing_cost_basis_without_changing_stock(): void
+    {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'pgsql') {
+            $this->markTestSkipped('Malformed DECIMAL values cannot be stored by PostgreSQL.');
+        }
+
+        $operator = $this->createUser(
+            'stock-receipt-corrupt-cost@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        \Illuminate\Support\Facades\DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update([
+                'average_unit_cost' => 'not-a-money-value',
+            ]);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload($ingredient))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.000',
+            'average_unit_cost' => 'not-a-money-value',
+        ]);
+        $this->assertDatabaseCount('stock_receipts', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
     public function test_idempotency_key_cannot_replay_another_operators_receipt(): void
     {
         $firstOperator = $this->createUser(
