@@ -334,6 +334,16 @@ class InventoryController extends Controller
      */
     public function updateCostBasis(Request $request, int $id): JsonResponse
     {
+        $requestActor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($requestActor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat menetapkan atau merekonsiliasi cost basis persediaan.'
+            );
+        }
+
         $validated = $request->validate([
             'average_unit_cost' => [
                 'required',
