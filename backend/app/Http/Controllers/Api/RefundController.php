@@ -299,7 +299,7 @@ class RefundController extends Controller
                                 $quantity,
                                 $unitCostSnapshotCents
                             );
-                        } catch (\\OverflowException) {
+                        } catch (\OverflowException) {
                             throw ValidationException::withMessages([
                                 'stock' => [
                                     'Pemulihan biaya persediaan melebihi batas perhitungan yang aman.',
