@@ -411,6 +411,105 @@ class RefundSecurityTest extends TestCase
         $this->assertDatabaseCount('stock_movements', 2);
     }
 
+    public function test_refund_restores_each_ingredient_with_its_own_immutable_cost_snapshot(): void
+    {
+        $cashier = $this->createCashier('refund-multi-cost@example.com');
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'refund-multi-cost-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+        $transaction = $this->createPaidTransaction($cashier);
+
+        $firstIngredient = Ingredient::create([
+            'name' => 'Gula Multi Cost Refund',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => '100.00',
+            'is_active' => true,
+        ]);
+        [$consumption, $firstUsage] = $this->createInventoryConsumption(
+            $transaction,
+            $owner,
+            $firstIngredient,
+            '1.250'
+        );
+
+        $secondIngredient = Ingredient::create([
+            'name' => 'Susu Multi Cost Refund',
+            'unit' => 'ml',
+            'current_stock' => '20.000',
+            'minimum_stock' => '1.000',
+            'average_unit_cost' => '200.00',
+            'is_active' => true,
+        ]);
+        $secondItem = TransactionItem::create([
+            'transaction_id' => $transaction->id,
+            'product_id' => null,
+            'item_type' => 'MANUAL',
+            'temperature' => null,
+            'product_name_snapshot' => 'Item Susu Refund',
+            'unit_price' => 15000,
+            'quantity' => 1,
+            'subtotal' => 15000,
+            'recipe_snapshot' => [],
+        ]);
+        $secondMovement = StockMovement::create([
+            'ingredient_id' => $secondIngredient->id,
+            'transaction_id' => $transaction->id,
+            'user_id' => $owner->id,
+            'type' => 'OUT',
+            'quantity' => '2.000',
+            'stock_before' => '20.000',
+            'stock_after' => '18.000',
+            'reason' => 'Pemakaian transaksi ' . $transaction->invoice_number,
+            'movement_at' => now(),
+        ]);
+        $secondUsage = TransactionIngredientUsage::create([
+            'consumption_id' => $consumption->id,
+            'transaction_item_id' => $secondItem->id,
+            'transaction_item_name_snapshot' => $secondItem->product_name_snapshot,
+            'temperature_snapshot' => null,
+            'ingredient_id' => $secondIngredient->id,
+            'stock_movement_id' => $secondMovement->id,
+            'quantity' => '2.000',
+            'unit_snapshot' => 'ml',
+            'unit_cost_snapshot_cents' => 20000,
+            'line_cost_snapshot_cents' => 40000,
+        ]);
+        $secondIngredient->update(['current_stock' => '18.000']);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Refund dengan beberapa bahan baku.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => $firstUsage->id,
+            'unit_cost_snapshot_cents' => 10000,
+            'line_cost_snapshot_cents' => 12500,
+        ]);
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => $secondUsage->id,
+            'unit_cost_snapshot_cents' => 20000,
+            'line_cost_snapshot_cents' => 40000,
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $firstIngredient->id,
+            'current_stock' => '10.000',
+            'average_unit_cost' => '100.00',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $secondIngredient->id,
+            'current_stock' => '20.000',
+            'average_unit_cost' => '200.00',
+        ]);
+    }
+
     public function test_refund_is_blocked_if_inventory_usage_unit_changed_since_consumption(): void
     {
         $cashier = $this->createCashier('refund-unit-change@example.com');
