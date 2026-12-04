@@ -290,6 +290,47 @@ class StockReceiptFeatureTest extends TestCase
         $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
     }
 
+    public function test_invoice_duplicate_check_handles_legacy_mixed_case_rows(): void
+    {
+        $operator = $this->createUser(
+            'stock-receipt-legacy-invoice@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'Supplier Legacy Case',
+                'INV-LEGACY-CASE'
+            ))
+            ->assertCreated();
+
+        // Simulate a historical row written before invoice normalization shipped.
+        StockReceipt::query()->firstOrFail()->update([
+            'supplier_invoice_number' => 'inv-legacy-case',
+        ]);
+
+        $this->actingAs($operator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $this->receiptPayload(
+                $ingredient,
+                'SUPPLIER LEGACY CASE',
+                'INV-LEGACY-CASE',
+                '1.000',
+                '12000.00'
+            ))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('supplier_invoice_number');
+
+        $this->assertDatabaseCount('stock_receipts', 1);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+    }
+
     public function test_blank_supplier_name_is_rejected_after_trimming(): void
     {
         $operator = $this->createUser(
