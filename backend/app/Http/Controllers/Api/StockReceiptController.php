@@ -478,7 +478,7 @@ class StockReceiptController extends Controller
                 $duplicateInvoice = false;
                 if ($supplierInvoice !== null) {
                     $duplicateInvoice = StockReceipt::query()
-                        ->where('supplier_invoice_number', $supplierInvoice)
+                        ->whereRaw('LOWER(supplier_invoice_number) = ?', [mb_strtolower($supplierInvoice)])
                         ->where(function ($query) use ($supplierId, $supplierKey) {
                             if ($supplierId !== null) {
                                 $query->where('supplier_id', $supplierId);
