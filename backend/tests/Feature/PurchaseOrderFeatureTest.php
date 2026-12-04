@@ -286,6 +286,41 @@ class PurchaseOrderFeatureTest extends TestCase
         ]);
     }
 
+    public function test_approver_cannot_approve_order_after_ingredient_becomes_inactive(): void
+    {
+        $manager = $this->createUser('po-inactive-approval-manager@example.com', [
+            'purchase_order.manage',
+        ]);
+        $approver = $this->createUser('po-inactive-approval-approver@example.com', [
+            'purchase_order.approve',
+        ]);
+        $supplier = $this->createSupplier($manager);
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
+            ->assertCreated();
+        $orderId = $created->json('data.id');
+
+        $ingredient->update(['is_active' => false]);
+
+        $this->actingAs($approver, 'sanctum')
+            ->patchJson("/api/purchase-orders/{$orderId}/approve")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseHas('purchase_orders', [
+            'id' => $orderId,
+            'status' => 'DRAFT',
+            'approved_by' => null,
+            'approved_at' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'APPROVE_PURCHASE_ORDER',
+            'entity_id' => $orderId,
+        ]);
+    }
+
     public function test_inactive_supplier_and_ingredient_cannot_be_used_for_new_order(): void
     {
         $manager = $this->createUser('po-inactive-entities@example.com', [
