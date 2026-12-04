@@ -88,6 +88,54 @@ class ProductManagementAuthorizationTest extends TestCase
         return $product;
     }
 
+    public function test_controller_denies_product_update_before_payload_validation_without_permissions(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-validation-probe@example.com'
+        );
+        $product = $this->createProduct();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'name' => '',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'name' => 'Es Teh',
+        ]);
+    }
+
+    public function test_product_update_uses_persisted_permission_not_stale_authenticated_relation(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-stale-permission@example.com'
+        );
+        $this->grantPermission($user, 'product.update');
+        $product = $this->createProduct();
+
+        // Prime the authenticated model's relation before revoking in storage.
+        $this->actingAs($user, 'sanctum');
+        $this->assertTrue(auth('sanctum')->user()->hasPermission('product.update'));
+
+        $user->permissions()->detach();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->putJson("/api/owner/products/{$product->id}", [
+                'name' => 'Nama Tidak Boleh Berubah',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'name' => 'Es Teh',
+        ]);
+    }
+
     public function test_staff_with_status_permission_can_update_product_status(): void
     {
         $user = $this->createUser(
