@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -133,6 +134,30 @@ class RefundSecurityTest extends TestCase
         ]);
 
         return [$consumption, $usage, $movement, $transactionItem];
+    }
+
+    public function test_controller_denies_refund_before_validation_without_permission(): void
+    {
+        $user = $this->createCashier(
+            'refund-validation-probe@example.com',
+            false
+        );
+        $transaction = $this->createPaidTransaction($user);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => '',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('refunds', [
+            'transaction_id' => $transaction->id,
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
     }
 
     public function test_cashier_can_refund_paid_offline_transaction_and_original_payment_is_preserved(): void
