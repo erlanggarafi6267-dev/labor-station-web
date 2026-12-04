@@ -183,18 +183,121 @@ class InventoryValuationFeatureTest extends TestCase
             $this->markTestSkipped('Constraint behavior is verified on PostgreSQL CI.');
         }
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $owner = $this->createUser('inventory-snapshot-constraint@example.com', 'owner');
+        $ingredient = $this->createIngredient('Bahan Snapshot Constraint');
+        $now = now();
 
-        DB::table('transaction_ingredient_restorations')->insert([
-            'restoration_id' => 1,
-            'usage_id' => 1,
-            'stock_movement_id' => 1,
+        $transactionId = DB::table('transactions')->insertGetId([
+            'invoice_number' => 'INV-SNAPSHOT-CONSTRAINT-001',
+            'user_id' => $owner->id,
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'PAID',
+            'subtotal' => 10000,
+            'discount' => 0,
+            'total' => 10000,
+            'completed_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $transactionItemId = DB::table('transaction_items')->insertGetId([
+            'transaction_id' => $transactionId,
+            'product_id' => null,
+            'product_name_snapshot' => 'Produk Snapshot Constraint',
+            'unit_price' => 10000,
+            'quantity' => 1,
+            'subtotal' => 10000,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $consumptionId = DB::table('transaction_inventory_consumptions')->insertGetId([
+            'transaction_id' => $transactionId,
+            'recorded_by' => $owner->id,
+            'recorded_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $usageMovementId = DB::table('stock_movements')->insertGetId([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $owner->id,
+            'type' => 'OUT',
+            'quantity' => '1.000',
+            'stock_before' => '10.000',
+            'stock_after' => '9.000',
+            'reason' => 'Fixture for cost snapshot constraint test',
+            'movement_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $usageId = DB::table('transaction_ingredient_usages')->insertGetId([
+            'consumption_id' => $consumptionId,
+            'transaction_item_id' => $transactionItemId,
+            'transaction_item_name_snapshot' => 'Produk Snapshot Constraint',
+            'temperature_snapshot' => null,
+            'ingredient_id' => $ingredient->id,
+            'stock_movement_id' => $usageMovementId,
             'quantity' => '1.000',
             'unit_snapshot' => 'gram',
-            'unit_cost_snapshot_cents' => 10000,
-            'line_cost_snapshot_cents' => null,
-            'created_at' => now(),
-            'updated_at' => now(),
+            'created_at' => $now,
+            'updated_at' => $now,
         ]);
+
+        $refundId = DB::table('refunds')->insertGetId([
+            'transaction_id' => $transactionId,
+            'processed_by' => $owner->id,
+            'amount' => 10000,
+            'method' => 'CASH',
+            'reason' => 'Fixture for cost snapshot constraint test',
+            'refunded_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $restorationId = DB::table('transaction_inventory_restorations')->insertGetId([
+            'transaction_id' => $transactionId,
+            'refund_id' => $refundId,
+            'restored_by' => $owner->id,
+            'restored_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $restorationMovementId = DB::table('stock_movements')->insertGetId([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $owner->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '9.000',
+            'stock_after' => '10.000',
+            'reason' => 'Fixture for cost snapshot constraint test',
+            'movement_at' => $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        try {
+            DB::table('transaction_ingredient_restorations')->insert([
+                'restoration_id' => $restorationId,
+                'usage_id' => $usageId,
+                'stock_movement_id' => $restorationMovementId,
+                'quantity' => '1.000',
+                'unit_snapshot' => 'gram',
+                'unit_cost_snapshot_cents' => 10000,
+                'line_cost_snapshot_cents' => null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            $this->fail('PostgreSQL accepted a partial restoration cost snapshot.');
+        } catch (\Illuminate\Database\QueryException $exception) {
+            $this->assertStringContainsString(
+                'transaction_ingredient_restorations_cost_snapshot_check',
+                $exception->getMessage()
+            );
+        }
     }
 }
