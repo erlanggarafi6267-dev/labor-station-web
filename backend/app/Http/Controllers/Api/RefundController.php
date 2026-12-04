@@ -23,6 +23,16 @@ class RefundController extends Controller
 {
     public function store(Request $request, string $id): JsonResponse
     {
+        // Deny before validating the refund reason to prevent unauthorized
+        // callers from probing accepted input constraints.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('transaction.refund')) {
+            abort(403, 'Kamu tidak memiliki izin untuk memproses refund.');
+        }
+
         $validated = $request->validate([
             'reason' => ['required', 'string', 'max:1000'],
         ]);
