@@ -153,6 +153,7 @@ class PurchaseOrderController extends Controller
         $idempotencyKey = $validated['idempotency_key'];
 
         $requestHash = $this->requestHash(
+            $actorId,
             $supplierId,
             $orderedAt,
             $expectedAt,
@@ -579,6 +580,7 @@ class PurchaseOrderController extends Controller
     }
 
     private function requestHash(
+        int $actorId,
         int $supplierId,
         string $orderedAt,
         ?string $expectedAt,
@@ -599,6 +601,7 @@ class PurchaseOrderController extends Controller
         );
 
         return hash('sha256', json_encode([
+            'actor_id' => $actorId,
             'supplier_id' => $supplierId,
             'ordered_at' => $orderedAt,
             'expected_at' => $expectedAt,
