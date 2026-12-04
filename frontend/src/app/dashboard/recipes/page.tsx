@@ -158,25 +158,36 @@ export default function ProductRecipesPage() {
   );
 
   const costSummary = useMemo(() => {
-    let totalCents = BigInt(0);
-    let knownLines = 0;
+    const byVariant = new Map<
+      Recipe["temperature_key"],
+      { totalCents: bigint; knownLines: number; totalLines: number }
+    >();
 
     for (const recipe of savedRecipes) {
+      const current = byVariant.get(recipe.temperature_key) || {
+        totalCents: BigInt(0),
+        knownLines: 0,
+        totalLines: 0,
+      };
+      current.totalLines++;
+
       const lineCents = recipe.cost_known
         ? moneyCents(recipe.estimated_cost_per_unit)
         : null;
 
-      if (lineCents === null) continue;
+      if (lineCents !== null) {
+        current.totalCents += lineCents;
+        current.knownLines++;
+      }
 
-      totalCents += lineCents;
-      knownLines++;
+      byVariant.set(recipe.temperature_key, current);
     }
 
-    return {
-      totalCents,
-      knownLines,
-      complete: savedRecipes.length > 0 && knownLines === savedRecipes.length,
-    };
+    return Array.from(byVariant.entries()).map(([temperature, summary]) => ({
+      temperature,
+      ...summary,
+      complete: summary.totalLines > 0 && summary.knownLines === summary.totalLines,
+    }));
   }, [savedRecipes]);
 
   const loadRecipe = useCallback(
@@ -491,16 +502,25 @@ export default function ProductRecipesPage() {
               </div>
               <div className="rounded-xl bg-[#e9f1e9] p-4">
                 <p className="text-xs font-bold uppercase tracking-wide text-[#54715a]">
-                  Estimasi HPP per produk
+                  Estimasi HPP per varian
                 </p>
-                <p className="mt-1 text-xl font-black text-[#284c32]">
-                  {costSummary.complete ? moneyLabel(costSummary.totalCents) : "Belum lengkap"}
-                </p>
-                <p className="mt-1 text-xs text-[#54715a]">
-                  {savedRecipes.length === 0
-                    ? "Belum ada resep tersimpan."
-                    : `${costSummary.knownLines} dari ${savedRecipes.length} baris memiliki cost basis terverifikasi.`}
-                </p>
+                {costSummary.length === 0 ? (
+                  <p className="mt-2 text-sm font-semibold text-[#54715a]">Belum ada resep tersimpan.</p>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    {costSummary.map((variant) => (
+                      <div key={variant.temperature} className="flex items-start justify-between gap-3 border-b border-[#cddfce] pb-2 last:border-0 last:pb-0">
+                        <div>
+                          <p className="text-xs font-bold text-[#54715a]">{variant.temperature}</p>
+                          <p className="mt-1 text-[11px] text-[#54715a]">{variant.knownLines}/{variant.totalLines} bahan terverifikasi</p>
+                        </div>
+                        <p className="text-right font-black text-[#284c32]">
+                          {variant.complete ? moneyLabel(variant.totalCents) : "Belum lengkap"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
