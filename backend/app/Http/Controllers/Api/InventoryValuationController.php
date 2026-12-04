@@ -38,9 +38,12 @@ class InventoryValuationController extends Controller
 
         foreach ($ingredients as $ingredient) {
             $stockMilli = StockQuantity::parse((string) $ingredient->current_stock);
-            $averageCostCents = StockCost::parseMoneyCents(
-                $ingredient->average_unit_cost
-            );
+            $averageCostRaw = $ingredient->average_unit_cost;
+            $averageCostCents = StockCost::parseMoneyCents($averageCostRaw);
+
+            if ($averageCostRaw !== null && $averageCostCents === null) {
+                abort(409, 'Cost basis bahan baku tidak valid; valuasi dihentikan sampai data direkonsiliasi.');
+            }
 
             if ($stockMilli === null) {
                 abort(409, 'Saldo bahan baku tidak valid; valuasi dihentikan untuk mencegah laporan yang menyesatkan.');
