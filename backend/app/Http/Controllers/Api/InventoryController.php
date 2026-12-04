@@ -622,9 +622,13 @@ class InventoryController extends Controller
             // A manual stock increase has no verified acquisition cost.
             // Keeping the previous average cost would silently overstate
             // valuation, so invalidate the cost basis until an Owner reconciles it.
-            $costBasisBefore = $ingredient->getRawOriginal('average_unit_cost');
+            $costBasisBeforeRaw = $ingredient->getRawOriginal('average_unit_cost');
+            $costBasisBeforeCents = StockCost::parseMoneyCents($costBasisBeforeRaw);
+            $costBasisBefore = $costBasisBeforeCents !== null
+                ? StockCost::formatMoneyCents($costBasisBeforeCents)
+                : $costBasisBeforeRaw;
             $costBasisInvalidated = $after > $before
-                && $costBasisBefore !== null;
+                && $costBasisBeforeRaw !== null;
 
             $ingredient->update([
                 'current_stock' => $afterFormatted,
