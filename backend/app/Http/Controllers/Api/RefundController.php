@@ -287,7 +287,11 @@ class RefundController extends Controller
                         ]);
                     }
 
-                    if ($unitCostSnapshotCents !== null) {
+                    if ($unitCostSnapshotCents === null) {
+                        // The returned stock has no trustworthy historical cost.
+                        // Never value it using a later average established after the sale.
+                        $runningAverageCostCents[$ingredient->id] = null;
+                    } else {
                         try {
                             $runningAverageCostCents[$ingredient->id] = StockCost::weightedAverageCostCents(
                                 $runningStock[$ingredient->id],
@@ -295,7 +299,7 @@ class RefundController extends Controller
                                 $quantity,
                                 $unitCostSnapshotCents
                             );
-                        } catch (\OverflowException) {
+                        } catch (\\OverflowException) {
                             throw ValidationException::withMessages([
                                 'stock' => [
                                     'Pemulihan biaya persediaan melebihi batas perhitungan yang aman.',
