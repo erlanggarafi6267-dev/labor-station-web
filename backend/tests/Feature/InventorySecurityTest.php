@@ -601,6 +601,55 @@ class InventorySecurityTest extends TestCase
         ]);
     }
 
+    public function test_inventory_create_authorizes_before_payload_validation_without_middleware(): void
+    {
+        $user = $this->createStaff('inventory-preflight-create@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/inventory', [])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('ingredients', 0);
+    }
+
+    public function test_inventory_update_authorizes_before_payload_validation_without_middleware(): void
+    {
+        $user = $this->createStaff('inventory-preflight-update@example.com');
+        $ingredient = $this->createIngredient();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'name' => $ingredient->name,
+            'unit' => 'gram',
+            'minimum_stock' => '2.000',
+        ]);
+    }
+
+    public function test_stock_movement_authorizes_before_payload_validation_without_middleware(): void
+    {
+        $user = $this->createStaff('inventory-preflight-movement@example.com');
+        $ingredient = $this->createIngredient('5.000');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.000',
+        ]);
+        $this->assertDatabaseMissing('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+        ]);
+    }
+
     public function test_guest_cannot_access_inventory(): void
     {
         $response = $this->getJson('/api/inventory');
