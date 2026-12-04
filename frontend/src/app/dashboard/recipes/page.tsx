@@ -83,22 +83,20 @@ function stockNumber(value: number | string): string {
   }).format(Number(value) || 0);
 }
 
-function moneyCents(value: string | null): number | null {
+function moneyCents(value: string | null): bigint | null {
   if (value === null || !/^\d{1,12}(?:\.\d{1,2})?$/.test(value)) {
     return null;
   }
 
   const [whole, fraction = ""] = value.split(".");
-  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  return Number.isSafeInteger(cents) ? cents : null;
+  return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0"));
 }
 
-function moneyLabel(cents: number): string {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 2,
-  }).format(cents / 100);
+function moneyLabel(cents: bigint): string {
+  const whole = cents / BigInt(100);
+  const fraction = String(cents % BigInt(100)).padStart(2, "0");
+
+  return \`Rp \${new Intl.NumberFormat("id-ID").format(whole)},\${fraction}\`;
 }
 
 function emptyDraft(temperature: RecipeDraft["temperature_key"]): RecipeDraft {
@@ -160,7 +158,7 @@ export default function ProductRecipesPage() {
   );
 
   const costSummary = useMemo(() => {
-    let totalCents = 0;
+    let totalCents = BigInt(0);
     let knownLines = 0;
 
     for (const recipe of savedRecipes) {
