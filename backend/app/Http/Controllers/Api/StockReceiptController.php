@@ -302,7 +302,6 @@ class StockReceiptController extends Controller
         );
 
         $requestHash = hash('sha256', json_encode([
-            'actor_id' => $actorId,
             'supplier_id' => $supplierId,
             'purchase_order_id' => $purchaseOrderId,
             'supplier_key' => $supplierKey,
@@ -352,7 +351,10 @@ class StockReceiptController extends Controller
                     ->first();
 
                 if ($existingReceipt) {
-                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                    if (
+                        (int) $existingReceipt->received_by !== $actorId
+                        || !hash_equals($existingReceipt->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
                     }
 
@@ -755,7 +757,10 @@ class StockReceiptController extends Controller
                     ->first();
 
                 if ($existingReceipt) {
-                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                    if (
+                        (int) $existingReceipt->received_by !== $actorId
+                        || !hash_equals($existingReceipt->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
                     }
 
