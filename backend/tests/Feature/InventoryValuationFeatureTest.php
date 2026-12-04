@@ -7,6 +7,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class InventoryValuationFeatureTest extends TestCase
@@ -173,6 +174,27 @@ class InventoryValuationFeatureTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'average_unit_cost' => null,
+        ]);
+    }
+
+    public function test_postgresql_rejects_partial_restoration_cost_snapshots(): void
+    {
+        if (DB::getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('Constraint behavior is verified on PostgreSQL CI.');
+        }
+
+        $this->expectException(\Illuminate\Database\QueryException::class);
+
+        DB::table('transaction_ingredient_restorations')->insert([
+            'restoration_id' => 1,
+            'usage_id' => 1,
+            'stock_movement_id' => 1,
+            'quantity' => '1.000',
+            'unit_snapshot' => 'gram',
+            'unit_cost_snapshot_cents' => 10000,
+            'line_cost_snapshot_cents' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
     }
 }
