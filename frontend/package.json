@@ -26,6 +26,7 @@
     "typescript": "^5"
   },
   "overrides": {
-    "cross-spawn": "7.1.0"
+    "cross-spawn": "7.1.0",
+    "dompurify": "3.5.1"
   }
 }
