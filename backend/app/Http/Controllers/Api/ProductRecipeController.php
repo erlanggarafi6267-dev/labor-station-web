@@ -302,7 +302,7 @@ class ProductRecipeController extends Controller
         $ingredient = $recipe->relationLoaded('ingredient')
             ? $recipe->ingredient
             : null;
-        $averageCostRaw = $ingredient?->average_unit_cost;
+        $averageCostRaw = $ingredient?->getRawOriginal('average_unit_cost');
         $unitCostCents = StockCost::parseMoneyCents($averageCostRaw);
 
         if ($averageCostRaw !== null && $unitCostCents === null) {
