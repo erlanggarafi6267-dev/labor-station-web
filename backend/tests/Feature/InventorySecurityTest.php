@@ -637,4 +637,34 @@ class InventorySecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_ingredient_unit_cannot_change_when_only_minimum_stock_threshold_exists(): void
+    {
+        $user = $this->createStaff(
+            'inventory-unit-minimum-only@example.com',
+            ['inventory.manage']
+        );
+        $ingredient = $this->createIngredient('0.000');
+
+        $this->assertSame('0.000', $ingredient->current_stock);
+        $this->assertSame('2.000', $ingredient->minimum_stock);
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [
+                'name' => $ingredient->name,
+                'unit' => 'kilogram',
+                'minimum_stock' => '2.000',
+                'is_active' => true,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('unit');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '2.000',
+        ]);
+    }
+
 }
