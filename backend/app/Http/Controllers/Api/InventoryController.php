@@ -114,6 +114,8 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.manage');
+
         // Normalize before unique validation so surrounding whitespace cannot
         // bypass the database-level unique constraint and turn into a 500.
         $name = $request->input('name');
@@ -225,6 +227,8 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.manage');
+
         // Keep create and update name normalization identical before unique checks.
         $name = $request->input('name');
         if (is_string($name)) {
@@ -509,6 +513,8 @@ class InventoryController extends Controller
      */
     public function move(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.stock.manage');
+
         $validated = $request->validate([
             'type' => [
                 'required',
@@ -771,6 +777,24 @@ class InventoryController extends Controller
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
             'data' => $movements,
         ]);
+    }
+
+    /**
+     * Check persisted authorization before request validation or resource lookup.
+     */
+    private function authorizeInventoryAccess(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melakukan tindakan ini.'
+            );
+        }
     }
 
     /**
