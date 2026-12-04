@@ -114,6 +114,9 @@ class UserPermissionController extends Controller
      */
     public function update(Request $request, int $userId): JsonResponse
     {
+        // Owner check must precede validation/permission slug existence checks.
+        $this->authorizeCurrentOwner($request);
+
         $validated = $request->validate([
             'permissions' => ['present', 'array', 'max:100'],
             'permissions.*' => [
