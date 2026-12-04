@@ -270,6 +270,7 @@ class InventorySecurityTest extends TestCase
         );
 
         $ingredient = $this->createIngredient('10.125');
+        $ingredient->update(['average_unit_cost' => '100.00']);
 
         $response = $this->actingAs($user, 'sanctum')
             ->postJson(
@@ -286,6 +287,7 @@ class InventorySecurityTest extends TestCase
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '10.250',
+            'average_unit_cost' => null,
         ]);
 
         $this->assertDatabaseHas('stock_movements', [
@@ -295,6 +297,22 @@ class InventorySecurityTest extends TestCase
             'stock_before' => '10.125',
             'stock_after' => '10.250',
         ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'MANUAL_STOCK_MOVEMENT',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'MANUAL_STOCK_MOVEMENT')
+            ->where('entity_id', $ingredient->id)
+            ->firstOrFail();
+
+        $this->assertTrue($audit->metadata['cost_basis_invalidated']);
+        $this->assertSame('100.00', $audit->metadata['cost_basis_before']);
+        $this->assertNull($audit->metadata['cost_basis_after']);
     }
 
     public function test_stock_out_cannot_exceed_available_stock(): void
