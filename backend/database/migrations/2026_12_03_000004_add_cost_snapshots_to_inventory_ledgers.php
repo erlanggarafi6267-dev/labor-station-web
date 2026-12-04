@@ -1,9 +1,9 @@
 <?php
 
-use Illuminate\\Database\\Migrations\\Migration;
-use Illuminate\\Database\\Schema\\Blueprint;
-use Illuminate\\Support\\Facades\\DB;
-use Illuminate\\Support\\Facades\\Schema;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -30,8 +30,6 @@ return new class extends Migration
                 . ')'
             );
 
-            // Require both restoration snapshot fields to be null for legacy rows,
-            // or both to be present and nonnegative for newly valued restorations.
             DB::statement(
                 'ALTER TABLE transaction_ingredient_restorations '
                 . 'ADD CONSTRAINT transaction_ingredient_restorations_cost_snapshot_check '
