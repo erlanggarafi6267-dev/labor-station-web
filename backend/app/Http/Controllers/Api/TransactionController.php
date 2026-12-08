@@ -181,6 +181,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 'required',
                 'array',
                 'min:1',
+                'max:100',
             ],
 
             'items.*.item_type' => [
@@ -207,12 +208,14 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 'nullable',
                 'integer',
                 'min:1',
+                'max:' . PHP_INT_MAX,
             ],
 
             'items.*.quantity' => [
                 'required',
                 'integer',
                 'min:1',
+                'max:2147483647',
             ],
 
             'items.*.temperature' => [
@@ -338,11 +341,19 @@ public function updateStatus(Request $request, string $id): JsonResponse
                  */
                 $quantity = (int) $item['quantity'];
 
+                // Guard multiplication before it can overflow PHP_INT_MAX
+                // (the signed BIGINT ceiling used by the transaction schema).
+                if ($unitPrice > intdiv(PHP_INT_MAX, $quantity)) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.unit_price" => [
+                            'Nilai harga dan jumlah item terlalu besar.',
+                        ],
+                    ]);
+                }
+
                 $lineSubtotal = $unitPrice * $quantity;
 
-                if (
-                    $lineSubtotal > PHP_INT_MAX - $subtotal
-                ) {
+                if ($lineSubtotal > PHP_INT_MAX - $subtotal) {
                     throw ValidationException::withMessages([
                         'items' => [
                             'Total transaksi terlalu besar.',
