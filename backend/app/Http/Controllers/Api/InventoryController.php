@@ -33,6 +33,8 @@ class InventoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'status' => [
@@ -687,6 +689,8 @@ class InventoryController extends Controller
      */
     public function movements(Request $request): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.view');
+
         $validated = $request->validate([
             'ingredient_id' => [
                 'nullable',
