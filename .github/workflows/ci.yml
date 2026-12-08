@@ -398,6 +398,35 @@ jobs:
             exit 1
           fi
           grep -q "Inventory usage ledger records are immutable" /tmp/inventory-usage-truncate-check.log
+          FINANCIAL_TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-FINANCIAL-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
+          PAYMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, verified_by, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${FINANCIAL_TRANSACTION_ID}, ${USER_ID}, 'CASH', 1000, 1000, 0, NOW(), NOW(), NOW()) RETURNING id;")
+          REFUND_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO refunds (transaction_id, processed_by, amount, method, reason, refunded_at, created_at, updated_at) VALUES (${FINANCIAL_TRANSACTION_ID}, ${USER_ID}, 1000, 'CASH', 'CI immutable ledger verification', NOW(), NOW(), NOW()) RETURNING id;")
+          RECEIPT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_receipts (receipt_number, idempotency_key, request_hash, supplier_name, supplier_key, received_by, received_at, total_amount, created_at, updated_at) VALUES ('CI-IMMUTABLE-RECEIPT', 'ci-immutable-receipt-key', repeat('b', 64), 'CI Supplier', 'ci-supplier', ${USER_ID}, NOW(), 1000, NOW(), NOW()) RETURNING id;")
+          INGREDIENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at) VALUES ('CI Immutable Receipt Ingredient', 'unit', 1, 0, true, NOW(), NOW()) RETURNING id;")
+          MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${USER_ID}, 'IN', 1, 0, 1, 'CI immutable receipt verification', NOW(), NOW(), NOW()) RETURNING id;")
+          RECEIPT_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_receipt_items (stock_receipt_id, ingredient_id, stock_movement_id, ingredient_name_snapshot, unit_snapshot, quantity, unit_cost, line_total, created_at, updated_at) VALUES (${RECEIPT_ID}, ${INGREDIENT_ID}, ${MOVEMENT_ID}, 'CI Immutable Receipt Ingredient', 'unit', 1, 1000, 1000, NOW(), NOW()) RETURNING id;")
+
+          for ENTRY in "payments:${PAYMENT_ID}" "refunds:${REFUND_ID}" "stock_receipts:${RECEIPT_ID}" "stock_receipt_items:${RECEIPT_ITEM_ID}"; do
+            TABLE="${ENTRY%%:*}"
+            ROW_ID="${ENTRY##*:}"
+            if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM ${TABLE} WHERE id = ${ROW_ID};" > "/tmp/${TABLE}-delete-check.log" 2>&1; then
+              echo "${TABLE} DELETE unexpectedly succeeded."
+              exit 1
+            fi
+            grep -q "Inventory usage ledger records are immutable" "/tmp/${TABLE}-delete-check.log"
+          done
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE payments SET amount = 999 WHERE id = ${PAYMENT_ID};" > /tmp/payment-update-check.log 2>&1; then
+            echo "Payment UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Inventory usage ledger records are immutable" /tmp/payment-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE stock_receipts;" > /tmp/stock-receipt-truncate-check.log 2>&1; then
+            echo "Stock receipt TRUNCATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Inventory usage ledger records are immutable" /tmp/stock-receipt-truncate-check.log
 
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
