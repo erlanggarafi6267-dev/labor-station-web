@@ -283,7 +283,7 @@ class InventoryController extends Controller
                 'current_stock' => $after,
             ]);
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'ingredient_id' => $ingredient->id,
                 'user_id' => $request->user()->id,
                 'type' => $validated['type'],
@@ -293,6 +293,24 @@ class InventoryController extends Controller
                 'reason' => trim($validated['reason']),
                 'movement_at' => now(),
             ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'RECORD_STOCK_MOVEMENT',
+                'entity_type' => 'STOCK_MOVEMENT',
+                'entity_id' => $movement->id,
+                'metadata' => [
+                    'ingredient_id' => $ingredient->id,
+                    'type' => $validated['type'],
+                    'quantity' => $quantity,
+                    'stock_before' => $before,
+                    'stock_after' => $after,
+                    'reason' => trim($validated['reason']),
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $movement;
         });
 
         return response()->json([
