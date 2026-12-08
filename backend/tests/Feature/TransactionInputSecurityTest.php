@@ -65,4 +65,26 @@ class TransactionInputSecurityTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 0);
     }
+    public function test_transaction_listing_rejects_invalid_status_filters(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/transactions?order_status=ROOT&payment_status=REFUNDED')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'order_status',
+                'payment_status',
+            ]);
+    }
+
+    public function test_transaction_listing_bounds_search_and_page_size(): void
+    {
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/transactions?search=' . str_repeat('x', 101) . '&per_page=1000')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'search',
+                'per_page',
+            ]);
+    }
+
 }
