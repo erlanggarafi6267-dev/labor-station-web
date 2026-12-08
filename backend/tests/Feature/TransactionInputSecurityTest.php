@@ -109,4 +109,126 @@ class TransactionInputSecurityTest extends TestCase
             ]);
     }
 
+
+    public function test_checkout_replays_the_original_transaction_for_the_same_user_and_key(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174000';
+        $payload = [
+            'customer_name' => 'Pelanggan Idempotency',
+            'sales_channel' => 'OFFLINE',
+            'items' => [[
+                'item_type' => 'MANUAL',
+                'name' => 'Kopi Uji',
+                'unit_price' => 18000,
+                'quantity' => 2,
+            ]],
+        ];
+
+        $first = $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $transactionId = $first->json('data.id');
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'true')
+            ->assertJsonPath('data.id', $transactionId);
+
+        $this->assertDatabaseCount('transactions', 1);
+        $this->assertDatabaseCount('transaction_items', 1);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 1);
+        $this->assertDatabaseHas('checkout_idempotency_keys', [
+            'user_id' => $this->owner->id,
+            'key' => $key,
+            'transaction_id' => $transactionId,
+        ]);
+    }
+
+    public function test_checkout_rejects_reusing_a_key_with_a_different_payload(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174001';
+        $payload = [
+            'sales_channel' => 'OFFLINE',
+            'items' => [[
+                'item_type' => 'MANUAL',
+                'name' => 'Kopi Uji',
+                'unit_price' => 18000,
+                'quantity' => 1,
+            ]],
+        ];
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated();
+
+        $changedPayload = $payload;
+        $changedPayload['items'][0]['quantity'] = 2;
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $changedPayload)
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH');
+
+        $this->assertDatabaseCount('transactions', 1);
+        $this->assertDatabaseCount('transaction_items', 1);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 1);
+    }
+
+    public function test_checkout_idempotency_key_is_scoped_to_the_authenticated_user(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174002';
+        $payload = [
+            'sales_channel' => 'OFFLINE',
+            'items' => [[
+                'item_type' => 'MANUAL',
+                'name' => 'Kopi Uji',
+                'unit_price' => 18000,
+                'quantity' => 1,
+            ]],
+        ];
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated();
+
+        $otherUser = User::factory()->create([
+            'role_id' => $this->owner->role_id,
+        ]);
+
+        $this->actingAs($otherUser, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated();
+
+        $this->assertDatabaseCount('transactions', 2);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 2);
+    }
+
+    public function test_checkout_requires_a_valid_idempotency_key(): void
+    {
+        $payload = [
+            'sales_channel' => 'OFFLINE',
+            'items' => [[
+                'item_type' => 'MANUAL',
+                'name' => 'Kopi Uji',
+                'unit_price' => 18000,
+                'quantity' => 1,
+            ]],
+        ];
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('key');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 0);
+    }
+
 }
