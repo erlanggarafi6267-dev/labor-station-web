@@ -139,14 +139,6 @@ class ProductManagementController extends Controller
             ],
         ]);
 
-        $category = Category::findOrFail($validated['category_id']);
-
-        if (!$category->is_active) {
-            return response()->json([
-                'message' => 'Kategori yang dipilih tidak aktif.',
-            ], 422);
-        }
-
         $prices = collect($validated['prices']);
 
         $priceChannels = $prices
@@ -178,6 +170,14 @@ class ProductManagementController extends Controller
             $prices,
             $request
         ) {
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($validated['category_id']);
+
+            if (!$category->is_active) {
+                abort(422, 'Kategori yang dipilih tidak aktif.');
+            }
+
             $product = Product::create([
                 'category_id' => $validated['category_id'],
                 'name' => $validated['name'],
@@ -438,9 +438,11 @@ class ProductManagementController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $product = Product::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $product = Product::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        DB::transaction(function () use ($product, $request) {
             $product->update([
                 'is_active' => false,
             ]);
