@@ -499,7 +499,7 @@ class PurchaseOrderFeatureTest extends TestCase
             ->assertCreated();
         $orderId = $created->json('data.id');
 
-        $middleware = \\App\\Http\\Middleware\\EnsureUserHasPermission::class;
+        $middleware = \App\Http\Middleware\EnsureUserHasPermission::class;
 
         $this->withoutMiddleware($middleware)
             ->actingAs($unauthorized, 'sanctum')
