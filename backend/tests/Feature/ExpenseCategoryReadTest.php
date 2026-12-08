@@ -102,7 +102,7 @@ class ExpenseCategoryReadTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($staff, 'sanctum')
             ->getJson('/api/expense-categories')
             ->assertForbidden();
