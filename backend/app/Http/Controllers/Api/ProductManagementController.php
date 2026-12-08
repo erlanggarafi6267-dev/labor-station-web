@@ -26,6 +26,8 @@ class ProductManagementController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeProductView($request);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'category_id' => [
@@ -96,8 +98,10 @@ class ProductManagementController extends Controller
     /**
      * Detail produk, termasuk produk yang diarsipkan.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizeProductView($request);
+
         $product = Product::withTrashed()
             ->with([
                 'category',
@@ -686,6 +690,17 @@ class ProductManagementController extends Controller
      *
      * @param array<int, string> $permissions
      */
+    private function authorizeProductView(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission('product.view')) {
+            abort(403, 'Kamu tidak memiliki izin untuk melihat produk.');
+        }
+    }
+
     private function lockAuthorizedActor(
         Request $request,
         array $permissions
