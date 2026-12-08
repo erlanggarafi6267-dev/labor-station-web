@@ -58,7 +58,7 @@ class ExpenseController extends Controller
         $validated = $request->validate([
             'expense_category_id' => ['required', 'integer', 'exists:expense_categories,id'],
             'description' => ['required', 'string', 'max:255'],
-            'amount' => ['required', 'integer', 'min:1'],
+            'amount' => ['required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
             'expense_date' => ['required', 'date'],
             'notes' => ['nullable', 'string'],
         ]);
