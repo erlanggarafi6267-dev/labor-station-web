@@ -2,9 +2,49 @@
 
 $environment = env('APP_ENV', 'production');
 $debug = (bool) env('APP_DEBUG', false);
+$appUrl = trim((string) env('APP_URL', 'http://localhost'));
 
 if ($environment === 'production' && $debug) {
     throw new \RuntimeException('APP_DEBUG must be false in production.');
+}
+
+if ($environment === 'production') {
+    $parts = parse_url($appUrl);
+    $host = is_array($parts)
+        ? strtolower(rtrim((string) ($parts['host'] ?? ''), '.'))
+        : '';
+    $normalizedHost = trim($host, '[]');
+    $isIpAddress = $normalizedHost !== ''
+        && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false;
+    $isDnsHost = (bool) preg_match(
+        '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
+        $normalizedHost
+    );
+    $isLocalHost = in_array(
+        $normalizedHost,
+        ['localhost', '127.0.0.1', '::1'],
+        true
+    ) || str_ends_with($normalizedHost, '.localhost')
+        || str_ends_with($normalizedHost, '.local')
+        || str_ends_with($normalizedHost, '.test');
+
+    if (
+        !is_array($parts)
+        || (!$isIpAddress && !$isDnsHost)
+        || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+        || $host === ''
+        || isset($parts['user'])
+        || isset($parts['pass'])
+        || !in_array($parts['path'] ?? '', ['', '/'], true)
+        || isset($parts['query'])
+        || isset($parts['fragment'])
+        || (isset($parts['port']) && ($parts['port'] < 1 || $parts['port'] > 65535))
+        || $isLocalHost
+    ) {
+        throw new \RuntimeException(
+            'APP_URL must be a canonical public HTTPS application URL in production.'
+        );
+    }
 }
 
 return [
@@ -59,7 +99,7 @@ return [
     |
     */
 
-    'url' => env('APP_URL', 'http://localhost'),
+    'url' => $appUrl,
 
     /*
     |--------------------------------------------------------------------------
