@@ -166,7 +166,7 @@ class PurchaseOrder extends Model
                             && (!$hasReceivedQuantity || !$hasOutstandingQuantity))
                         || ($newStatus === 'RECEIVED' && $hasOutstandingQuantity)
                     ) {
-                        throw new \\LogicException(
+                        throw new \LogicException(
                             $newStatus === 'PARTIALLY_RECEIVED'
                                 ? 'Partially received purchase order must contain received and outstanding quantities.'
                                 : 'Received purchase order must have every item fully received.'
