@@ -64,7 +64,11 @@ class UserPermissionController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role->slug,
-                'permissions' => $user->permissions,
+                'permissions' => $user->permissions->map(fn (Permission $permission) => [
+                    'id' => $permission->id,
+                    'name' => $permission->name,
+                    'slug' => $permission->slug,
+                ]),
             ],
         ]);
     }
