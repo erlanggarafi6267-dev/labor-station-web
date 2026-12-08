@@ -90,6 +90,12 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
             'expense_date' => now()->toDateString(),
         ]);
 
+        $this->assertDatabaseHas('expenses', [
+            'expense_category_id' => $category->id,
+            'amount' => 2500,
+            'expense_date' => now()->toDateString(),
+        ]);
+
         $this->actingAs($this->owner, 'sanctum')
             ->getJson('/api/owner/dashboard?period=today')
             ->assertOk()
