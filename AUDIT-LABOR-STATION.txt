@@ -1,3 +1,12 @@
+[OBSOLETE HISTORICAL SNAPSHOT — 2026-12-08]
+This file contains excerpts from an earlier frontend/authentication implementation and is retained only for historical reference. It is NOT a current security audit, must NOT be used as a release gate, and its findings must be revalidated before action.
+
+The login flow at frontend/src/app/page.tsx and dashboard flow at frontend/src/app/dashboard/page.tsx now use the shared frontend/src/lib/api.ts client. That client uses Laravel Sanctum session cookies, CSRF bootstrap, and credentials: "include"; the excerpts below describing localStorage bearer-token authentication do not describe the current request flow.
+
+Use backend/OPERATIONS.md for the current production release gate and current reconciliation procedures. Use the current source and passing CI run for the active branch when evaluating findings.
+
+==================================================
+
 ﻿==================================================
 AUDIT FRONTEND - API, AUTH, DAN SESSION
 ==================================================
