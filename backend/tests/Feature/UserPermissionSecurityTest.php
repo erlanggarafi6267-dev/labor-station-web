@@ -91,6 +91,7 @@ class UserPermissionSecurityTest extends TestCase
 
         $this->assertDatabaseCount('audit_logs', 0);
     }
+
     public function test_unknown_permission_slug_is_rejected_without_changing_existing_grants(): void
     {
         $existing = Permission::create([
@@ -128,6 +129,37 @@ class UserPermissionSecurityTest extends TestCase
         ])->assertUnauthorized();
 
         $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_permission_revocation_is_audited_with_before_and_after_state(): void
+    {
+        $permission = Permission::create([
+            'name' => 'View Expense',
+            'slug' => 'expense.view',
+        ]);
+
+        $this->staff->permissions()->attach($permission->id, [
+            'granted_by' => $this->owner->id,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->putJson('/api/owner/users/' . $this->staff->id . '/permissions', [
+                'permissions' => [],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.permissions', []);
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $this->staff->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'UPDATE_USER_PERMISSIONS')
+            ->firstOrFail();
+
+        $this->assertSame(['expense.view'], $audit->metadata['before']);
+        $this->assertSame([], $audit->metadata['after']);
     }
 
 }
