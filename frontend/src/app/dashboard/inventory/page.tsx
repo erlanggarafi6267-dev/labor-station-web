@@ -1,29 +1,45 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 
 const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api"
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
 
-const subscribeToUserStorage = (onStoreChange: () => void) => {
-  window.addEventListener("storage", onStoreChange);
-  return () => window.removeEventListener("storage", onStoreChange);
-};
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
 
-const getStoredUserName = () => {
-  try {
-    const savedUser = localStorage.getItem("labor_station_user");
-    const user = savedUser ? JSON.parse(savedUser) : null;
-    return typeof user?.name === "string" && user.name.trim()
-      ? user.name
-      : "Owner";
-  } catch {
-    return "Owner";
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal menginisialisasi keamanan sesi.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
   }
-};
 
-const getServerUserName = () => "Owner";
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
 
 type Ingredient = {
   id: number;
@@ -169,13 +185,7 @@ export default function InventoryPage() {
   const [movementPagination, setMovementPagination] =
     useState<Paginated<Movement> | null>(null);
 
-  const userName = useSyncExternalStore(
-    subscribeToUserStorage,
-    getStoredUserName,
-    getServerUserName
-  );
-
-  const token = () => localStorage.getItem("labor_station_token");
+  const [userName, setUserName] = useState("Owner");
 
   const [movementError, setMovementError] = useState("");
 
@@ -185,34 +195,28 @@ export default function InventoryPage() {
 
   const request = useCallback(
     async (path: string, options: RequestInit = {}) => {
-      const currentToken = localStorage.getItem(
-        "labor_station_token"
-      );
+      const method = (options.method ?? "GET").toUpperCase();
+      const headers = new Headers(options.headers);
 
-      if (!currentToken) {
-        window.location.replace("/");
-        throw new Error("Sesi login tidak ditemukan.");
+      headers.set("Accept", "application/json");
+      if (options.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        headers.set("X-XSRF-TOKEN", await getCsrfToken());
       }
 
       const response = await fetch(`${API_URL}${path}`, {
         ...options,
-        headers: {
-          Accept: "application/json",
-          ...(options.body
-            ? { "Content-Type": "application/json" }
-            : {}),
-          Authorization: `Bearer ${currentToken}`,
-          ...options.headers,
-        },
+        method,
+        credentials: "include",
+        headers,
         cache: "no-store",
       });
 
       if (response.status === 401) {
-        localStorage.removeItem("labor_station_token");
-        localStorage.removeItem("labor_station_user");
-
         window.location.replace("/");
-
         throw new Error("Sesi login telah berakhir.");
       }
 
@@ -220,10 +224,7 @@ export default function InventoryPage() {
 
       if (!response.ok) {
         throw new Error(
-          getErrorMessage(
-            result,
-            "Permintaan ke server gagal."
-          )
+          getErrorMessage(result, "Permintaan ke server gagal.")
         );
       }
 
@@ -297,37 +298,50 @@ export default function InventoryPage() {
   // =====================================================
 
   useEffect(() => {
-    const savedToken = token();
-    const savedUser = localStorage.getItem(
-      "labor_station_user"
-    );
+    let active = true;
 
-    if (!savedToken || !savedUser) {
-      window.location.replace("/");
-      return;
-    }
+    async function checkSession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          method: "GET",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
 
-    try {
-      const user = JSON.parse(savedUser);
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
 
-      if (user.role !== "owner") {
-        window.location.replace("/");
-        return;
+        const result = await response.json();
+        const user = result.user ?? result;
+
+        if (!user?.id || user.role !== "owner") {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setUserName(
+            typeof user.name === "string" && user.name.trim()
+              ? user.name
+              : "Owner"
+          );
+          await refreshData();
+        }
+      } catch {
+        if (active) {
+          window.location.replace("/");
+        }
       }
-
-
-    } catch {
-      localStorage.removeItem("labor_station_user");
-      window.location.replace("/");
     }
-  }, []);
 
-  useEffect(() => {
-    if (token()) {
-      // The request is asynchronous; state updates happen only after the network response.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      refreshData();
-    }
+    void checkSession();
+
+    return () => {
+      active = false;
+    };
   }, [refreshData]);
 
   // =====================================================
@@ -549,22 +563,21 @@ export default function InventoryPage() {
   // =====================================================
 
   async function handleLogout() {
-    const currentToken = token();
-
     try {
-      if (currentToken) {
-        await fetch(`${API_URL}/logout`, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${currentToken}`,
-          },
-        });
-      }
+      const csrfToken = await getCsrfToken();
+      await fetch(`${API_URL}/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "X-XSRF-TOKEN": csrfToken,
+        },
+      });
+    } catch (logoutError) {
+      console.error("Logout request failed:", logoutError);
     } finally {
       localStorage.removeItem("labor_station_token");
       localStorage.removeItem("labor_station_user");
-
       window.location.replace("/");
     }
   }
