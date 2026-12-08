@@ -54,6 +54,27 @@ return new class extends Migration
                 $table
             ));
         }
+
+        DB::unprepared(<<<'SQL'
+            CREATE OR REPLACE FUNCTION prevent_transaction_item_mutation()
+            RETURNS trigger
+            LANGUAGE plpgsql
+            AS $function$
+            BEGIN
+                RAISE EXCEPTION 'Transaction item records are immutable'
+                    USING ERRCODE = '55000';
+            END;
+            $function$;
+        SQL);
+
+        DB::unprepared(
+            'CREATE TRIGGER "ti_immutable_mut" BEFORE UPDATE OR DELETE ON "transaction_items" '
+            . 'FOR EACH ROW EXECUTE FUNCTION prevent_transaction_item_mutation()'
+        );
+        DB::unprepared(
+            'CREATE TRIGGER "ti_immutable_trunc" BEFORE TRUNCATE ON "transaction_items" '
+            . 'FOR EACH STATEMENT EXECUTE FUNCTION prevent_transaction_item_mutation()'
+        );
     }
 
     public function down(): void
@@ -75,6 +96,12 @@ return new class extends Migration
                 $table
             ));
         }
+
+        DB::unprepared('DROP TRIGGER IF EXISTS "ti_immutable_trunc" ON "transaction_items"');
+        DB::unprepared('DROP TRIGGER IF EXISTS "ti_immutable_mut" ON "transaction_items"');
+        DB::unprepared(
+            'DROP FUNCTION IF EXISTS prevent_transaction_item_mutation()'
+        );
 
         DB::unprepared(
             'DROP FUNCTION IF EXISTS prevent_inventory_usage_ledger_mutation()'
