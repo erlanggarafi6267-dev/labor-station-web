@@ -82,9 +82,14 @@ return new class extends Migration
 
                 -- Preserve the named quantity CHECK constraint as the canonical
                 -- rejection path for negative or internally inconsistent values.
-                IF NEW.system_quantity < 0
-                    OR NEW.counted_quantity < 0
-                    OR NEW.difference_quantity <> NEW.counted_quantity - NEW.system_quantity
+                IF NEW.system_quantity < 0 OR NEW.counted_quantity < 0 THEN
+                    RETURN NEW;
+                END IF;
+
+                IF NEW.system_quantity IS NOT DISTINCT FROM OLD.system_quantity
+                    AND NEW.counted_quantity IS NOT DISTINCT FROM OLD.counted_quantity
+                    AND NEW.difference_quantity IS DISTINCT FROM OLD.difference_quantity
+                    AND NEW.difference_quantity <> NEW.counted_quantity - NEW.system_quantity
                 THEN
                     RETURN NEW;
                 END IF;
