@@ -151,6 +151,7 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
 
         $item->refresh();
         $item->update(['received_quantity' => '2.000']);
+        $order->update(['status' => 'PARTIALLY_RECEIVED']);
         $this->assertSame('2.000', $item->fresh()->received_quantity);
 
         try {
@@ -196,6 +197,83 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
         $this->assertDatabaseMissing('purchase_orders', [
             'po_number' => 'PO-HISTORY-INVALID-STATE',
         ]);
+    }
+
+    public function test_purchase_order_receipt_status_must_match_item_quantities(): void
+    {
+        ['user' => $user, 'order' => $order, 'item' => $item] = $this->createDraftOrder();
+
+        $order->update([
+            'status' => 'APPROVED',
+            'approved_by' => $user->id,
+            'approved_at' => now(),
+        ]);
+
+        try {
+            $order->update(['status' => 'PARTIALLY_RECEIVED']);
+            $this->fail('A purchase order without received quantities must not become PARTIALLY_RECEIVED.');
+        } catch (\\LogicException $exception) {
+            $this->assertSame(
+                'Partially received purchase order must contain received and outstanding quantities.',
+                $exception->getMessage()
+            );
+        }
+
+        $order->refresh();
+
+        try {
+            $order->update(['status' => 'RECEIVED']);
+            $this->fail('A purchase order with outstanding quantities must not become RECEIVED.');
+        } catch (\\LogicException $exception) {
+            $this->assertSame(
+                'Received purchase order must have every item fully received.',
+                $exception->getMessage()
+            );
+        }
+
+        $order->refresh();
+        $item->update(['received_quantity' => '2.000']);
+        $order->update(['status' => 'PARTIALLY_RECEIVED']);
+        $this->assertSame('PARTIALLY_RECEIVED', $order->fresh()->status);
+
+        $item->refresh();
+        $item->update(['received_quantity' => '5.000']);
+        $order->update(['status' => 'RECEIVED']);
+
+        $this->assertSame('RECEIVED', $order->fresh()->status);
+        $this->assertSame('5.000', $item->fresh()->received_quantity);
+    }
+
+    public function test_purchase_order_items_must_start_with_zero_received_quantity(): void
+    {
+        ['ingredient' => $ingredient, 'order' => $order] = $this->createDraftOrder();
+
+        try {
+            PurchaseOrderItem::create([
+                'purchase_order_id' => $order->id,
+                'ingredient_id' => $ingredient->id,
+                'ingredient_name_snapshot' => $ingredient->name,
+                'unit_snapshot' => $ingredient->unit,
+                'ordered_quantity' => '5.000',
+                'received_quantity' => '1.000',
+                'unit_cost' => '12500.00',
+                'line_total' => '62500.00',
+            ]);
+
+            $this->fail('A draft purchase order line must not start with received quantity.');
+        } catch (\\LogicException $exception) {
+            $this->assertSame(
+                'Purchase order lines must start with zero received quantity.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertSame(
+            1,
+            PurchaseOrderItem::query()
+                ->where('purchase_order_id', $order->id)
+                ->count()
+        );
     }
 
     public function test_partially_received_order_can_be_cancelled_but_terminal_history_cannot_change(): void
