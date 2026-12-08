@@ -17,6 +17,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Add defensive response headers to API and application responses.
         $middleware->append(\App\Http\Middleware\ApplySecurityHeaders::class);
 
+        // Restrict production Host headers to the canonical APP_URL host.
+        // This prevents untrusted Host values from influencing generated URLs.
+        if (config('app.env') === 'production') {
+            $middleware->trustHosts(subdomains: false);
+        }
+
         // Trust forwarded headers only from explicitly configured proxy IPs/CIDRs.
         // An empty list keeps forwarded client-controlled headers untrusted.
         $trustedProxies = config('trustedproxy.proxies', []);
