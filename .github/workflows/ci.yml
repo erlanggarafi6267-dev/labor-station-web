@@ -148,8 +148,10 @@ jobs:
 
       - name: Verify stock opname migration rollback and reapply
         run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_08_000002_protect_stock_opname_history.php --force
           php artisan migrate:rollback --path=database/migrations/2026_12_03_000001_create_stock_opname_tables.php --force
           php artisan migrate --path=database/migrations/2026_12_03_000001_create_stock_opname_tables.php --force
+          php artisan migrate --path=database/migrations/2026_12_08_000002_protect_stock_opname_history.php --force
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
@@ -220,8 +222,10 @@ jobs:
 
       - name: Verify purchase order migration rollback and reapply
         run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_08_000003_protect_purchase_order_history.php --force
           php artisan migrate:rollback --path=database/migrations/2026_12_02_000007_create_purchase_orders.php --force
           php artisan migrate --path=database/migrations/2026_12_02_000007_create_purchase_orders.php --force
+          php artisan migrate --path=database/migrations/2026_12_08_000003_protect_purchase_order_history.php --force
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
