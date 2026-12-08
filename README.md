@@ -135,6 +135,8 @@ Copy-Item .env.example .env
 php artisan key:generate
 ```
 
+Before creating the initial owner account, set `OWNER_SEED_EMAIL`, `OWNER_SEED_NAME`, and a unique `OWNER_SEED_PASSWORD` of at least 20 characters in `backend/.env`. Do not commit this password or reuse it elsewhere.
+
 Configure the database connection in `backend/.env`:
 
 ```env
@@ -149,10 +151,14 @@ DB_PASSWORD=your_local_database_password
 Create the PostgreSQL database and user before running migrations.
 
 ```bash
-php artisan migrate
+php artisan migrate --force
+
+php artisan db:seed --force
 
 php artisan serve
 ```
+
+After the first owner is created, remove `OWNER_SEED_PASSWORD` from the runtime environment and rebuild any cached configuration. Re-running the seeder will not reset an existing owner password.
 
 Backend development server:
 
