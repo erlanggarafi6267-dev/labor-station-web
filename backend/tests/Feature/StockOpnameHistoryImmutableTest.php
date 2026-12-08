@@ -85,6 +85,8 @@ class StockOpnameHistoryImmutableTest extends TestCase
             );
         }
 
+        // Eloquent retains attempted dirty attributes after an event exception.
+        $item->refresh();
         $item->update(['difference_quantity' => '-1.000']);
 
         $opname->update([
