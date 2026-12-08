@@ -7,6 +7,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Refund extends Model
 {
+    /**
+     * Financial and stock receipt records are immutable source documents.
+     * Corrections must use compensating records, never rewrite history.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (Refund $record): void {
+            throw new \LogicException('Financial and stock receipt records are immutable.');
+        });
+
+        static::deleting(static function (Refund $record): void {
+            throw new \LogicException('Financial and stock receipt records are immutable.');
+        });
+    }
+
     protected $fillable = [
         'transaction_id',
         'processed_by',
