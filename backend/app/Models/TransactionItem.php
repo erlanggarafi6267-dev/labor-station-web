@@ -7,6 +7,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TransactionItem extends Model
 {
+    /**
+     * Sale-time item snapshots are immutable financial history.
+     * Corrections must be recorded as compensating transactions.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (TransactionItem $item): void {
+            throw new \LogicException('Transaction item records are immutable.');
+        });
+
+        static::deleting(static function (TransactionItem $item): void {
+            throw new \LogicException('Transaction item records are immutable.');
+        });
+    }
+
     protected $hidden = [
         'recipe_snapshot',
     ];
