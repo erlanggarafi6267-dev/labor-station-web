@@ -7,6 +7,8 @@ use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -177,10 +179,37 @@ class TransactionController extends Controller
             ],
         ]);
 
-        $transaction = DB::transaction(function () use (
-            $validated,
-            $request
-        ) {
+        Validator::make(
+            ['key' => $request->header('Idempotency-Key')],
+            ['key' => ['required', 'uuid']]
+        )->validate();
+
+        $idempotencyKey = strtolower((string) $request->header('Idempotency-Key'));
+        $requestHash = hash(
+            'sha256',
+            json_encode(
+                $this->canonicalizePayload($validated),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
+            )
+        );
+        $userId = $request->user()->id;
+
+        try {
+            $transaction = DB::transaction(function () use (
+                $validated,
+                $request,
+                $idempotencyKey,
+                $requestHash,
+                $userId
+            ) {
+                DB::table('checkout_idempotency_keys')->insert([
+                    'user_id' => $userId,
+                    'key' => $idempotencyKey,
+                    'request_hash' => $requestHash,
+                    'transaction_id' => null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
             $subtotal = 0;
             $preparedItems = [];
 
@@ -369,8 +398,52 @@ class TransactionController extends Controller
              */
             $transaction->items()->createMany($preparedItems);
 
+            DB::table('checkout_idempotency_keys')
+                ->where('user_id', $userId)
+                ->where('key', $idempotencyKey)
+                ->update([
+                    'transaction_id' => $transaction->id,
+                    'updated_at' => now(),
+                ]);
+
             return $transaction;
-        });
+            });
+        } catch (QueryException $exception) {
+            // A unique-key collision means another request may have completed
+            // this checkout. Re-read only after the failed transaction rolled back.
+            $record = DB::table('checkout_idempotency_keys')
+                ->where('user_id', $userId)
+                ->where('key', $idempotencyKey)
+                ->first();
+
+            if (!$record) {
+                throw $exception;
+            }
+
+            if (!hash_equals((string) $record->request_hash, $requestHash)) {
+                return response()->json([
+                    'message' => 'Idempotency key sudah digunakan untuk payload checkout yang berbeda.',
+                    'code' => 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH',
+                ], 409);
+            }
+
+            if (!$record->transaction_id) {
+                return response()->json([
+                    'message' => 'Checkout dengan key ini belum memiliki hasil yang dapat diputar ulang.',
+                    'code' => 'IDEMPOTENCY_RESULT_UNAVAILABLE',
+                ], 409);
+            }
+
+            $transaction = Transaction::query()->findOrFail($record->transaction_id);
+
+            return response()->json([
+                'message' => 'Transaksi berhasil dibuat.',
+                'data' => $transaction->load([
+                    'items.product',
+                    'payment',
+                ]),
+            ], 201)->header('Idempotency-Replayed', 'true');
+        }
 
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
@@ -378,6 +451,28 @@ class TransactionController extends Controller
                 'items.product',
                 'payment',
             ]),
-        ], 201);
+        ], 201)->header('Idempotency-Replayed', 'false');
+    }
+
+    /**
+     * Normalize associative keys before hashing so equivalent JSON key order
+     * does not create a different idempotency fingerprint.
+     *
+     * @param array<mixed> $payload
+     * @return array<mixed>
+     */
+    private function canonicalizePayload(array $payload): array
+    {
+        foreach ($payload as $key => $value) {
+            if (is_array($value)) {
+                $payload[$key] = $this->canonicalizePayload($value);
+            }
+        }
+
+        if (!array_is_list($payload)) {
+            ksort($payload);
+        }
+
+        return $payload;
     }
 }
