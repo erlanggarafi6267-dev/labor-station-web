@@ -258,6 +258,76 @@ return new class extends Migration
         SQL);
 
         DB::unprepared(<<<'SQL'
+            CREATE OR REPLACE FUNCTION enforce_purchase_order_receipt_state_consistency()
+            RETURNS trigger
+            LANGUAGE plpgsql
+            AS $function$
+            DECLARE
+                target_order_id BIGINT;
+                target_status VARCHAR(24);
+                item_count BIGINT;
+                received_item_count BIGINT;
+                outstanding_item_count BIGINT;
+            BEGIN
+                IF TG_TABLE_NAME = 'purchase_orders' THEN
+                    target_order_id := NEW.id;
+                ELSIF TG_OP = 'DELETE' THEN
+                    target_order_id := OLD.purchase_order_id;
+                ELSE
+                    target_order_id := NEW.purchase_order_id;
+                END IF;
+
+                SELECT status
+                INTO target_status
+                FROM purchase_orders
+                WHERE id = target_order_id;
+
+                IF NOT FOUND THEN
+                    RETURN NULL;
+                END IF;
+
+                SELECT
+                    COUNT(*),
+                    COUNT(*) FILTER (WHERE received_quantity > 0),
+                    COUNT(*) FILTER (WHERE received_quantity < ordered_quantity)
+                INTO
+                    item_count,
+                    received_item_count,
+                    outstanding_item_count
+                FROM purchase_order_items
+                WHERE purchase_order_id = target_order_id;
+
+                IF target_status = 'DRAFT' THEN
+                    IF received_item_count > 0 THEN
+                        RAISE EXCEPTION 'Draft purchase order cannot contain received quantities'
+                            USING ERRCODE = '23514';
+                    END IF;
+                ELSIF target_status = 'APPROVED' THEN
+                    IF item_count = 0 OR received_item_count > 0 THEN
+                        RAISE EXCEPTION 'Approved purchase order must have items and no received quantities'
+                            USING ERRCODE = '23514';
+                    END IF;
+                ELSIF target_status = 'PARTIALLY_RECEIVED' THEN
+                    IF item_count = 0
+                        OR received_item_count = 0
+                        OR outstanding_item_count = 0
+                    THEN
+                        RAISE EXCEPTION 'Partially received purchase order must contain received and outstanding quantities'
+                            USING ERRCODE = '23514';
+                    END IF;
+                ELSIF target_status = 'RECEIVED' THEN
+                    IF item_count = 0 OR outstanding_item_count > 0 THEN
+                        RAISE EXCEPTION 'Received purchase order must have every item fully received'
+                            USING ERRCODE = '23514';
+                    END IF;
+                END IF;
+
+                RETURN NULL;
+            END;
+            $function$;
+        SQL);
+
+        DB::unprepared(<<<'SQL'
             CREATE OR REPLACE FUNCTION prevent_purchase_order_history_truncate()
             RETURNS trigger
             LANGUAGE plpgsql
@@ -267,6 +337,21 @@ return new class extends Migration
                     USING ERRCODE = '55000';
             END;
             $function$;
+        SQL);
+
+        DB::unprepared(<<<'SQL'
+            CREATE CONSTRAINT TRIGGER "po_receipt_state_order"
+            AFTER INSERT OR UPDATE ON purchase_orders
+            DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION enforce_purchase_order_receipt_state_consistency()
+        SQL);
+        DB::unprepared(<<<'SQL'
+            CREATE CONSTRAINT TRIGGER "po_receipt_state_item"
+            AFTER INSERT OR UPDATE OR DELETE ON purchase_order_items
+            DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION enforce_purchase_order_receipt_state_consistency()
         SQL);
 
         DB::unprepared(
@@ -293,6 +378,8 @@ return new class extends Migration
             return;
         }
 
+        DB::unprepared('DROP TRIGGER IF EXISTS "po_receipt_state_item" ON "purchase_order_items"');
+        DB::unprepared('DROP TRIGGER IF EXISTS "po_receipt_state_order" ON "purchase_orders"');
         DB::unprepared('DROP TRIGGER IF EXISTS "po_items_trunc" ON "purchase_order_items"');
         DB::unprepared('DROP TRIGGER IF EXISTS "po_document_trunc" ON "purchase_orders"');
         DB::unprepared('DROP TRIGGER IF EXISTS "po_items_mut" ON "purchase_order_items"');
@@ -300,6 +387,7 @@ return new class extends Migration
 
         DB::statement('ALTER TABLE purchase_orders DROP CONSTRAINT IF EXISTS purchase_orders_lifecycle_check');
 
+        DB::unprepared('DROP FUNCTION IF EXISTS enforce_purchase_order_receipt_state_consistency()');
         DB::unprepared('DROP FUNCTION IF EXISTS prevent_purchase_order_history_truncate()');
         DB::unprepared('DROP FUNCTION IF EXISTS prevent_purchase_order_item_mutation()');
         DB::unprepared('DROP FUNCTION IF EXISTS prevent_purchase_order_document_mutation()');
