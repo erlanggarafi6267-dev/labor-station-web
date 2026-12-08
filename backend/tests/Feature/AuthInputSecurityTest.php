@@ -33,10 +33,11 @@ class AuthInputSecurityTest extends TestCase
             ->where('email', 'staff@example.test')
             ->firstOrFail();
 
-        $this->postJson('/api/login', [
-            'email' => 'staff@example.test',
-            'password' => 'correct-password',
-        ])
+        $this->withHeader('Origin', 'http://localhost:3000')
+            ->postJson('/api/login', [
+                'email' => 'staff@example.test',
+                'password' => 'correct-password',
+            ])
             ->assertOk()
             ->assertJsonPath('user.id', $user->id)
             ->assertJsonMissingPath('token');
@@ -50,10 +51,11 @@ class AuthInputSecurityTest extends TestCase
 
     public function test_logout_invalidates_the_authenticated_session(): void
     {
-        $this->postJson('/api/login', [
-            'email' => 'staff@example.test',
-            'password' => 'correct-password',
-        ])->assertOk();
+        $this->withHeader('Origin', 'http://localhost:3000')
+            ->postJson('/api/login', [
+                'email' => 'staff@example.test',
+                'password' => 'correct-password',
+            ])->assertOk();
 
         $this->postJson('/api/logout')
             ->assertOk();
