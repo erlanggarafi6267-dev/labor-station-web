@@ -383,14 +383,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc', 'supplier_name_history_mut'));")
+          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc', 'po_receipt_state_order', 'po_receipt_state_item', 'supplier_name_history_mut'));")
 
-          if [ "$TRIGGER_COUNT" -ne 31 ]; then
-            echo "Expected 31 immutable ledger, stock-opname, purchase-order, and supplier-history triggers, found $TRIGGER_COUNT."
+          if [ "$TRIGGER_COUNT" -ne 33 ]; then
+            echo "Expected 33 immutable ledger, stock-opname, purchase-order, receipt-state, and supplier-history triggers, found $TRIGGER_COUNT."
             exit 1
           fi
 
-          echo "Verified append-only ledgers, stock-opname/purchase-order lifecycle guards, and supplier identity protection."
+          echo "Verified append-only ledgers, stock-opname/purchase-order lifecycle and receipt-state guards, and supplier identity protection."
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Immutable Usage Ledger', 'ci-immutable-usage-ledger@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-USAGE-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
@@ -580,6 +580,31 @@ jobs:
           fi
           grep -Eq "Purchase order records cannot be truncated|Inventory usage ledger records are immutable" /tmp/purchase-order-truncate-check.log
 
+          RECEIPT_STATE_PO_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_orders (po_number, idempotency_key, request_hash, supplier_id, status, ordered_at, subtotal, created_by, created_at, updated_at) VALUES ('CI-PO-RECEIPT-STATE', 'ci-po-receipt-state-key', repeat('g', 64), ${SUPPLIER_ID}, 'DRAFT', CURRENT_DATE, 25000, ${USER_ID}, NOW(), NOW()) RETURNING id;")
+          RECEIPT_STATE_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_order_items (purchase_order_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, ordered_quantity, received_quantity, unit_cost, line_total, created_at, updated_at) VALUES (${RECEIPT_STATE_PO_ID}, ${INGREDIENT_ID}, 'CI Receipt State Ingredient', 'unit', 5, 0, 5000, 25000, NOW(), NOW()) RETURNING id;")
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'APPROVED', approved_by = ${USER_ID}, approved_at = NOW(), updated_at = NOW() WHERE id = ${RECEIPT_STATE_PO_ID};"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'PARTIALLY_RECEIVED' WHERE id = ${RECEIPT_STATE_PO_ID};" > /tmp/purchase-order-partial-without-items-check.log 2>&1; then
+            echo "Purchase order partial status without received quantities unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Partially received purchase order must contain received and outstanding quantities" /tmp/purchase-order-partial-without-items-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_order_items SET received_quantity = 2 WHERE id = ${RECEIPT_STATE_ITEM_ID};" > /tmp/purchase-order-receipt-without-state-check.log 2>&1; then
+            echo "Purchase order receipt quantity without status transition unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Approved purchase order must have items and no received quantities" /tmp/purchase-order-receipt-without-state-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE purchase_order_items SET received_quantity = 2, updated_at = NOW() WHERE id = ${RECEIPT_STATE_ITEM_ID}; UPDATE purchase_orders SET status = 'PARTIALLY_RECEIVED', updated_at = NOW() WHERE id = ${RECEIPT_STATE_PO_ID}; COMMIT;"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'RECEIVED' WHERE id = ${RECEIPT_STATE_PO_ID};" > /tmp/purchase-order-received-incomplete-check.log 2>&1; then
+            echo "Incomplete purchase order marked RECEIVED unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Received purchase order must have every item fully received" /tmp/purchase-order-received-incomplete-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE purchase_order_items SET received_quantity = 5, updated_at = NOW() WHERE id = ${RECEIPT_STATE_ITEM_ID}; UPDATE purchase_orders SET status = 'RECEIVED', updated_at = NOW() WHERE id = ${RECEIPT_STATE_PO_ID}; COMMIT;"
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
         env:
