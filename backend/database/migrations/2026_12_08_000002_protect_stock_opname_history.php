@@ -40,6 +40,12 @@ return new class extends Migration
                         USING ERRCODE = '55000';
                 END IF;
 
+                -- Let the named table CHECK constraint reject unsupported status
+                -- values so callers receive the canonical database integrity error.
+                IF NEW.status NOT IN ('DRAFT', 'FINALIZED', 'CANCELLED') THEN
+                    RETURN NEW;
+                END IF;
+
                 IF NEW.status NOT IN ('FINALIZED', 'CANCELLED') THEN
                     RAISE EXCEPTION 'Stock opname drafts may only transition to FINALIZED or CANCELLED'
                         USING ERRCODE = '55000';
