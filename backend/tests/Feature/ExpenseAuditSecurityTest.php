@@ -153,4 +153,61 @@ class ExpenseAuditSecurityTest extends TestCase
                 ->metadata['before']['description']
         );
     }
+
+    public function test_expense_update_records_before_and_after_audit_snapshots(): void
+    {
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Old description',
+            'amount' => 50000,
+            'expense_date' => '2026-12-08',
+            'notes' => 'Old note',
+        ]);
+
+        $this->putJson('/api/expenses/' . $expense->id, [
+            'description' => 'Updated description',
+            'amount' => 65000,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('expenses', [
+            'id' => $expense->id,
+            'description' => 'Updated description',
+            'amount' => 65000,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'UPDATE_EXPENSE')
+            ->firstOrFail();
+
+        $this->assertSame('Old description', $audit->metadata['before']['description']);
+        $this->assertSame(50000, $audit->metadata['before']['amount']);
+        $this->assertSame('Updated description', $audit->metadata['after']['description']);
+        $this->assertSame(65000, $audit->metadata['after']['amount']);
+    }
+
+    public function test_inactive_category_cannot_be_assigned_during_expense_update(): void
+    {
+        $inactiveCategory = ExpenseCategory::create([
+            'name' => 'Archived',
+            'slug' => 'archived',
+            'is_active' => false,
+        ]);
+
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Existing expense',
+            'amount' => 50000,
+            'expense_date' => '2026-12-08',
+        ]);
+
+        $this->putJson('/api/expenses/' . $expense->id, [
+            'expense_category_id' => $inactiveCategory->id,
+        ])->assertUnprocessable();
+
+        $this->assertSame($this->category->id, $expense->fresh()->expense_category_id);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
