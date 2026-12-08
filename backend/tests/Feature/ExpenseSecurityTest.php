@@ -563,4 +563,55 @@ class ExpenseSecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+    public function test_controller_denies_expense_reads_without_permission_when_permission_middleware_is_bypassed(): void
+    {
+        $owner = $this->createUser(
+            'expense-read-seed@example.com'
+        );
+        $viewer = $this->createUser(
+            'expense-read-denied@example.com',
+            'Staff',
+            'staff'
+        );
+        $category = $this->createCategory();
+        $expense = $this->createExpense($owner, $category);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->getJson('/api/expenses')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->getJson("/api/expenses/{$expense->id}")
+            ->assertForbidden();
+    }
+
+    public function test_controller_allows_expense_reads_with_explicit_view_permission(): void
+    {
+        $owner = $this->createUser(
+            'expense-read-owner@example.com'
+        );
+        $viewer = $this->createUser(
+            'expense-read-allowed@example.com',
+            'Staff',
+            'staff',
+            ['expense.view']
+        );
+        $category = $this->createCategory();
+        $expense = $this->createExpense($owner, $category);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->getJson('/api/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->getJson("/api/expenses/{$expense->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $expense->id);
+    }
+
 }
