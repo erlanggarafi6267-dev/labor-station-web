@@ -60,9 +60,12 @@ class AuthInputSecurityTest extends TestCase
         $this->postJson('/api/logout')
             ->assertOk();
 
-        $this->getJson('/api/me')
-            ->assertUnauthorized();
-
+        $this->assertGuest('web');
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => User::query()->where('email', 'staff@example.test')->value('id'),
+            'action' => 'LOGOUT',
+            'entity_type' => 'AUTH',
+        ]);
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
