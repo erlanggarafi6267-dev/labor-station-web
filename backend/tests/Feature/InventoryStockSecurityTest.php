@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
@@ -96,7 +97,7 @@ class InventoryStockSecurityTest extends TestCase
             'stock_after' => '250.000',
         ]);
 
-        $audit = \\App\\Models\\AuditLog::where('action', 'CREATE_INGREDIENT')
+        $audit = AuditLog::where('action', 'CREATE_INGREDIENT')
             ->where('entity_id', $ingredient->id)
             ->firstOrFail();
 
@@ -121,7 +122,7 @@ class InventoryStockSecurityTest extends TestCase
             ])
             ->assertOk();
 
-        $updateAudit = \\App\\Models\\AuditLog::where('action', 'UPDATE_INGREDIENT')
+        $updateAudit = AuditLog::where('action', 'UPDATE_INGREDIENT')
             ->where('entity_id', $this->ingredient->id)
             ->firstOrFail();
 
@@ -134,7 +135,7 @@ class InventoryStockSecurityTest extends TestCase
 
         $this->assertFalse($this->ingredient->fresh()->is_active);
 
-        $deactivationAudit = \\App\\Models\\AuditLog::where('action', 'DEACTIVATE_INGREDIENT')
+        $deactivationAudit = AuditLog::where('action', 'DEACTIVATE_INGREDIENT')
             ->where('entity_id', $this->ingredient->id)
             ->firstOrFail();
 
