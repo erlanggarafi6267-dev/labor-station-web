@@ -17,6 +17,31 @@ return new class extends Migration
             LANGUAGE plpgsql
             AS $function$
             BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    -- Preserve the legacy CHECK constraint for invalid enum values.
+                    IF NEW.status NOT IN (
+                        'DRAFT',
+                        'APPROVED',
+                        'PARTIALLY_RECEIVED',
+                        'RECEIVED',
+                        'CANCELLED'
+                    ) THEN
+                        RETURN NEW;
+                    END IF;
+
+                    IF NEW.status <> 'DRAFT'
+                        OR NEW.approved_by IS NOT NULL
+                        OR NEW.approved_at IS NOT NULL
+                        OR NEW.cancelled_by IS NOT NULL
+                        OR NEW.cancelled_at IS NOT NULL
+                    THEN
+                        RAISE EXCEPTION 'Purchase order records must start as a draft without lifecycle metadata'
+                            USING ERRCODE = '55000';
+                    END IF;
+
+                    RETURN NEW;
+                END IF;
+
                 IF TG_OP = 'DELETE' THEN
                     RAISE EXCEPTION 'Purchase order records cannot be deleted'
                         USING ERRCODE = '55000';
@@ -195,6 +220,36 @@ return new class extends Migration
             $function$;
         SQL);
 
+        DB::statement(<<<'SQL'
+            ALTER TABLE purchase_orders
+            ADD CONSTRAINT purchase_orders_lifecycle_check
+            CHECK (
+                (
+                    status = 'DRAFT'
+                    AND approved_by IS NULL
+                    AND approved_at IS NULL
+                    AND cancelled_by IS NULL
+                    AND cancelled_at IS NULL
+                )
+                OR (
+                    status IN ('APPROVED', 'PARTIALLY_RECEIVED', 'RECEIVED')
+                    AND approved_by IS NOT NULL
+                    AND approved_at IS NOT NULL
+                    AND cancelled_by IS NULL
+                    AND cancelled_at IS NULL
+                )
+                OR (
+                    status = 'CANCELLED'
+                    AND (
+                        (approved_by IS NULL AND approved_at IS NULL)
+                        OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)
+                    )
+                    AND cancelled_by IS NOT NULL
+                    AND cancelled_at IS NOT NULL
+                )
+            )
+        SQL);
+
         DB::unprepared(<<<'SQL'
             CREATE OR REPLACE FUNCTION prevent_purchase_order_history_truncate()
             RETURNS trigger
@@ -208,7 +263,7 @@ return new class extends Migration
         SQL);
 
         DB::unprepared(
-            'CREATE TRIGGER "po_document_mut" BEFORE UPDATE OR DELETE ON "purchase_orders" '
+            'CREATE TRIGGER "po_document_mut" BEFORE INSERT OR UPDATE OR DELETE ON "purchase_orders" '
             . 'FOR EACH ROW EXECUTE FUNCTION prevent_purchase_order_document_mutation()'
         );
         DB::unprepared(
@@ -235,6 +290,8 @@ return new class extends Migration
         DB::unprepared('DROP TRIGGER IF EXISTS "po_document_trunc" ON "purchase_orders"');
         DB::unprepared('DROP TRIGGER IF EXISTS "po_items_mut" ON "purchase_order_items"');
         DB::unprepared('DROP TRIGGER IF EXISTS "po_document_mut" ON "purchase_orders"');
+
+        DB::statement('ALTER TABLE purchase_orders DROP CONSTRAINT IF EXISTS purchase_orders_lifecycle_check');
 
         DB::unprepared('DROP FUNCTION IF EXISTS prevent_purchase_order_history_truncate()');
         DB::unprepared('DROP FUNCTION IF EXISTS prevent_purchase_order_item_mutation()');
