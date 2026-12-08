@@ -201,4 +201,28 @@ class CategoryAuthorizationTest extends TestCase
     }
 
 
+
+    public function test_category_reads_recheck_manage_permission_when_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser('category-read-bypass@example.com');
+        $category = $this->createCategory();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/categories')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson("/api/owner/categories/{$category->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('categories', [
+            'id' => $category->id,
+            'name' => 'Minuman Test',
+        ]);
+    }
+
+
 }
+
