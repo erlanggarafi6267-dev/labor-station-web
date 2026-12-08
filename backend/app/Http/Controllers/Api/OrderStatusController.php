@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Transaction;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -81,6 +82,18 @@ class OrderStatusController extends Controller
             }
 
             $transaction->update($updates);
+
+            AuditLog::create([
+                'user_id' => request()->user()->id,
+                'action' => 'UPDATE_ORDER_STATUS',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'before' => $currentStatus,
+                    'after' => $newStatus,
+                ],
+                'created_at' => now(),
+            ]);
 
             return $transaction;
         });
