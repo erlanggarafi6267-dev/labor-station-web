@@ -246,6 +246,10 @@ class StockOpnameController extends Controller
                 return $this->loadOpname($opname->id);
             }, 3);
         } catch (QueryException $exception) {
+            // The idempotency fallback reads an existing opname after the
+            // failed transaction; permission may have changed in the meantime.
+            $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
             $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
 
             if (!in_array($sqlState, ['23000', '23505'], true)) {
