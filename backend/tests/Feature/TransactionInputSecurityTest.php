@@ -142,6 +142,13 @@ class TransactionInputSecurityTest extends TestCase
         $this->assertDatabaseCount('transactions', 1);
         $this->assertDatabaseCount('transaction_items', 1);
         $this->assertDatabaseCount('checkout_idempotency_keys', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $this->owner->id,
+            'action' => 'CREATE_TRANSACTION',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transactionId,
+        ]);
         $this->assertDatabaseHas('checkout_idempotency_keys', [
             'user_id' => $this->owner->id,
             'idempotency_key' => $key,
@@ -178,6 +185,7 @@ class TransactionInputSecurityTest extends TestCase
         $this->assertDatabaseCount('transactions', 1);
         $this->assertDatabaseCount('transaction_items', 1);
         $this->assertDatabaseCount('checkout_idempotency_keys', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
     }
 
     public function test_checkout_idempotency_key_is_scoped_to_the_authenticated_user(): void
