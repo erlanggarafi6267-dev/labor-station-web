@@ -438,7 +438,7 @@ class TransactionController extends Controller
                     ]);
 
             return $transaction;
-            });
+            }, 3);
         } catch (QueryException $exception) {
             // A unique-key collision means another request may have completed
             // this checkout. Re-read only after the failed transaction rolled back.
