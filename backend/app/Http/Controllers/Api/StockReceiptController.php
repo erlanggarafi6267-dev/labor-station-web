@@ -752,6 +752,14 @@ class StockReceiptController extends Controller
                 ]);
             }, 3);
         } catch (QueryException $exception) {
+            // The idempotency fallback reads an existing receipt after the
+            // failed transaction. Re-check permissions before that read.
+            $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
+            if ($purchaseOrderId !== null) {
+                $this->authorizeInventoryPermission($request, 'purchase_order.view');
+            }
+
             $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
 
             if (in_array($sqlState, ['23000', '23505'], true)) {
@@ -788,7 +796,11 @@ class StockReceiptController extends Controller
 
         return response()->json([
             'message' => 'Penerimaan stok berhasil dicatat dan saldo bahan baku diperbarui.',
-            'data' => $this->receiptPayload($receipt, true, true),
+            'data' => $this->receiptPayload(
+                $receipt,
+                true,
+                $this->canViewCosts($request)
+            ),
         ], 201);
     }
 
