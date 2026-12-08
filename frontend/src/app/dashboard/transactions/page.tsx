@@ -101,12 +101,25 @@ const createUuidV4 = (): string => {
 const fingerprintCheckoutPayload = async (
   payload: Record<string, unknown>
 ): Promise<string> => {
-  const bytes = new TextEncoder().encode(JSON.stringify(payload));
-  const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+  const serialized = JSON.stringify(payload);
 
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0")
-  ).join("");
+  if (window.crypto.subtle) {
+    const bytes = new TextEncoder().encode(serialized);
+    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+
+    return Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("");
+  }
+
+  // This is only a local retry fingerprint, never a security decision.
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
 export default function TransactionsPage() {
