@@ -105,8 +105,8 @@ public function updateStatus(Request $request, string $id): JsonResponse
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
-                            ->where('invoice_number', 'ILIKE', "%{$search}%")
-                            ->orWhere('customer_name', 'ILIKE', "%{$search}%");
+                            ->whereLike('invoice_number', "%{$search}%")
+                            ->orWhereLike('customer_name', "%{$search}%");
                     });
                 }
             )
