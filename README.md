@@ -209,6 +209,12 @@ Environment files are maintained locally and must not be committed to Git.
 - Frontend environment variables — Configure according to the frontend API integration.
 - `.env.example` — Backend environment configuration template.
 
+### Session authentication deployment
+
+The browser application uses Laravel Sanctum's stateful session authentication, not bearer tokens stored in browser storage. Login initializes the CSRF cookie, and API requests must send credentials.
+
+For local development, keep the frontend and API on the same host name (for example, `localhost`) and list the frontend host/port in `SANCTUM_STATEFUL_DOMAINS`. For production, use HTTPS and retain `SESSION_SECURE_COOKIE=true`. When the frontend and API use subdomains of the same parent domain, set `SESSION_DOMAIN` to that parent (for example, `.example.com`), set `SANCTUM_STATEFUL_DOMAINS` to the frontend hostname, and add the exact frontend origin to `CORS_ALLOWED_ORIGINS`. Prefer same-site subdomains or a same-origin reverse proxy; do not rely on third-party cookies across unrelated sites.
+
 ## Documentation
 
 Technical documentation is available in the `documentation/` directory.
