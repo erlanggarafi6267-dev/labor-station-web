@@ -1,14 +1,14 @@
 <?php
 
-namespace Tests\\Feature;
+namespace Tests\Feature;
 
-use App\\Models\\Ingredient;
-use App\\Models\\Role;
-use App\\Models\\StockMovement;
-use App\\Models\\User;
-use App\\Support\\InventoryStockLedgerReconciler;
-use Illuminate\\Foundation\\Testing\\RefreshDatabase;
-use Tests\\TestCase;
+use App\Models\Ingredient;
+use App\Models\Role;
+use App\Models\StockMovement;
+use App\Models\User;
+use App\Support\InventoryStockLedgerReconciler;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
 
 class InventoryStockLedgerReconcilerTest extends TestCase
 {
