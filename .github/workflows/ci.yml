@@ -280,7 +280,7 @@ jobs:
 
       - name: Verify stock movement migration rollback and reapply
         run: |
-          php artisan migrate:rollback --step=1 --force
+          php artisan migrate:rollback --path=database/migrations/2026_12_04_000001_make_stock_movements_append_only.php --force
           php artisan migrate --path=database/migrations/2026_12_04_000001_make_stock_movements_append_only.php --force
         env:
           APP_ENV: testing
