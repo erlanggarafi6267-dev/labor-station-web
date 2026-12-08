@@ -539,7 +539,7 @@ jobs:
           grep -q "Purchase order line snapshots are immutable" /tmp/purchase-order-item-snapshot-check.log
 
           # Partial receipts may only increase received_quantity.
-          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_order_items SET received_quantity = 2, updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ITEM_ID};"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE purchase_order_items SET received_quantity = 2, updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ITEM_ID}; UPDATE purchase_orders SET status = 'PARTIALLY_RECEIVED', updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID}; COMMIT;"
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_order_items SET received_quantity = 1 WHERE id = ${PURCHASE_ORDER_ITEM_ID};" > /tmp/purchase-order-received-decrease-check.log 2>&1; then
             echo "Purchase order received quantity decrease unexpectedly succeeded."
@@ -547,7 +547,6 @@ jobs:
           fi
           grep -q "Purchase order line snapshots are immutable and received quantity cannot decrease" /tmp/purchase-order-received-decrease-check.log
 
-          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'PARTIALLY_RECEIVED', updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID};"
           psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'CANCELLED', cancelled_by = ${USER_ID}, cancelled_at = NOW(), updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID};"
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET notes = 'Rewritten after cancellation' WHERE id = ${PURCHASE_ORDER_ID};" > /tmp/purchase-order-terminal-update-check.log 2>&1; then
