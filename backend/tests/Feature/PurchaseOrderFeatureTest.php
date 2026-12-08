@@ -484,4 +484,51 @@ class PurchaseOrderFeatureTest extends TestCase
             ->assertJsonMissingPath('data.items.0.line_total');
     }
 
+
+    public function test_purchase_order_controller_rechecks_permissions_when_permission_middleware_is_bypassed(): void
+    {
+        $manager = $this->createUser('po-controller-seed@example.com', [
+            'purchase_order.manage',
+        ]);
+        $unauthorized = $this->createUser('po-controller-denied@example.com');
+        $supplier = $this->createSupplier($manager);
+        $ingredient = $this->createIngredient();
+
+        $created = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
+            ->assertCreated();
+        $orderId = $created->json('data.id');
+
+        $middleware = \\App\\Http\\Middleware\\EnsureUserHasPermission::class;
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->getJson('/api/purchase-orders')
+            ->assertForbidden();
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->getJson("/api/purchase-orders/{$orderId}")
+            ->assertForbidden();
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->postJson('/api/purchase-orders', $this->orderPayload($supplier, $ingredient))
+            ->assertForbidden();
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->patchJson("/api/purchase-orders/{$orderId}/approve")
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('purchase_orders', 1);
+        $this->assertDatabaseHas('purchase_orders', [
+            'id' => $orderId,
+            'status' => 'DRAFT',
+            'approved_by' => null,
+        ]);
+    }
+
+
 }
+
