@@ -26,7 +26,7 @@ if (config('app.env') === 'production') {
             : '';
         $isIpAddress = $host !== ''
             && filter_var($host, FILTER_VALIDATE_IP) !== false;
-        $isDnsHost = (bool) preg_match(
+        $isDnsHost = !$isIpAddress && (bool) preg_match(
             '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
             $host
         );
@@ -38,7 +38,7 @@ if (config('app.env') === 'production') {
 
         if (
             !is_array($parts)
-            || (!$isIpAddress && !$isDnsHost)
+            || !$isDnsHost
             || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
             || empty($parts['host'])
             || isset($parts['user'])
