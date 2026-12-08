@@ -75,6 +75,8 @@ class StockOpnameHistoryImmutableTest extends TestCase
             );
         }
 
+        $opname->refresh();
+
         try {
             $item->update(['counted_quantity' => '4.500']);
             $this->fail('Stock opname counted quantity should be immutable.');
