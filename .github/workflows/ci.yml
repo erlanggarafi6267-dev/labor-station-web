@@ -68,6 +68,9 @@ jobs:
           npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
           node -e "const r=require(process.env.RUNNER_TEMP + '/npm-audit.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, vulnerabilities:Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,range:v.range,via:v.via.map(x=>typeof x==='string'?x:{name:x.name,title:x.title,range:x.range,url:x.url}),fixAvailable:v.fixAvailable}))},null,2))"
 
+      - name: Dependency security gate
+        run: npm audit --audit-level=high
+
       - name: Lint
         run: npm run lint
 
