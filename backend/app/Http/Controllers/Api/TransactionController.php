@@ -210,201 +210,201 @@ class TransactionController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
-            $subtotal = 0;
-            $preparedItems = [];
+                $subtotal = 0;
+                $preparedItems = [];
 
-            foreach ($validated['items'] as $index => $item) {
-                $temperature = $item['temperature'] ?? null;
-
-                /*
-                 * ITEM KATALOG
-                 */
-                if ($item['item_type'] === 'CATALOG') {
-                    // Serialize checkout against product archival/status changes.
-                    // Product management mutations lock this same row.
-                    $product = Product::query()
-                        ->where('is_active', true)
-                        ->lockForUpdate()
-                        ->find($item['product_id']);
-
-                    if (!$product) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.product_id" => [
-                                'Produk tidak ditemukan atau sedang tidak aktif.',
-                            ],
-                        ]);
-                    }
+                foreach ($validated['items'] as $index => $item) {
+                    $temperature = $item['temperature'] ?? null;
 
                     /*
-                     * VALIDASI PILIHAN SUHU
+                     * ITEM KATALOG
                      */
-                    $allowedTemperatures =
-                        $product->temperature_options ?? [];
+                    if ($item['item_type'] === 'CATALOG') {
+                        // Serialize checkout against product archival/status changes.
+                        // Product management mutations lock this same row.
+                        $product = Product::query()
+                            ->where('is_active', true)
+                            ->lockForUpdate()
+                            ->find($item['product_id']);
 
-                    if (!is_array($allowedTemperatures)) {
-                        $allowedTemperatures = [];
-                    }
-
-                    if (count($allowedTemperatures) > 0) {
-                        if ($temperature === null) {
+                        if (!$product) {
                             throw ValidationException::withMessages([
-                                "items.{$index}.temperature" => [
-                                    "Silakan pilih suhu untuk produk {$product->name}.",
+                                "items.{$index}.product_id" => [
+                                    'Produk tidak ditemukan atau sedang tidak aktif.',
                                 ],
                             ]);
                         }
 
-                        if (
-                            !in_array(
-                                $temperature,
-                                $allowedTemperatures,
-                                true
+                        /*
+                         * VALIDASI PILIHAN SUHU
+                         */
+                        $allowedTemperatures =
+                            $product->temperature_options ?? [];
+
+                        if (!is_array($allowedTemperatures)) {
+                            $allowedTemperatures = [];
+                        }
+
+                        if (count($allowedTemperatures) > 0) {
+                            if ($temperature === null) {
+                                throw ValidationException::withMessages([
+                                    "items.{$index}.temperature" => [
+                                        "Silakan pilih suhu untuk produk {$product->name}.",
+                                    ],
+                                ]);
+                            }
+
+                            if (
+                                !in_array(
+                                    $temperature,
+                                    $allowedTemperatures,
+                                    true
+                                )
+                            ) {
+                                throw ValidationException::withMessages([
+                                    "items.{$index}.temperature" => [
+                                        "Pilihan suhu tidak tersedia untuk produk {$product->name}.",
+                                    ],
+                                ]);
+                            }
+                        } elseif ($temperature !== null) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.temperature" => [
+                                    "Produk {$product->name} tidak memiliki pilihan suhu.",
+                                ],
+                            ]);
+                        }
+
+                        /*
+                         * AMBIL HARGA SESUAI CHANNEL
+                         */
+                        $price = ProductPrice::query()
+                            ->where('product_id', $product->id)
+                            ->where(
+                                'sales_channel',
+                                $validated['sales_channel']
                             )
-                        ) {
+                            ->where('is_active', true)
+                            ->lockForUpdate()
+                            ->first();
+
+                        if (!$price) {
                             throw ValidationException::withMessages([
-                                "items.{$index}.temperature" => [
-                                    "Pilihan suhu tidak tersedia untuk produk {$product->name}.",
+                                "items.{$index}.product_id" => [
+                                    'Harga produk tidak tersedia untuk channel penjualan ini.',
                                 ],
                             ]);
                         }
-                    } elseif ($temperature !== null) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.temperature" => [
-                                "Produk {$product->name} tidak memiliki pilihan suhu.",
-                            ],
-                        ]);
+
+                        $productId = $product->id;
+                        $productName = $product->name;
+                        $unitPrice = (int) $price->price;
                     }
 
                     /*
-                     * AMBIL HARGA SESUAI CHANNEL
+                     * ITEM MANUAL
                      */
-                    $price = ProductPrice::query()
-                        ->where('product_id', $product->id)
-                        ->where(
-                            'sales_channel',
-                            $validated['sales_channel']
-                        )
-                        ->where('is_active', true)
-                        ->lockForUpdate()
-                        ->first();
+                    else {
+                        if ($temperature !== null) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.temperature" => [
+                                    'Item manual tidak memiliki pilihan suhu.',
+                                ],
+                            ]);
+                        }
 
-                    if (!$price) {
+                        $productId = null;
+                        $productName = $item['name'];
+                        $unitPrice = (int) $item['unit_price'];
+                    }
+
+                    /*
+                     * HITUNG SUBTOTAL ITEM
+                     */
+                    $quantity = (int) $item['quantity'];
+
+                    // Guard multiplication before it can overflow PHP_INT_MAX
+                    // (the signed BIGINT ceiling used by the transaction schema).
+                    if ($unitPrice > intdiv(PHP_INT_MAX, $quantity)) {
                         throw ValidationException::withMessages([
-                            "items.{$index}.product_id" => [
-                                'Harga produk tidak tersedia untuk channel penjualan ini.',
+                            "items.{$index}.unit_price" => [
+                                'Nilai harga dan jumlah item terlalu besar.',
                             ],
                         ]);
                     }
 
-                    $productId = $product->id;
-                    $productName = $product->name;
-                    $unitPrice = (int) $price->price;
-                }
+                    $lineSubtotal = $unitPrice * $quantity;
 
-                /*
-                 * ITEM MANUAL
-                 */
-                else {
-                    if ($temperature !== null) {
+                    if ($lineSubtotal > PHP_INT_MAX - $subtotal) {
                         throw ValidationException::withMessages([
-                            "items.{$index}.temperature" => [
-                                'Item manual tidak memiliki pilihan suhu.',
+                            'items' => [
+                                'Total transaksi terlalu besar.',
                             ],
                         ]);
                     }
 
-                    $productId = null;
-                    $productName = $item['name'];
-                    $unitPrice = (int) $item['unit_price'];
+                    $subtotal += $lineSubtotal;
+
+                    /*
+                     * SIAPKAN DATA ITEM
+                     */
+                    $preparedItems[] = [
+                        'product_id' => $productId,
+                        'item_type' => $item['item_type'],
+                        'temperature' => $temperature,
+                        'product_name_snapshot' => $productName,
+                        'unit_price' => $unitPrice,
+                        'quantity' => $quantity,
+                        'subtotal' => $lineSubtotal,
+                    ];
                 }
 
                 /*
-                 * HITUNG SUBTOTAL ITEM
+                 * BUAT TRANSAKSI
                  */
-                $quantity = (int) $item['quantity'];
+                $transaction = Transaction::create([
+                    'invoice_number' => 'LS-' .
+                        now()->format('YmdHis') . '-' .
+                        Str::upper(Str::random(6)),
 
-                // Guard multiplication before it can overflow PHP_INT_MAX
-                // (the signed BIGINT ceiling used by the transaction schema).
-                if ($unitPrice > intdiv(PHP_INT_MAX, $quantity)) {
-                    throw ValidationException::withMessages([
-                        "items.{$index}.unit_price" => [
-                            'Nilai harga dan jumlah item terlalu besar.',
-                        ],
-                    ]);
-                }
+                    'payout_status' =>
+                        $validated['sales_channel'] === 'GRABFOOD'
+                            ? 'PENDING'
+                            : null,
 
-                $lineSubtotal = $unitPrice * $quantity;
+                    'platform_deduction' => null,
+                    'net_payout' => null,
+                    'payout_date' => null,
 
-                if ($lineSubtotal > PHP_INT_MAX - $subtotal) {
-                    throw ValidationException::withMessages([
-                        'items' => [
-                            'Total transaksi terlalu besar.',
-                        ],
-                    ]);
-                }
+                    'user_id' => $request->user()->id,
 
-                $subtotal += $lineSubtotal;
+                    'customer_name' =>
+                        $validated['customer_name'] ?? null,
 
-                /*
-                 * SIAPKAN DATA ITEM
-                 */
-                $preparedItems[] = [
-                    'product_id' => $productId,
-                    'item_type' => $item['item_type'],
-                    'temperature' => $temperature,
-                    'product_name_snapshot' => $productName,
-                    'unit_price' => $unitPrice,
-                    'quantity' => $quantity,
-                    'subtotal' => $lineSubtotal,
-                ];
-            }
+                    'sales_channel' => $validated['sales_channel'],
 
-            /*
-             * BUAT TRANSAKSI
-             */
-            $transaction = Transaction::create([
-                'invoice_number' => 'LS-' .
-                    now()->format('YmdHis') . '-' .
-                    Str::upper(Str::random(6)),
+                    'order_status' => 'NEW',
+                    'payment_status' => 'UNPAID',
 
-                'payout_status' =>
-                    $validated['sales_channel'] === 'GRABFOOD'
-                        ? 'PENDING'
-                        : null,
+                    'subtotal' => $subtotal,
+                    'discount' => 0,
+                    'total' => $subtotal,
 
-                'platform_deduction' => null,
-                'net_payout' => null,
-                'payout_date' => null,
-
-                'user_id' => $request->user()->id,
-
-                'customer_name' =>
-                    $validated['customer_name'] ?? null,
-
-                'sales_channel' => $validated['sales_channel'],
-
-                'order_status' => 'NEW',
-                'payment_status' => 'UNPAID',
-
-                'subtotal' => $subtotal,
-                'discount' => 0,
-                'total' => $subtotal,
-
-                'notes' => $validated['notes'] ?? null,
-            ]);
-
-            /*
-             * SIMPAN SEMUA ITEM
-             */
-            $transaction->items()->createMany($preparedItems);
-
-            DB::table('checkout_idempotency_keys')
-                ->where('user_id', $userId)
-                ->where('idempotency_key', $idempotencyKey)
-                ->update([
-                    'transaction_id' => $transaction->id,
-                    'updated_at' => now(),
+                    'notes' => $validated['notes'] ?? null,
                 ]);
+
+                /*
+                 * SIMPAN SEMUA ITEM
+                 */
+                $transaction->items()->createMany($preparedItems);
+
+                DB::table('checkout_idempotency_keys')
+                    ->where('user_id', $userId)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->update([
+                        'transaction_id' => $transaction->id,
+                        'updated_at' => now(),
+                    ]);
 
             return $transaction;
             });
