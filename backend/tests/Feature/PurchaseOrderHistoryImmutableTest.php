@@ -167,6 +167,37 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
         $this->assertSame('2.000', $item->received_quantity);
     }
 
+    public function test_purchase_order_cannot_be_created_in_an_approved_or_terminal_state(): void
+    {
+        ['user' => $user, 'supplier' => $supplier] = $this->createDraftOrder();
+
+        try {
+            PurchaseOrder::create([
+                'po_number' => 'PO-HISTORY-INVALID-STATE',
+                'idempotency_key' => (string) Str::uuid(),
+                'request_hash' => str_repeat('b', 64),
+                'supplier_id' => $supplier->id,
+                'status' => 'APPROVED',
+                'ordered_at' => now()->toDateString(),
+                'subtotal' => '1000.00',
+                'created_by' => $user->id,
+                'approved_by' => $user->id,
+                'approved_at' => now(),
+            ]);
+
+            $this->fail('Purchase order must not be created directly in APPROVED state.');
+        } catch (\\LogicException $exception) {
+            $this->assertSame(
+                'Purchase order records must start as a draft without lifecycle metadata.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseMissing('purchase_orders', [
+            'po_number' => 'PO-HISTORY-INVALID-STATE',
+        ]);
+    }
+
     public function test_partially_received_order_can_be_cancelled_but_terminal_history_cannot_change(): void
     {
         ['user' => $user, 'order' => $order, 'item' => $item] = $this->createDraftOrder();
