@@ -68,4 +68,66 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertSame('99999999999.500', $this->ingredient->fresh()->current_stock);
         $this->assertDatabaseCount('stock_movements', 0);
     }
+    public function test_ingredient_creation_audits_master_data_and_initial_stock_atomically(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => 'Milk',
+                'unit' => 'ml',
+                'current_stock' => '250.000',
+                'minimum_stock' => '50.000',
+            ])
+            ->assertCreated();
+
+        $ingredient = Ingredient::where('name', 'Milk')->firstOrFail();
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $this->staff->id,
+            'type' => 'IN',
+            'quantity' => '250.000',
+            'stock_before' => '0.000',
+            'stock_after' => '250.000',
+        ]);
+
+        $audit = \\App\\Models\\AuditLog::where('action', 'CREATE_INGREDIENT')
+            ->where('entity_id', $ingredient->id)
+            ->firstOrFail();
+
+        $this->assertSame($this->staff->id, $audit->user_id);
+        $this->assertSame('250.000', $audit->metadata['after']['current_stock']);
+    }
+
+    public function test_ingredient_update_and_deactivation_record_before_after_audit_snapshots(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/inventory/' . $this->ingredient->id, [
+                'name' => 'Arabica Beans',
+                'unit' => 'gram',
+                'minimum_stock' => '15.000',
+                'is_active' => true,
+            ])
+            ->assertOk();
+
+        $updateAudit = \\App\\Models\\AuditLog::where('action', 'UPDATE_INGREDIENT')
+            ->where('entity_id', $this->ingredient->id)
+            ->firstOrFail();
+
+        $this->assertSame('Coffee Beans', $updateAudit->metadata['before']['name']);
+        $this->assertSame('Arabica Beans', $updateAudit->metadata['after']['name']);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->deleteJson('/api/inventory/' . $this->ingredient->id)
+            ->assertOk();
+
+        $this->assertFalse($this->ingredient->fresh()->is_active);
+
+        $deactivationAudit = \\App\\Models\\AuditLog::where('action', 'DEACTIVATE_INGREDIENT')
+            ->where('entity_id', $this->ingredient->id)
+            ->firstOrFail();
+
+        $this->assertTrue($deactivationAudit->metadata['before']['is_active']);
+        $this->assertFalse($deactivationAudit->metadata['after']['is_active']);
+    }
+
 }
