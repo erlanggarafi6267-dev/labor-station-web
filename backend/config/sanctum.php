@@ -25,7 +25,7 @@ if (config('app.env') === 'production') {
 
     foreach ($statefulDomains as $domain) {
         $parts = parse_url('http://'.$domain);
-        $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+        $host = strtolower((string) ($parts['host'] ?? ''));
         $normalizedHost = trim($host, '[]');
         $isIpAddress = $normalizedHost !== ''
             && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false;
