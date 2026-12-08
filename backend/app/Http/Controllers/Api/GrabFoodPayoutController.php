@@ -22,6 +22,7 @@ class GrabFoodPayoutController extends Controller
                 'required',
                 'integer',
                 'min:0',
+                'max:' . PHP_INT_MAX,
             ],
             'payout_date' => [
                 'nullable',
