@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 
@@ -75,6 +75,40 @@ const escapeHtml = (value: unknown) =>
     return entities[character];
   });
 
+const createUuidV4 = (): string => {
+  if (typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+};
+
+const fingerprintCheckoutPayload = async (
+  payload: Record<string, unknown>
+): Promise<string> => {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+};
+
 export default function TransactionsPage() {
   const [channel, setChannel] = useState<SalesChannel>("OFFLINE");
   const [products, setProducts] = useState<Product[]>([]);
@@ -91,6 +125,7 @@ export default function TransactionsPage() {
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [receipt, setReceipt] = useState<ReceiptTransaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  const checkoutKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const getToken = () =>
     typeof window !== "undefined"
@@ -301,24 +336,64 @@ export default function TransactionsPage() {
     setMessage("");
 
     try {
+      const payload = {
+        customer_name: customerName.trim() || null,
+        sales_channel: channel,
+        notes: notes.trim() || null,
+        items: cart.map((item) => ({
+          item_type: "CATALOG",
+          product_id: item.product.id,
+          quantity: item.quantity,
+          temperature: item.temperature,
+        })),
+      };
+
+      const fingerprint = await fingerprintCheckoutPayload(payload);
+      const storageKey = "labor_station_pending_checkout_v1";
+      let idempotencyKey = "";
+
+      try {
+        const storedValue = window.sessionStorage.getItem(storageKey);
+        const stored = storedValue
+          ? (JSON.parse(storedValue) as { fingerprint?: string; key?: string })
+          : null;
+
+        if (
+          stored?.fingerprint === fingerprint &&
+          typeof stored.key === "string" &&
+          /^[0-9a-f-]{36}$/i.test(stored.key)
+        ) {
+          idempotencyKey = stored.key;
+        } else if (checkoutKeyRef.current?.fingerprint === fingerprint) {
+          idempotencyKey = checkoutKeyRef.current.key;
+        } else {
+          idempotencyKey = createUuidV4();
+        }
+
+        checkoutKeyRef.current = { fingerprint, key: idempotencyKey };
+        window.sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({ fingerprint, key: idempotencyKey })
+        );
+      } catch {
+        // Keep the key in memory when session storage is unavailable.
+        if (checkoutKeyRef.current?.fingerprint === fingerprint) {
+          idempotencyKey = checkoutKeyRef.current.key;
+        } else {
+          idempotencyKey = createUuidV4();
+          checkoutKeyRef.current = { fingerprint, key: idempotencyKey };
+        }
+      }
+
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
+          "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({
-          customer_name: customerName.trim() || null,
-          sales_channel: channel,
-          notes: notes.trim() || null,
-          items: cart.map((item) => ({
-            item_type: "CATALOG",
-            product_id: item.product.id,
-            quantity: item.quantity,
-            temperature: item.temperature,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
 
       const result = await response.json();
@@ -355,6 +430,20 @@ export default function TransactionsPage() {
           ? `Pesanan berhasil disimpan. Invoice: ${invoice}`
           : "Pesanan berhasil disimpan."
       );
+
+      try {
+        const storedValue = window.sessionStorage.getItem("labor_station_pending_checkout_v1");
+        const stored = storedValue
+          ? (JSON.parse(storedValue) as { key?: string })
+          : null;
+
+        if (stored?.key === idempotencyKey) {
+          window.sessionStorage.removeItem("labor_station_pending_checkout_v1");
+        }
+      } catch {
+        // The successful server response is authoritative even if storage is unavailable.
+      }
+      checkoutKeyRef.current = null;
 
       setCart([]);
       setCustomerName("");
