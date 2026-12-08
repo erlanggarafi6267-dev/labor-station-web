@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Transaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -65,6 +66,27 @@ class TransactionInputSecurityTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 0);
     }
+
+    public function test_transaction_search_is_case_insensitive_and_database_portable(): void
+    {
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-SEARCH-CASE-01',
+            'user_id' => $this->owner->id,
+            'customer_name' => 'Pelanggan Uji',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 15000,
+            'discount' => 0,
+            'total' => 15000,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/transactions?search=ls-search-case-01')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $transaction->id);
+    }
+
     public function test_transaction_listing_rejects_invalid_status_filters(): void
     {
         $this->actingAs($this->owner, 'sanctum')
