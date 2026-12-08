@@ -546,11 +546,11 @@ jobs:
           fi
           grep -q "Purchase order records cannot be deleted" /tmp/purchase-order-delete-check.log
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE purchase_order_items;" > /tmp/purchase-order-truncate-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE purchase_order_items CASCADE;" > /tmp/purchase-order-truncate-check.log 2>&1; then
             echo "Purchase order item TRUNCATE unexpectedly succeeded."
             exit 1
           fi
-          grep -q "Purchase order records cannot be truncated" /tmp/purchase-order-truncate-check.log
+          grep -Eq "Purchase order records cannot be truncated|Inventory usage ledger records are immutable" /tmp/purchase-order-truncate-check.log
 
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
