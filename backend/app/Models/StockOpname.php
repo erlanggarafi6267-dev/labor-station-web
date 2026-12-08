@@ -14,6 +14,16 @@ class StockOpname extends Model
      */
     protected static function booted(): void
     {
+        static::creating(static function (StockOpname $opname): void {
+            if (
+                $opname->status !== 'DRAFT'
+                || $opname->finalized_at !== null
+                || $opname->cancelled_at !== null
+            ) {
+                throw new \LogicException('Stock opname records must start as a draft without lifecycle timestamps.');
+            }
+        });
+
         static::updating(static function (StockOpname $opname): void {
             if ($opname->getOriginal('status') !== 'DRAFT') {
                 throw new \LogicException('Finalized or cancelled stock opname records are immutable.');
