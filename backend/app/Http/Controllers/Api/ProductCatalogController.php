@@ -14,6 +14,14 @@ class ProductCatalogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $actor = \\App\\Models\\User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission('product.view')) {
+            abort(403, 'Kamu tidak memiliki izin untuk melihat katalog produk.');
+        }
+
         $validated = $request->validate([
             'sales_channel' => [
                 'required',
