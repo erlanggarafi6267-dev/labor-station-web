@@ -271,6 +271,8 @@ export default function TransactionHistoryPage() {
   ]);
 
   useEffect(() => {
+    // The request is asynchronous; state updates happen only after the network response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchTransactions();
   }, [fetchTransactions]);
 
