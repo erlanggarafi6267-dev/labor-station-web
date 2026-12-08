@@ -18,6 +18,30 @@ class SearchPortabilityTest extends TestCase
 {
     use RefreshDatabase;
 
+
+    public function test_empty_category_update_is_rejected_without_audit_mutation(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+        $owner = User::factory()->create([
+            'role_id' => $ownerRole->id,
+        ]);
+        $category = Category::create([
+            'name' => 'Tea',
+            'slug' => 'tea',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->putJson('/api/owner/categories/' . $category->id, [])
+            ->assertUnprocessable();
+
+        $this->assertSame('Tea', $category->fresh()->name);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
     public function test_case_insensitive_search_endpoints_work_with_sqlite(): void
     {
         $ownerRole = Role::create([
