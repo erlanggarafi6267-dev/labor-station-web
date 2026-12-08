@@ -1,0 +1,271 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AuditLog;
+use App\Models\Ingredient;
+use App\Models\Permission;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class InventoryStockSecurityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $staff;
+    private Ingredient $ingredient;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $this->staff = User::factory()->create(['role_id' => $role->id]);
+
+        $permission = Permission::create([
+            'name' => 'Manage Stock',
+            'slug' => 'inventory.stock.manage',
+        ]);
+        $this->staff->permissions()->attach($permission->id);
+
+        $this->ingredient = Ingredient::create([
+            'name' => 'Coffee Beans',
+            'unit' => 'gram',
+            'current_stock' => '100.000',
+            'minimum_stock' => '10.000',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_stock_movement_rejects_precision_beyond_database_scale(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174010')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '1.2345',
+                'reason' => 'Precision boundary test',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('quantity');
+
+        $this->assertSame('100.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_stock_movement_rejects_result_that_exceeds_decimal_capacity(): void
+    {
+        $this->ingredient->update(['current_stock' => '99999999999.500']);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174011')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '0.500',
+                'reason' => 'Overflow boundary test',
+            ])
+            ->assertUnprocessable();
+
+        $this->assertSame('99999999999.500', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+    public function test_ingredient_creation_audits_master_data_and_initial_stock_atomically(): void
+    {
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([$managePermission->id]);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => 'Milk',
+                'unit' => 'ml',
+                'current_stock' => '250.000',
+                'minimum_stock' => '50.000',
+            ])
+            ->assertCreated();
+
+        $ingredient = Ingredient::where('name', 'Milk')->firstOrFail();
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $this->staff->id,
+            'type' => 'IN',
+            'quantity' => '250.000',
+            'stock_before' => '0.000',
+            'stock_after' => '250.000',
+        ]);
+
+        $audit = AuditLog::where('action', 'CREATE_INGREDIENT')
+            ->where('entity_id', $ingredient->id)
+            ->firstOrFail();
+
+        $this->assertSame($this->staff->id, $audit->user_id);
+        $this->assertSame('250.000', $audit->metadata['after']['current_stock']);
+    }
+
+    public function test_ingredient_update_and_deactivation_record_before_after_audit_snapshots(): void
+    {
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([$managePermission->id]);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/inventory/' . $this->ingredient->id, [
+                'name' => 'Arabica Beans',
+                'unit' => 'gram',
+                'minimum_stock' => '15.000',
+                'is_active' => true,
+            ])
+            ->assertOk();
+
+        $updateAudit = AuditLog::where('action', 'UPDATE_INGREDIENT')
+            ->where('entity_id', $this->ingredient->id)
+            ->firstOrFail();
+
+        $this->assertSame('Coffee Beans', $updateAudit->metadata['before']['name']);
+        $this->assertSame('Arabica Beans', $updateAudit->metadata['after']['name']);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->deleteJson('/api/inventory/' . $this->ingredient->id)
+            ->assertOk();
+
+        $this->assertFalse($this->ingredient->fresh()->is_active);
+
+        $deactivationAudit = AuditLog::where('action', 'DEACTIVATE_INGREDIENT')
+            ->where('entity_id', $this->ingredient->id)
+            ->firstOrFail();
+
+        $this->assertTrue($deactivationAudit->metadata['before']['is_active']);
+        $this->assertFalse($deactivationAudit->metadata['after']['is_active']);
+    }
+
+    public function test_stock_movement_writes_central_audit_atomically(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174012')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'OUT',
+                'quantity' => '2.500',
+                'reason' => 'Waste recorded after stock count',
+            ])
+            ->assertCreated();
+
+        $movement = \App\Models\StockMovement::query()->firstOrFail();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $this->staff->id,
+            'action' => 'RECORD_STOCK_MOVEMENT',
+            'entity_type' => 'STOCK_MOVEMENT',
+            'entity_id' => $movement->id,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'RECORD_STOCK_MOVEMENT')
+            ->where('entity_id', $movement->id)
+            ->firstOrFail();
+
+        $this->assertSame('OUT', $audit->metadata['type']);
+        $this->assertSame('100.000', $audit->metadata['stock_before']);
+        $this->assertSame('97.500', $audit->metadata['stock_after']);
+        $this->assertSame('Waste recorded after stock count', $audit->metadata['reason']);
+    }
+
+    public function test_stock_movement_requires_a_valid_idempotency_key(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '1.000',
+                'reason' => 'Missing request key',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotency_key');
+
+        $this->assertSame('100.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 0);
+    }
+
+    public function test_stock_movement_replays_without_applying_stock_twice(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174014';
+        $payload = [
+            'type' => 'IN',
+            'quantity' => '2.500',
+            'reason' => 'Purchase delivery reference 2026-014',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'true');
+
+        $this->assertSame('102.500', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 1);
+    }
+
+    public function test_stock_movement_rejects_same_key_with_different_payload(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174015';
+        $firstPayload = [
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'reason' => 'Initial delivery',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $firstPayload)
+            ->assertCreated();
+
+        $changedPayload = $firstPayload;
+        $changedPayload['quantity'] = '3.000';
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $changedPayload)
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH');
+
+        $this->assertSame('101.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 1);
+    }
+
+    public function test_stock_movement_preserves_exact_thousandth_precision(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174013')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '0.001',
+                'reason' => 'Exact decimal precision test',
+            ])
+            ->assertCreated();
+
+        $this->assertSame('100.001', $this->ingredient->fresh()->current_stock);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $this->ingredient->id,
+            'quantity' => '0.001',
+            'stock_before' => '100.000',
+            'stock_after' => '100.001',
+        ]);
+    }
+
+}

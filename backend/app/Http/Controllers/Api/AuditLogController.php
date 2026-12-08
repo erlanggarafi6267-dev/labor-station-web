@@ -32,7 +32,7 @@ class AuditLogController extends Controller
 
         $logs = AuditLog::query()
             ->with([
-                'user:id,name,email,role_id',
+                'user:id,name,role_id',
                 'user.role:id,name,slug',
             ])
 
@@ -41,12 +41,12 @@ class AuditLogController extends Controller
 
                 $query->where(function ($subQuery) use ($search) {
                     $subQuery
-                        ->where('action', 'ILIKE', "%{$search}%")
-                        ->orWhere('entity_type', 'ILIKE', "%{$search}%")
+                        ->whereLike('action', "%{$search}%")
+                        ->orWhereLike('entity_type', "%{$search}%")
                         ->orWhereHas('user', function ($userQuery) use ($search) {
                             $userQuery
-                                ->where('name', 'ILIKE', "%{$search}%")
-                                ->orWhere('email', 'ILIKE', "%{$search}%");
+                                ->whereLike('name', "%{$search}%")
+                                ->orWhereLike('email', "%{$search}%");
                         });
                 });
             })
@@ -111,7 +111,7 @@ class AuditLogController extends Controller
     public function show(int $id)
     {
         $log = AuditLog::with([
-            'user:id,name,email,role_id',
+            'user:id,name,role_id',
             'user.role:id,name,slug',
         ])->findOrFail($id);
 

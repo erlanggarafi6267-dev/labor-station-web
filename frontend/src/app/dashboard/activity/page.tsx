@@ -192,6 +192,7 @@ async function getCsrfToken(): Promise<string> {
             return;
         }
 
+        setError("");
         const result = await response.json();
         const currentUser = result.user ?? result;
 
@@ -218,9 +219,6 @@ async function getCsrfToken(): Promise<string> {
     }, []);
 
     const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
         const params = new URLSearchParams({
         page: String(page),
@@ -290,7 +288,11 @@ async function getCsrfToken(): Promise<string> {
     }, [page, search, dateFrom, dateTo, action]);
 
     useEffect(() => {
-        if (user) fetchLogs();
+        if (user) {
+            // The request is asynchronous; state updates happen only after the network response.
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            fetchLogs();
+        }
     }, [user, fetchLogs]);
 
     function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -302,6 +304,7 @@ async function getCsrfToken(): Promise<string> {
         }
 
         setError("");
+        setLoading(true);
         setPage(1);
         setSearch(searchInput.trim());
         setDateFrom(dateFromInput);
@@ -311,6 +314,7 @@ async function getCsrfToken(): Promise<string> {
 
     function resetFilters() {
         setSearchInput("");
+        setLoading(true);
         setSearch("");
         setDateFromInput("");
         setDateToInput("");
@@ -807,7 +811,7 @@ async function getCsrfToken(): Promise<string> {
                     <button
                         type="button"
                         disabled={pagination.current_page <= 1}
-                        onClick={() => setPage((current) => current - 1)}
+                        onClick={() => { setLoading(true); setPage((current) => current - 1); }}
                         className="rounded-lg border border-[#ddc9b5] px-4 py-2 text-xs font-bold disabled:opacity-40"
                     >
                         Sebelumnya
@@ -816,7 +820,7 @@ async function getCsrfToken(): Promise<string> {
                     <button
                         type="button"
                         disabled={pagination.current_page >= pagination.last_page}
-                        onClick={() => setPage((current) => current + 1)}
+                        onClick={() => { setLoading(true); setPage((current) => current + 1); }}
                         className="rounded-lg bg-[#543923] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
                     >
                         Berikutnya
