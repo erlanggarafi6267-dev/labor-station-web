@@ -79,7 +79,7 @@ class UserPermissionController extends Controller
     public function update(Request $request, int $userId): JsonResponse
     {
         $validated = $request->validate([
-            'permissions' => ['required', 'array'],
+            'permissions' => ['present', 'array'],
             'permissions.*' => [
                 'required',
                 'string',
