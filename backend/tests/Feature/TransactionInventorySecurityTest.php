@@ -12,6 +12,7 @@ use App\Models\TransactionStockUsage;
 use App\Models\User;
 use App\Http\Middleware\EnsureUserHasRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TransactionInventorySecurityTest extends TestCase
@@ -391,15 +392,17 @@ class TransactionInventorySecurityTest extends TestCase
         $item = $this->createCatalogItem($transaction, 'ICED');
         $ingredient = $this->createIngredient('Stale Unit Ingredient', '10.000', 'gram');
 
-        $item->update([
-            'recipe_snapshot' => [[
-                'ingredient_id' => $ingredient->id,
-                'ingredient_name_snapshot' => $ingredient->name,
-                'temperature_key' => 'ICED',
-                'quantity_per_unit' => '1.000',
-                'unit_snapshot' => 'gram',
-            ]],
-        ]);
+        DB::table('transaction_items')
+            ->where('id', $item->id)
+            ->update([
+                'recipe_snapshot' => json_encode([[
+                    'ingredient_id' => $ingredient->id,
+                    'ingredient_name_snapshot' => $ingredient->name,
+                    'temperature_key' => 'ICED',
+                    'quantity_per_unit' => '1.000',
+                    'unit_snapshot' => 'gram',
+                ]], JSON_THROW_ON_ERROR),
+            ]);
         $ingredient->update(['unit' => 'kg']);
 
         $this->actingAs($owner, 'sanctum')
