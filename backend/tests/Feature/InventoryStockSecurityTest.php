@@ -70,6 +70,12 @@ class InventoryStockSecurityTest extends TestCase
     }
     public function test_ingredient_creation_audits_master_data_and_initial_stock_atomically(): void
     {
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([$managePermission->id]);
+
         $this->actingAs($this->staff, 'sanctum')
             ->postJson('/api/inventory', [
                 'name' => 'Milk',
@@ -100,6 +106,12 @@ class InventoryStockSecurityTest extends TestCase
 
     public function test_ingredient_update_and_deactivation_record_before_after_audit_snapshots(): void
     {
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([$managePermission->id]);
+
         $this->actingAs($this->staff, 'sanctum')
             ->putJson('/api/inventory/' . $this->ingredient->id, [
                 'name' => 'Arabica Beans',
