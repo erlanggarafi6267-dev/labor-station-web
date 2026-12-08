@@ -716,4 +716,28 @@ class InventorySecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_inventory_reads_recheck_view_permission_when_permission_middleware_is_bypassed(): void
+    {
+        $staff = $this->createStaff('inventory-read-bypass@example.com');
+        $ingredient = $this->createIngredient();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/inventory')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/inventory/movements')
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'name' => $ingredient->name,
+        ]);
+    }
+
+
 }
+
