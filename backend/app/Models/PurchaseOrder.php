@@ -21,6 +21,21 @@ class PurchaseOrder extends Model
             $dirty = array_keys($order->getDirty());
 
             if ($oldStatus === 'DRAFT' && $newStatus === 'DRAFT') {
+                $unexpected = array_diff(
+                    $dirty,
+                    ['supplier_id', 'ordered_at', 'expected_at', 'subtotal', 'notes', 'updated_at']
+                );
+
+                if (
+                    $unexpected !== []
+                    || $order->approved_by !== null
+                    || $order->approved_at !== null
+                    || $order->cancelled_by !== null
+                    || $order->cancelled_at !== null
+                ) {
+                    throw new \\LogicException('Draft purchase order identity and lifecycle metadata are immutable.');
+                }
+
                 return;
             }
 
