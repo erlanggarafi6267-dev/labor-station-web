@@ -43,9 +43,6 @@ class InventoryStockSecurityTest extends TestCase
     {
         $this->actingAs($this->staff, 'sanctum')
             ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174010')
-            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174011')
-            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174012')
-            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174013')
             ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
                 'type' => 'IN',
                 'quantity' => '1.2345',
@@ -63,6 +60,7 @@ class InventoryStockSecurityTest extends TestCase
         $this->ingredient->update(['current_stock' => '99999999999.500']);
 
         $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174011')
             ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
                 'type' => 'IN',
                 'quantity' => '0.500',
@@ -150,6 +148,7 @@ class InventoryStockSecurityTest extends TestCase
     public function test_stock_movement_writes_central_audit_atomically(): void
     {
         $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174012')
             ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
                 'type' => 'OUT',
                 'quantity' => '2.500',
@@ -234,6 +233,7 @@ class InventoryStockSecurityTest extends TestCase
     public function test_stock_movement_preserves_exact_thousandth_precision(): void
     {
         $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174013')
             ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
                 'type' => 'IN',
                 'quantity' => '0.001',
