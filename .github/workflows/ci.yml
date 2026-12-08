@@ -358,6 +358,23 @@ jobs:
 
           MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${USER_ID}, 'IN', 1, 0, 1, 'CI append-only verification', NOW(), NOW(), NOW()) RETURNING id;")
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE ingredients SET current_stock = 2 WHERE id = ${INGREDIENT_ID};" > /tmp/stock-balance-without-movement-check.log 2>&1; then
+            echo "Ingredient balance mutation without a stock movement unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Ingredient current_stock does not match the latest stock movement" /tmp/stock-balance-without-movement-check.log
+
+          # A valid stock mutation updates the materialized balance and appends
+          # its ledger movement within one transaction.
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE ingredients SET current_stock = 2 WHERE id = ${INGREDIENT_ID}; INSERT INTO stock_movements (ingredient_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${USER_ID}, 'IN', 1, 1, 2, 'CI atomic ledger balance verification', NOW(), NOW(), NOW()); COMMIT;"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${USER_ID}, 'IN', 1, 2, 3, 'CI orphan stock movement verification', NOW(), NOW(), NOW());" > /tmp/stock-movement-without-balance-check.log 2>&1; then
+            echo "Stock movement without a matching ingredient balance unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Ingredient current_stock does not match the latest stock movement" /tmp/stock-movement-without-balance-check.log
+
+
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_movements SET reason = 'ALTERED' WHERE id = ${MOVEMENT_ID};" > /tmp/stock-movement-update-check.log 2>&1; then
             echo "Stock movement UPDATE unexpectedly succeeded."
             exit 1
@@ -383,14 +400,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc', 'po_receipt_state_order', 'po_receipt_state_item', 'supplier_name_history_mut'));")
+          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc', 'po_receipt_state_order', 'po_receipt_state_item', 'supplier_name_history_mut', 'ism_balance_ingredient', 'ism_balance_movement'));")
 
-          if [ "$TRIGGER_COUNT" -ne 33 ]; then
-            echo "Expected 33 immutable ledger, stock-opname, purchase-order, receipt-state, and supplier-history triggers, found $TRIGGER_COUNT."
+          if [ "$TRIGGER_COUNT" -ne 35 ]; then
+            echo "Expected 35 immutable ledger, stock-opname, purchase-order, receipt-state, supplier-history, and stock-balance triggers, found $TRIGGER_COUNT."
             exit 1
           fi
 
-          echo "Verified append-only ledgers, stock-opname/purchase-order lifecycle and receipt-state guards, and supplier identity protection."
+          echo "Verified append-only ledgers, stock-opname/purchase-order lifecycle and receipt-state guards, supplier identity, and stock balance-to-ledger consistency."
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Immutable Usage Ledger', 'ci-immutable-usage-ledger@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-USAGE-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
