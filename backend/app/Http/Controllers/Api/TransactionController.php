@@ -124,7 +124,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
         $transaction = Transaction::with([
             'items.product',
             'payment',
-            'user',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
