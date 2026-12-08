@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -180,6 +181,21 @@ class SupplierController extends Controller
             $supplier = Supplier::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
+
+            if (
+                isset($validated['name'])
+                && $validated['name'] !== $supplier->name
+                && PurchaseOrder::query()
+                    ->where('supplier_id', $supplier->id)
+                    ->where('status', '<>', 'DRAFT')
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'name' => [
+                        'Nama pemasok tidak dapat diubah setelah purchase order disetujui. Buat pemasok baru untuk menjaga histori.',
+                    ],
+                ]);
+            }
 
             $supplier->update($validated);
 
