@@ -380,9 +380,9 @@ class StockReceiptFeatureTest extends TestCase
             ->assertCreated();
 
         // Simulate a historical row written before invoice normalization shipped.
-        StockReceipt::query()->firstOrFail()->update([
-            'supplier_invoice_number' => 'inv-legacy-case',
-        ]);
+        DB::table('stock_receipts')
+            ->where('id', StockReceipt::query()->value('id'))
+            ->update(['supplier_invoice_number' => 'inv-legacy-case']);
 
         $this->actingAs($operator, 'sanctum')
             ->postJson('/api/inventory/receipts', $this->receiptPayload(
