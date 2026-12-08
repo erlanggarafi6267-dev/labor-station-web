@@ -39,6 +39,11 @@ class TransactionController extends Controller
         $actor = User::query()
             ->with('role')
             ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission('transaction.view')) {
+            abort(403, 'Kamu tidak memiliki izin untuk melihat transaksi.');
+        }
+
         $isOwner = $actor->role?->slug === 'owner';
 
         $validated = $request->validate([
@@ -141,6 +146,10 @@ class TransactionController extends Controller
         $actor = User::query()
             ->with('role')
             ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission('transaction.view')) {
+            abort(403, 'Kamu tidak memiliki izin untuk melihat transaksi.');
+        }
 
         // Pemakaian bahan bersifat internal dan hanya boleh terlihat oleh Owner.
         $isOwner = $actor->role?->slug === 'owner';
