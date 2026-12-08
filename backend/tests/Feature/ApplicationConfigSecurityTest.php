@@ -45,6 +45,11 @@ PHP;
     {
         foreach ([
             'https://localhost',
+            'https://10.10.20.30',
+            'https://192.168.1.25',
+            'https://172.20.1.10',
+            'https://203.0.113.10',
+            'https://[fd00::10]',
             'https://internal.example.test',
             'https://app.example.com/admin',
             'https://user:password@app.example.com',
