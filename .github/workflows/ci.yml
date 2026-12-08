@@ -645,10 +645,10 @@ jobs:
           USAGE_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_ingredient_usages (consumption_id, transaction_item_id, transaction_item_name_snapshot, temperature_snapshot, ingredient_id, stock_movement_id, quantity, unit_snapshot, created_at, updated_at) VALUES (${CONSUMPTION_ID}, ${ITEM_ID}, 'CI Recipe Product', 'ICED', ${INGREDIENT_ID}, ${OUT_MOVEMENT_ID}, 1.250, 'gram', NOW(), NOW()) RETURNING id;")
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transaction_ingredient_usages SET quantity = 0 WHERE id = ${USAGE_ID};" > /tmp/usage-quantity-check.log 2>&1; then
-            echo "Non-positive transaction ingredient usage unexpectedly persisted."
+            echo "Immutable transaction ingredient usage UPDATE unexpectedly succeeded."
             exit 1
           fi
-          grep -q "transaction_ingredient_usages_quantity_positive_check" /tmp/usage-quantity-check.log
+          grep -q "Inventory usage ledger records are immutable" /tmp/usage-quantity-check.log
 
           REFUND_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO refunds (transaction_id, processed_by, amount, method, reason, refunded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, 1000, 'CASH', 'CI inventory restoration', NOW(), NOW(), NOW()) RETURNING id;")
 
@@ -659,10 +659,10 @@ jobs:
           RESTORATION_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_ingredient_restorations (restoration_id, usage_id, stock_movement_id, quantity, unit_snapshot, created_at, updated_at) VALUES (${RESTORATION_ID}, ${USAGE_ID}, ${IN_MOVEMENT_ID}, 1.250, 'gram', NOW(), NOW()) RETURNING id;")
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transaction_ingredient_restorations SET quantity = 0 WHERE id = ${RESTORATION_ITEM_ID};" > /tmp/restoration-quantity-check.log 2>&1; then
-            echo "Non-positive transaction ingredient restoration unexpectedly persisted."
+            echo "Immutable transaction ingredient restoration UPDATE unexpectedly succeeded."
             exit 1
           fi
-          grep -q "transaction_ingredient_restorations_quantity_positive_check" /tmp/restoration-quantity-check.log
+          grep -q "Inventory usage ledger records are immutable" /tmp/restoration-quantity-check.log
 
   frontend:
     name: Frontend lint, typecheck and build
