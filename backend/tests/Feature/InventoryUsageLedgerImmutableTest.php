@@ -24,6 +24,10 @@ class InventoryUsageLedgerImmutableTest extends TestCase
             TransactionIngredientRestoration::class,
             TransactionStockUsage::class,
             TransactionStockUsageItem::class,
+            Payment::class,
+            Refund::class,
+            StockReceipt::class,
+            StockReceiptItem::class,
         ];
 
         foreach ($models as $modelClass) {
@@ -35,7 +39,9 @@ class InventoryUsageLedgerImmutableTest extends TestCase
                 $this->fail($modelClass . ' accepted an update.');
             } catch (\LogicException $exception) {
                 $this->assertSame(
-                    'Inventory usage ledger records are immutable.',
+                    in_array($modelClass, [Payment::class, Refund::class, StockReceipt::class, StockReceiptItem::class], true)
+                        ? 'Financial and stock receipt records are immutable.'
+                        : 'Inventory usage ledger records are immutable.',
                     $exception->getMessage()
                 );
             }
@@ -45,7 +51,9 @@ class InventoryUsageLedgerImmutableTest extends TestCase
                 $this->fail($modelClass . ' accepted a delete.');
             } catch (\LogicException $exception) {
                 $this->assertSame(
-                    'Inventory usage ledger records are immutable.',
+                    in_array($modelClass, [Payment::class, Refund::class, StockReceipt::class, StockReceiptItem::class], true)
+                        ? 'Financial and stock receipt records are immutable.'
+                        : 'Inventory usage ledger records are immutable.',
                     $exception->getMessage()
                 );
             }
