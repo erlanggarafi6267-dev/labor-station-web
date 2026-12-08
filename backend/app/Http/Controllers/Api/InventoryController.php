@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use Illuminate\Http\JsonResponse;
@@ -116,6 +117,13 @@ class InventoryController extends Controller
                 ]);
             }
 
+            $this->writeInventoryAudit(
+                $request,
+                'CREATE_INGREDIENT',
+                $ingredient,
+                ['after' => $this->ingredientSnapshot($ingredient)]
+            );
+
             return $ingredient;
         });
 
@@ -145,10 +153,12 @@ class InventoryController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        $ingredient = DB::transaction(function () use ($id, $validated) {
+        $ingredient = DB::transaction(function () use ($id, $validated, $request) {
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
+
+            $before = $this->ingredientSnapshot($ingredient);
 
             $ingredient->update([
                 'name' => trim($validated['name']),
@@ -157,7 +167,19 @@ class InventoryController extends Controller
                 'is_active' => $validated['is_active'],
             ]);
 
-            return $ingredient->refresh();
+            $ingredient->refresh();
+
+            $this->writeInventoryAudit(
+                $request,
+                'UPDATE_INGREDIENT',
+                $ingredient,
+                [
+                    'before' => $before,
+                    'after' => $this->ingredientSnapshot($ingredient),
+                ]
+            );
+
+            return $ingredient;
         });
 
         return response()->json([
@@ -170,16 +192,28 @@ class InventoryController extends Controller
      * Menonaktifkan bahan baku.
      * Bahan tidak dihapus agar riwayat stok tetap aman.
      */
-    public function destroy(int $id): JsonResponse
+    public function destroy(Request $request, int $id): JsonResponse
     {
-        DB::transaction(function () use ($id) {
+        DB::transaction(function () use ($id, $request) {
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
 
+            $before = $this->ingredientSnapshot($ingredient);
+
             $ingredient->update([
                 'is_active' => false,
             ]);
+
+            $this->writeInventoryAudit(
+                $request,
+                'DEACTIVATE_INGREDIENT',
+                $ingredient,
+                [
+                    'before' => $before,
+                    'after' => $this->ingredientSnapshot($ingredient),
+                ]
+            );
         });
 
         return response()->json([
@@ -266,6 +300,33 @@ class InventoryController extends Controller
                 'user:id,name',
             ]),
         ], 201);
+    }
+
+    private function ingredientSnapshot(Ingredient $ingredient): array
+    {
+        return [
+            'name' => $ingredient->name,
+            'unit' => $ingredient->unit,
+            'current_stock' => $ingredient->current_stock,
+            'minimum_stock' => $ingredient->minimum_stock,
+            'is_active' => $ingredient->is_active,
+        ];
+    }
+
+    private function writeInventoryAudit(
+        Request $request,
+        string $action,
+        Ingredient $ingredient,
+        array $metadata
+    ): void {
+        AuditLog::create([
+            'user_id' => $request->user()->id,
+            'action' => $action,
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+            'metadata' => $metadata,
+            'created_at' => now(),
+        ]);
     }
 
     /**
