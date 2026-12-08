@@ -371,12 +371,12 @@ jobs:
 
           TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc');")
 
-          if [ "$TRIGGER_COUNT" -ne 12 ]; then
-            echo "Expected 12 inventory usage ledger immutability triggers, found $TRIGGER_COUNT."
+          if [ "$TRIGGER_COUNT" -ne 20 ]; then
+            echo "Expected 20 immutable inventory/financial ledger triggers, found $TRIGGER_COUNT."
             exit 1
           fi
 
-          echo "Verified UPDATE/DELETE and TRUNCATE guards on all six inventory usage ledger tables."
+          echo "Verified UPDATE/DELETE and TRUNCATE guards on all ten inventory and financial ledger tables."
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Immutable Usage Ledger', 'ci-immutable-usage-ledger@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-USAGE-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
