@@ -8,6 +8,10 @@ use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionInventoryRestoration;
 use App\Models\TransactionStockUsage;
 use App\Models\TransactionStockUsageItem;
+use App\Models\Payment;
+use App\Models\Refund;
+use App\Models\StockReceipt;
+use App\Models\StockReceiptItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
