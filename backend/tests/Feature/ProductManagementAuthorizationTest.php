@@ -772,4 +772,36 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
     }
 
 
+
+    public function test_product_catalog_and_management_reads_recheck_view_permission_when_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser(
+            'staff',
+            'product-read-bypass@example.com'
+        );
+        $product = $this->createProduct();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/products?sales_channel=OFFLINE')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/products')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'name' => 'Es Teh',
+        ]);
+    }
+
+
 }
+
