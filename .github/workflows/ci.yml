@@ -489,6 +489,12 @@ jobs:
           grep -q "Stock opname records cannot be truncated" /tmp/stock-opname-truncate-check.log
 
           SUPPLIER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO suppliers (name, is_active, created_by, created_at, updated_at) VALUES ('CI Purchase Order Supplier', true, ${USER_ID}, NOW(), NOW()) RETURNING id;")
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_orders (po_number, idempotency_key, request_hash, supplier_id, status, ordered_at, subtotal, created_by, approved_by, approved_at, created_at, updated_at) VALUES ('CI-PO-INVALID-INSERT', 'ci-po-invalid-insert', repeat('e', 64), ${SUPPLIER_ID}, 'APPROVED', CURRENT_DATE, 1000, ${USER_ID}, ${USER_ID}, NOW(), NOW(), NOW());" > /tmp/purchase-order-invalid-insert-check.log 2>&1; then
+            echo "Purchase order insert in APPROVED state unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Purchase order records must start as a draft without lifecycle metadata" /tmp/purchase-order-invalid-insert-check.log
+
           PURCHASE_ORDER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_orders (po_number, idempotency_key, request_hash, supplier_id, status, ordered_at, subtotal, notes, created_by, created_at, updated_at) VALUES ('CI-PO-IMMUTABLE', 'ci-po-immutable-key', repeat('d', 64), ${SUPPLIER_ID}, 'DRAFT', CURRENT_DATE, 25000, 'Draft PO', ${USER_ID}, NOW(), NOW()) RETURNING id;")
           PURCHASE_ORDER_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_order_items (purchase_order_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, ordered_quantity, received_quantity, unit_cost, line_total, created_at, updated_at) VALUES (${PURCHASE_ORDER_ID}, ${INGREDIENT_ID}, 'CI Immutable Receipt Ingredient', 'unit', 5, 0, 5000, 25000, NOW(), NOW()) RETURNING id;")
 
