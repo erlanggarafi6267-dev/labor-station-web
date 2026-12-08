@@ -87,7 +87,7 @@ class UserPermissionSecurityTest extends TestCase
             ->putJson('/api/owner/users/' . $this->owner->id . '/permissions', [
                 'permissions' => [],
             ])
-            ->assertNotFound();
+            ->assertUnprocessable();
 
         $this->assertDatabaseCount('audit_logs', 0);
     }
