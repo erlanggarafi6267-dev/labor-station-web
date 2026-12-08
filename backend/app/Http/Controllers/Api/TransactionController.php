@@ -175,6 +175,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
             'notes' => [
                 'nullable',
                 'string',
+                'max:2000',
             ],
 
             'items' => [
