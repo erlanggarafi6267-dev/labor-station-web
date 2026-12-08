@@ -15,6 +15,18 @@ class PurchaseOrder extends Model
      */
     protected static function booted(): void
     {
+        static::creating(static function (PurchaseOrder $order): void {
+            if (
+                $order->status !== 'DRAFT'
+                || $order->approved_by !== null
+                || $order->approved_at !== null
+                || $order->cancelled_by !== null
+                || $order->cancelled_at !== null
+            ) {
+                throw new \LogicException('Purchase order records must start as a draft without lifecycle metadata.');
+            }
+        });
+
         static::updating(static function (PurchaseOrder $order): void {
             $oldStatus = (string) $order->getOriginal('status');
             $newStatus = (string) $order->status;
