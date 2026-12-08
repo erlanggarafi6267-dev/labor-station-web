@@ -4,15 +4,28 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ExpenseCategory;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class ExpenseCategoryController extends Controller
 {
     /**
      * Return active categories that can be assigned to an expense.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission('expense.view')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat kategori pengeluaran.'
+            );
+        }
+
         $categories = ExpenseCategory::query()
             ->where('is_active', true)
             ->orderBy('name')
