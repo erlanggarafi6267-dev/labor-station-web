@@ -1,10 +1,29 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api"
 ).replace(/\/$/, "");
+
+const subscribeToUserStorage = (onStoreChange: () => void) => {
+  window.addEventListener("storage", onStoreChange);
+  return () => window.removeEventListener("storage", onStoreChange);
+};
+
+const getStoredUserName = () => {
+  try {
+    const savedUser = localStorage.getItem("labor_station_user");
+    const user = savedUser ? JSON.parse(savedUser) : null;
+    return typeof user?.name === "string" && user.name.trim()
+      ? user.name
+      : "Owner";
+  } catch {
+    return "Owner";
+  }
+};
+
+const getServerUserName = () => "Owner";
 
 type Ingredient = {
   id: number;
@@ -150,7 +169,11 @@ export default function InventoryPage() {
   const [movementPagination, setMovementPagination] =
     useState<Paginated<Movement> | null>(null);
 
-  const [userName, setUserName] = useState("Owner");
+  const userName = useSyncExternalStore(
+    subscribeToUserStorage,
+    getStoredUserName,
+    getServerUserName
+  );
 
   const token = () => localStorage.getItem("labor_station_token");
 
@@ -252,14 +275,12 @@ export default function InventoryPage() {
   }, [request, movementPage]);
 
   const refreshData = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       await Promise.all([
         fetchIngredients(),
         fetchMovements(),
       ]);
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error
@@ -294,7 +315,7 @@ export default function InventoryPage() {
         return;
       }
 
-      setUserName(user.name || "Owner");
+
     } catch {
       localStorage.removeItem("labor_station_user");
       window.location.replace("/");
