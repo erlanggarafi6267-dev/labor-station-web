@@ -14,11 +14,11 @@ class TransactionIngredientRestoration extends Model
     protected static function booted(): void
     {
         static::updating(static function (TransactionIngredientRestoration $record): void {
-            throw new \\LogicException('Inventory usage ledger records are immutable.');
+            throw new \LogicException('Inventory usage ledger records are immutable.');
         });
 
         static::deleting(static function (TransactionIngredientRestoration $record): void {
-            throw new \\LogicException('Inventory usage ledger records are immutable.');
+            throw new \LogicException('Inventory usage ledger records are immutable.');
         });
     }
 
