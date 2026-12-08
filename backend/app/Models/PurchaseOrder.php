@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\StockQuantity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -67,6 +68,21 @@ class PurchaseOrder extends Model
                     throw new \LogicException('Purchase order approval must preserve its draft snapshots and record an approver.');
                 }
 
+                $items = $order->items()->get([
+                    'ordered_quantity',
+                    'received_quantity',
+                ]);
+
+                if (
+                    $items->isEmpty()
+                    || $items->contains(
+                        static fn (PurchaseOrderItem $item): bool =>
+                            StockQuantity::parse((string) ($item->received_quantity ?? '0.000')) !== 0
+                    )
+                ) {
+                    throw new \LogicException('Approved purchase order must have items and no received quantities.');
+                }
+
                 return;
             }
 
@@ -110,6 +126,52 @@ class PurchaseOrder extends Model
                     || !$validActiveState
                 ) {
                     throw new \LogicException('Approved purchase order snapshots are immutable outside the receiving and cancellation lifecycle.');
+                }
+
+                if (in_array($newStatus, ['PARTIALLY_RECEIVED', 'RECEIVED'], true)) {
+                    $items = $order->items()->get([
+                        'ordered_quantity',
+                        'received_quantity',
+                    ]);
+
+                    $hasInvalidQuantity = $items->isEmpty()
+                        || $items->contains(static function (PurchaseOrderItem $item): bool {
+                            $ordered = StockQuantity::parse((string) $item->ordered_quantity);
+                            $received = StockQuantity::parse((string) $item->received_quantity);
+
+                            return $ordered === null
+                                || $received === null
+                                || $received < 0
+                                || $received > $ordered;
+                        });
+
+                    $hasReceivedQuantity = $items->contains(static function (PurchaseOrderItem $item): bool {
+                        $received = StockQuantity::parse((string) $item->received_quantity);
+
+                        return $received !== null && $received > 0;
+                    });
+
+                    $hasOutstandingQuantity = $items->contains(static function (PurchaseOrderItem $item): bool {
+                        $ordered = StockQuantity::parse((string) $item->ordered_quantity);
+                        $received = StockQuantity::parse((string) $item->received_quantity);
+
+                        return $ordered !== null
+                            && $received !== null
+                            && $received < $ordered;
+                    });
+
+                    if (
+                        $hasInvalidQuantity
+                        || ($newStatus === 'PARTIALLY_RECEIVED'
+                            && (!$hasReceivedQuantity || !$hasOutstandingQuantity))
+                        || ($newStatus === 'RECEIVED' && $hasOutstandingQuantity)
+                    ) {
+                        throw new \\LogicException(
+                            $newStatus === 'PARTIALLY_RECEIVED'
+                                ? 'Partially received purchase order must contain received and outstanding quantities.'
+                                : 'Received purchase order must have every item fully received.'
+                        );
+                    }
                 }
 
                 return;
