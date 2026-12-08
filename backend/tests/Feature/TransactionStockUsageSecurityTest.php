@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -526,5 +527,31 @@ class TransactionStockUsageSecurityTest extends TestCase
         ]);
         $this->assertDatabaseCount('stock_movements', 0);
     }
+
+
+    public function test_transaction_reads_recheck_view_permission_when_permission_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser(
+            'transaction-read-bypass@example.com',
+            'staff'
+        );
+        $transaction = $this->createPaidCompletedTransaction($staff);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'user_id' => $staff->id,
+        ]);
+    }
+
 
 }
