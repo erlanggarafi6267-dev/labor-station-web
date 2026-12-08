@@ -324,6 +324,8 @@ export default function InventoryPage() {
 
   useEffect(() => {
     if (token()) {
+      // The request is asynchronous; state updates happen only after the network response.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       refreshData();
     }
   }, [refreshData]);
