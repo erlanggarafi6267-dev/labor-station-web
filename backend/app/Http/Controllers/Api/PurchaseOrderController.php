@@ -269,6 +269,11 @@ class PurchaseOrderController extends Controller
                 return $order->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
             }, 3);
         } catch (QueryException $exception) {
+            // A uniqueness race can leave the transaction before the idempotency
+            // replay lookup. Re-check persisted permission before reading the
+            // existing order, since the actor may have been demoted meanwhile.
+            $this->authorizeAccess($request, 'purchase_order.manage');
+
             $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
 
             if (!in_array($sqlState, ['23000', '23505'], true)) {
