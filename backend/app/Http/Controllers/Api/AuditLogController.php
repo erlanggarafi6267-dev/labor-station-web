@@ -41,12 +41,12 @@ class AuditLogController extends Controller
 
                 $query->where(function ($subQuery) use ($search) {
                     $subQuery
-                        ->where('action', 'ILIKE', "%{$search}%")
-                        ->orWhere('entity_type', 'ILIKE', "%{$search}%")
+                        ->whereLike('action', "%{$search}%")
+                        ->orWhereLike('entity_type', "%{$search}%")
                         ->orWhereHas('user', function ($userQuery) use ($search) {
                             $userQuery
-                                ->where('name', 'ILIKE', "%{$search}%")
-                                ->orWhere('email', 'ILIKE', "%{$search}%");
+                                ->whereLike('name', "%{$search}%")
+                                ->orWhereLike('email', "%{$search}%");
                         });
                 });
             })
