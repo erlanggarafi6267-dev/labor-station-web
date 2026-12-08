@@ -8,6 +8,25 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Supplier extends Model
 {
+    /**
+     * Supplier names appear on purchase-order history through the live
+     * supplier relation. Once a PO is approved, keep that identity stable.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (Supplier $supplier): void {
+            if (
+                $supplier->isDirty('name')
+                && PurchaseOrder::query()
+                    ->where('supplier_id', $supplier->id)
+                    ->where('status', '<>', 'DRAFT')
+                    ->exists()
+            ) {
+                throw new \LogicException('Supplier name cannot change after an approved purchase order exists.');
+            }
+        });
+    }
+
     protected $fillable = [
         'name',
         'contact_person',
