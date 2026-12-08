@@ -105,13 +105,6 @@ export default function TransactionsPage() {
       return;
     }
 
-    setLoading(true);
-    setError("");
-    setMessage("");
-    setCart([]);
-    setPendingProduct(null);
-    setSelectedCategory("Semua");
-
     try {
       const response = await fetch(
         `${API_URL}/products?sales_channel=${channel}`,
@@ -129,6 +122,7 @@ export default function TransactionsPage() {
         return;
       }
 
+      setError("");
       const result = await response.json();
 
       if (!response.ok) {
@@ -831,7 +825,15 @@ export default function TransactionsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={() => setChannel("OFFLINE")}
+                onClick={() => {
+                  setLoading(true);
+                  setError("");
+                  setMessage("");
+                  setCart([]);
+                  setPendingProduct(null);
+                  setSelectedCategory("Semua");
+                  setChannel("OFFLINE");
+                }}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "OFFLINE"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
@@ -852,7 +854,15 @@ export default function TransactionsPage() {
               </button>
 
               <button
-                onClick={() => setChannel("GRABFOOD")}
+                onClick={() => {
+                  setLoading(true);
+                  setError("");
+                  setMessage("");
+                  setCart([]);
+                  setPendingProduct(null);
+                  setSelectedCategory("Semua");
+                  setChannel("GRABFOOD");
+                }}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "GRABFOOD"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
