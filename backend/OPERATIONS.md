@@ -117,7 +117,6 @@ SELECT id, amount FROM expenses WHERE amount <= 0;
 SELECT id, amount FROM refunds WHERE amount <= 0;
 
 -- Stock movements must reconcile with the recorded before/after balances.
-- PostgreSQL deferred constraints now require every stock balance update to match the latest append-only movement and every new movement to continue the previous ledger balance at transaction commit. This protects new writes; it does not silently repair historical inconsistencies.
 SELECT id, ingredient_id, type, quantity, stock_before, stock_after
 FROM stock_movements
 WHERE stock_before < 0
@@ -127,13 +126,6 @@ WHERE stock_before < 0
        OR (type = 'OUT' AND quantity > 0 AND stock_after = stock_before - quantity)
        OR (type = 'ADJUSTMENT' AND quantity >= 0 AND stock_after = quantity)
    );
-
--- Run the read-only append-order reconciler as well; this verifies every
--- movement link and the persisted current_stock against the final ledger row.
--- Resolve every chain break, arithmetic error, and current-stock mismatch
--- through the approved inventory reconciliation process before deployment.
-php artisan inventory:reconcile-stock-ledger
-
 
 -- GrabFood payout fields must reconcile with the gross transaction total.
 SELECT id, invoice_number, total, platform_deduction, net_payout
@@ -148,6 +140,14 @@ WHERE (platform_deduction IS NULL) <> (net_payout IS NULL)
            OR net_payout <> total - platform_deduction
        )
    );
+```
+
+PostgreSQL deferred constraints require every stock balance update to match the latest append-only movement and every new movement to continue the previous ledger balance at transaction commit. This protects new writes; it does not silently repair historical inconsistencies.
+
+Run the read-only append-order reconciler before deployment. Resolve every chain break, arithmetic error, and current-stock mismatch through the approved inventory reconciliation process; review and sign off any untracked opening balances.
+
+```bash
+php artisan inventory:reconcile-stock-ledger
 ```
 
 Save the reviewed result counts and reconciliation sign-off with the migration change record. The migration intentionally fails if existing rows violate a new constraint; repair must preserve financial/stock auditability and be approved before retrying.
