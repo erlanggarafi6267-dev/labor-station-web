@@ -102,16 +102,16 @@ class InventoryController extends Controller
                 'is_active' => true,
             ]);
 
-            $initialStock = (float) ($validated['current_stock'] ?? 0);
+            $initialStock = (string) ($validated['current_stock'] ?? '0.000');
 
-            if ($initialStock > 0) {
+            if ($this->toMilliUnits($initialStock) > 0) {
                 StockMovement::create([
                     'ingredient_id' => $ingredient->id,
                     'user_id' => $request->user()->id,
                     'type' => 'IN',
                     'quantity' => $initialStock,
-                    'stock_before' => 0,
-                    'stock_after' => $initialStock,
+                    'stock_before' => '0.000',
+                    'stock_after' => $ingredient->current_stock,
                     'reason' => 'Stok awal bahan baku',
                     'movement_at' => now(),
                 ]);
