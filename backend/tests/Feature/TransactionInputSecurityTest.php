@@ -143,7 +143,7 @@ class TransactionInputSecurityTest extends TestCase
         $this->assertDatabaseCount('checkout_idempotency_keys', 1);
         $this->assertDatabaseHas('checkout_idempotency_keys', [
             'user_id' => $this->owner->id,
-            'key' => $key,
+            'idempotency_key' => $key,
             'transaction_id' => $transactionId,
         ]);
     }
@@ -225,7 +225,7 @@ class TransactionInputSecurityTest extends TestCase
         $this->actingAs($this->owner, 'sanctum')
             ->postJson('/api/transactions', $payload)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('key');
+            ->assertJsonValidationErrors('idempotency_key');
 
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('checkout_idempotency_keys', 0);
