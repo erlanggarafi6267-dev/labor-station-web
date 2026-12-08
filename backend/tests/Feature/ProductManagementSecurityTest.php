@@ -1,0 +1,141 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AuditLog;
+use App\Models\Category;
+use App\Models\Permission;
+use App\Models\Product;
+use App\Models\ProductPrice;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ProductManagementSecurityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $staff;
+    private Category $category;
+    private Product $product;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $role = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+        $this->staff = User::factory()->create(['role_id' => $role->id]);
+
+        $this->category = Category::create([
+            'name' => 'Coffee',
+            'slug' => 'coffee',
+            'is_active' => true,
+        ]);
+
+        $this->product = Product::create([
+            'category_id' => $this->category->id,
+            'name' => 'Americano',
+            'slug' => 'americano',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+
+        ProductPrice::create([
+            'product_id' => $this->product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+            'is_active' => true,
+        ]);
+    }
+
+    private function grant(string $slug): void
+    {
+        $permission = Permission::firstOrCreate(
+            ['slug' => $slug],
+            ['name' => ucfirst(str_replace('.', ' ', $slug))]
+        );
+
+        $this->staff->permissions()->attach($permission->id);
+    }
+
+    public function test_price_update_requires_price_permission_and_does_not_mutate_without_it(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'prices' => [[
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 20000,
+                ]],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $this->product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_price_only_permission_can_update_price_without_general_product_permission(): void
+    {
+        $this->grant('product.price.update');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'prices' => [[
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 21000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $this->product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 21000,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $this->staff->id,
+            'action' => 'UPDATE_PRODUCT',
+            'entity_type' => 'PRODUCT',
+            'entity_id' => $this->product->id,
+        ]);
+    }
+
+    public function test_status_permission_can_disable_channel_and_its_price_atomically(): void
+    {
+        $this->grant('product.status.update');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'offline_status' => 'UNAVAILABLE',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $this->product->id,
+            'offline_status' => 'UNAVAILABLE',
+        ]);
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $this->product->id,
+            'sales_channel' => 'OFFLINE',
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+    public function test_unauthorized_request_is_rejected_before_product_id_is_resolved(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/999999', [
+                'name' => 'Attempted enumeration',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+}
