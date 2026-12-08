@@ -374,6 +374,12 @@ jobs:
           fi
           grep -q "Ingredient current_stock does not match the latest stock movement" /tmp/stock-movement-without-balance-check.log
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${USER_ID}, 'IN', 1, 1, 2, 'CI broken chain verification', NOW(), NOW(), NOW());" > /tmp/stock-movement-chain-break-check.log 2>&1; then
+            echo "Stock movement with a broken previous-balance chain unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock movement does not continue the previous ledger balance" /tmp/stock-movement-chain-break-check.log
+
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_movements SET reason = 'ALTERED' WHERE id = ${MOVEMENT_ID};" > /tmp/stock-movement-update-check.log 2>&1; then
             echo "Stock movement UPDATE unexpectedly succeeded."
