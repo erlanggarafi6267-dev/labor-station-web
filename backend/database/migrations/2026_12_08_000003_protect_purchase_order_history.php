@@ -84,6 +84,13 @@ return new class extends Migration
                 END IF;
 
                 IF OLD.status = 'DRAFT' AND NEW.status = 'APPROVED' THEN
+                    -- Serialize approval against a concurrent supplier rename at
+                    -- the database boundary, not only in the HTTP controllers.
+                    PERFORM 1
+                    FROM suppliers
+                    WHERE id = NEW.supplier_id
+                    FOR UPDATE;
+
                     IF NEW.supplier_id IS DISTINCT FROM OLD.supplier_id
                         OR NEW.ordered_at IS DISTINCT FROM OLD.ordered_at
                         OR NEW.expected_at IS DISTINCT FROM OLD.expected_at
