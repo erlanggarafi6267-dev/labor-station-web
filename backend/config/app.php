@@ -110,7 +110,7 @@ return [
     */
 
     'owner_seed' => [
-        'email' => env('OWNER_SEED_EMAIL', 'owner@laborstation.local'),
+        'email' => env('OWNER_SEED_EMAIL'),
         'name' => env('OWNER_SEED_NAME', 'Owner LABOR_STATION'),
         'password' => env('OWNER_SEED_PASSWORD'),
     ],
