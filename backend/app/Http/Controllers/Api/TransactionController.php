@@ -180,8 +180,8 @@ class TransactionController extends Controller
         ]);
 
         Validator::make(
-            ['key' => $request->header('Idempotency-Key')],
-            ['key' => ['required', 'uuid']]
+            ['idempotency_key' => $request->header('Idempotency-Key')],
+            ['idempotency_key' => ['required', 'uuid']]
         )->validate();
 
         $idempotencyKey = strtolower((string) $request->header('Idempotency-Key'));
@@ -204,7 +204,7 @@ class TransactionController extends Controller
             ) {
                 DB::table('checkout_idempotency_keys')->insert([
                     'user_id' => $userId,
-                    'key' => $idempotencyKey,
+                    'idempotency_key' => $idempotencyKey,
                     'request_hash' => $requestHash,
                     'transaction_id' => null,
                     'created_at' => now(),
@@ -400,7 +400,7 @@ class TransactionController extends Controller
 
             DB::table('checkout_idempotency_keys')
                 ->where('user_id', $userId)
-                ->where('key', $idempotencyKey)
+                ->where('idempotency_key', $idempotencyKey)
                 ->update([
                     'transaction_id' => $transaction->id,
                     'updated_at' => now(),
@@ -413,7 +413,7 @@ class TransactionController extends Controller
             // this checkout. Re-read only after the failed transaction rolled back.
             $record = DB::table('checkout_idempotency_keys')
                 ->where('user_id', $userId)
-                ->where('key', $idempotencyKey)
+                ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
             if (!$record) {
