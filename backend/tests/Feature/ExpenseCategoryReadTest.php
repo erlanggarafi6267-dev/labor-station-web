@@ -87,4 +87,26 @@ class ExpenseCategoryReadTest extends TestCase
         $this->getJson('/api/expense-categories')
             ->assertUnauthorized();
     }
+
+    public function test_controller_rechecks_expense_view_permission_when_middleware_is_bypassed(): void
+    {
+        $staff = $this->createStaff(
+            'expense-category-controller-denied@example.com',
+            false
+        );
+
+        ExpenseCategory::create([
+            'name' => 'Private Category',
+            'slug' => 'private-category-controller-test',
+            'description' => 'Must not be exposed.',
+            'is_active' => true,
+        ]);
+
+        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/expense-categories')
+            ->assertForbidden();
+    }
+
 }
+
