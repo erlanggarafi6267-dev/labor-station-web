@@ -460,8 +460,11 @@ class RefundController extends Controller
                     }
 
                     $after = $before + $quantity;
+                    // Legacy usage rows do not contain immutable COGS snapshots.
+                    // A later cost basis must never be applied to returned stock.
                     $ingredient->update([
                         'current_stock' => $this->formatMilliUnits($after),
+                        'average_unit_cost' => null,
                     ]);
 
                     StockMovement::create([
