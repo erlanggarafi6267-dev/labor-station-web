@@ -15,7 +15,7 @@ return new class extends Migration
                 ->constrained()
                 ->cascadeOnDelete();
 
-            $table->string('key', 36);
+            $table->string('idempotency_key', 36);
             $table->char('request_hash', 64);
 
             $table->foreignId('transaction_id')
@@ -26,7 +26,7 @@ return new class extends Migration
             $table->timestamps();
 
             $table->unique(
-                ['user_id', 'key'],
+                ['user_id', 'idempotency_key'],
                 'checkout_idempotency_user_key_unique'
             );
             $table->index('transaction_id');
