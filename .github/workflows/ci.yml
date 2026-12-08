@@ -373,14 +373,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc'));")
+          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc', 'supplier_name_history_mut'));")
 
-          if [ "$TRIGGER_COUNT" -ne 30 ]; then
-            echo "Expected 30 immutable inventory/financial/transaction-item/stock-opname/purchase-order triggers, found $TRIGGER_COUNT."
+          if [ "$TRIGGER_COUNT" -ne 31 ]; then
+            echo "Expected 31 immutable ledger, stock-opname, purchase-order, and supplier-history triggers, found $TRIGGER_COUNT."
             exit 1
           fi
 
-          echo "Verified append-only inventory/financial/transaction-item ledgers and stock-opname/purchase-order lifecycle history guards."
+          echo "Verified append-only ledgers, stock-opname/purchase-order lifecycle guards, and supplier identity protection."
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Immutable Usage Ledger', 'ci-immutable-usage-ledger@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-USAGE-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
@@ -545,6 +545,12 @@ jobs:
             exit 1
           fi
           grep -q "Purchase order records cannot be deleted" /tmp/purchase-order-delete-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE suppliers SET name = 'Tampered Supplier Identity' WHERE id = ${SUPPLIER_ID};" > /tmp/supplier-name-history-check.log 2>&1; then
+            echo "Supplier name mutation after an approved purchase order unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Supplier name cannot change after an approved purchase order exists" /tmp/supplier-name-history-check.log
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE purchase_order_items CASCADE;" > /tmp/purchase-order-truncate-check.log 2>&1; then
             echo "Purchase order item TRUNCATE unexpectedly succeeded."
