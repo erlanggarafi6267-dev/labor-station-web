@@ -8,6 +8,7 @@ use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionInventoryRestoration;
 use App\Models\TransactionStockUsage;
 use App\Models\TransactionStockUsageItem;
+use App\Models\TransactionItem;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\StockReceipt;
@@ -32,6 +33,7 @@ class InventoryUsageLedgerImmutableTest extends TestCase
             Refund::class,
             StockReceipt::class,
             StockReceiptItem::class,
+            TransactionItem::class,
         ];
 
         foreach ($models as $modelClass) {
@@ -43,9 +45,11 @@ class InventoryUsageLedgerImmutableTest extends TestCase
                 $this->fail($modelClass . ' accepted an update.');
             } catch (\LogicException $exception) {
                 $this->assertSame(
-                    in_array($modelClass, [Payment::class, Refund::class, StockReceipt::class, StockReceiptItem::class], true)
-                        ? 'Financial and stock receipt records are immutable.'
-                        : 'Inventory usage ledger records are immutable.',
+                    match ($modelClass) {
+                        Payment::class, Refund::class, StockReceipt::class, StockReceiptItem::class => 'Financial and stock receipt records are immutable.',
+                        TransactionItem::class => 'Transaction item records are immutable.',
+                        default => 'Inventory usage ledger records are immutable.',
+                    },
                     $exception->getMessage()
                 );
             }
@@ -55,9 +59,11 @@ class InventoryUsageLedgerImmutableTest extends TestCase
                 $this->fail($modelClass . ' accepted a delete.');
             } catch (\LogicException $exception) {
                 $this->assertSame(
-                    in_array($modelClass, [Payment::class, Refund::class, StockReceipt::class, StockReceiptItem::class], true)
-                        ? 'Financial and stock receipt records are immutable.'
-                        : 'Inventory usage ledger records are immutable.',
+                    match ($modelClass) {
+                        Payment::class, Refund::class, StockReceipt::class, StockReceiptItem::class => 'Financial and stock receipt records are immutable.',
+                        TransactionItem::class => 'Transaction item records are immutable.',
+                        default => 'Inventory usage ledger records are immutable.',
+                    },
                     $exception->getMessage()
                 );
             }
