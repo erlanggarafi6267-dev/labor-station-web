@@ -61,6 +61,34 @@ class StockOpnameHistoryImmutableTest extends TestCase
         return compact('user', 'ingredient', 'opname', 'item');
     }
 
+    public function test_stock_opname_cannot_be_created_directly_in_a_terminal_state(): void
+    {
+        ['user' => $user] = $this->createDraft();
+
+        try {
+            StockOpname::create([
+                'opname_number' => 'OPN-HISTORY-INVALID-INSERT',
+                'idempotency_key' => (string) Str::uuid(),
+                'request_hash' => str_repeat('b', 64),
+                'status' => 'FINALIZED',
+                'created_by' => $user->id,
+                'counted_at' => now(),
+                'finalized_at' => now(),
+            ]);
+
+            $this->fail('Stock opname must not be created directly in FINALIZED state.');
+        } catch (\LogicException $exception) {
+            $this->assertSame(
+                'Stock opname records must start as a draft without lifecycle timestamps.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseMissing('stock_opnames', [
+            'opname_number' => 'OPN-HISTORY-INVALID-INSERT',
+        ]);
+    }
+
     public function test_draft_snapshot_fields_are_immutable_but_finalization_metadata_can_be_written(): void
     {
         ['opname' => $opname, 'item' => $item] = $this->createDraft();
