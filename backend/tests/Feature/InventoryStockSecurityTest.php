@@ -42,6 +42,10 @@ class InventoryStockSecurityTest extends TestCase
     public function test_stock_movement_rejects_precision_beyond_database_scale(): void
     {
         $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174010')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174011')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174012')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174013')
             ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
                 'type' => 'IN',
                 'quantity' => '1.2345',
@@ -171,6 +175,60 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertSame('100.000', $audit->metadata['stock_before']);
         $this->assertSame('97.500', $audit->metadata['stock_after']);
         $this->assertSame('Waste recorded after stock count', $audit->metadata['reason']);
+    }
+
+    public function test_stock_movement_replays_without_applying_stock_twice(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174014';
+        $payload = [
+            'type' => 'IN',
+            'quantity' => '2.500',
+            'reason' => 'Purchase delivery reference 2026-014',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'true');
+
+        $this->assertSame('102.500', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 1);
+    }
+
+    public function test_stock_movement_rejects_same_key_with_different_payload(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174015';
+        $firstPayload = [
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'reason' => 'Initial delivery',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $firstPayload)
+            ->assertCreated();
+
+        $changedPayload = $firstPayload;
+        $changedPayload['quantity'] = '3.000';
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $changedPayload)
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH');
+
+        $this->assertSame('101.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 1);
     }
 
     public function test_stock_movement_preserves_exact_thousandth_precision(): void
