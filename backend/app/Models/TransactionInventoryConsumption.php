@@ -8,6 +8,21 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TransactionInventoryConsumption extends Model
 {
+    /**
+     * Inventory usage and restoration rows are immutable accounting facts.
+     * Corrections must be represented by compensating ledger entries.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (TransactionInventoryConsumption $record): void {
+            throw new \\LogicException('Inventory usage ledger records are immutable.');
+        });
+
+        static::deleting(static function (TransactionInventoryConsumption $record): void {
+            throw new \\LogicException('Inventory usage ledger records are immutable.');
+        });
+    }
+
     protected $fillable = [
         'transaction_id',
         'recorded_by',
