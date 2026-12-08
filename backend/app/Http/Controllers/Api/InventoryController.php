@@ -88,8 +88,8 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150', 'unique:ingredients,name'],
             'unit' => ['required', 'string', 'max:30'],
-            'current_stock' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
-            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
+            'current_stock' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
+            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
         ]);
 
         $ingredient = DB::transaction(function () use ($validated, $request) {
@@ -141,7 +141,7 @@ class InventoryController extends Controller
                 Rule::unique('ingredients', 'name')->ignore($ingredient->id),
             ],
             'unit' => ['required', 'string', 'max:30'],
-            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
+            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
             'is_active' => ['required', 'boolean'],
         ]);
 
@@ -204,7 +204,7 @@ class InventoryController extends Controller
                 'numeric',
                 'decimal:0,3',
                 'gt:0',
-                'max:99999999999',
+                'max:99999999999.999',
             ],
             'reason' => ['required', 'string', 'max:2000'],
         ]);
