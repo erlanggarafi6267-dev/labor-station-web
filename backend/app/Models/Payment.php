@@ -8,6 +8,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Payment extends Model
 {
     /**
+     * Financial and stock receipt records are immutable source documents.
+     * Corrections must use compensating records, never rewrite history.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (Payment $record): void {
+            throw new \LogicException('Financial and stock receipt records are immutable.');
+        });
+
+        static::deleting(static function (Payment $record): void {
+            throw new \LogicException('Financial and stock receipt records are immutable.');
+        });
+    }
+
+    /**
      * Cash tender and internal verifier identifiers are private by default.
      * Owner-facing transaction responses explicitly reveal these attributes.
      */
