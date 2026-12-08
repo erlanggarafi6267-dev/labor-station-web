@@ -398,6 +398,23 @@ class TransactionController extends Controller
                  */
                 $transaction->items()->createMany($preparedItems);
 
+                AuditLog::create([
+                    'user_id' => $userId,
+                    'action' => 'CREATE_TRANSACTION',
+                    'entity_type' => 'TRANSACTION',
+                    'entity_id' => $transaction->id,
+                    'metadata' => [
+                        'invoice_number' => $transaction->invoice_number,
+                        'sales_channel' => $transaction->sales_channel,
+                        'item_count' => count($preparedItems),
+                        'subtotal' => $subtotal,
+                        'total' => $transaction->total,
+                        'order_status' => 'NEW',
+                        'payment_status' => 'UNPAID',
+                    ],
+                    'created_at' => now(),
+                ]);
+
                 DB::table('checkout_idempotency_keys')
                     ->where('user_id', $userId)
                     ->where('idempotency_key', $idempotencyKey)
