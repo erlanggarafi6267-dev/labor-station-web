@@ -33,7 +33,7 @@ class PurchaseOrder extends Model
                     || $order->cancelled_by !== null
                     || $order->cancelled_at !== null
                 ) {
-                    throw new \\LogicException('Draft purchase order identity and lifecycle metadata are immutable.');
+                    throw new \LogicException('Draft purchase order identity and lifecycle metadata are immutable.');
                 }
 
                 return;
