@@ -7,6 +7,36 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StockOpnameItem extends Model
 {
+    /**
+     * Draft snapshot fields never change. Finalization may attach its
+     * compensating stock movement and persist the calculated variance.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (StockOpnameItem $item): void {
+            $parentStatus = StockOpname::query()
+                ->whereKey($item->stock_opname_id)
+                ->value('status');
+
+            if ($parentStatus !== 'DRAFT') {
+                throw new \LogicException('Finalized or cancelled stock opname items are immutable.');
+            }
+
+            $dirty = array_diff(
+                array_keys($item->getDirty()),
+                ['stock_movement_id', 'difference_quantity', 'updated_at']
+            );
+
+            if ($dirty !== []) {
+                throw new \LogicException('Stock opname count snapshots are immutable.');
+            }
+        });
+
+        static::deleting(static function (StockOpnameItem $item): void {
+            throw new \LogicException('Stock opname items cannot be deleted.');
+        });
+    }
+
     protected $fillable = [
         'stock_opname_id',
         'ingredient_id',
