@@ -180,6 +180,19 @@ class TransactionController extends Controller
             ],
         ]);
 
+        $hasManualItems = collect($validated['items'])
+            ->contains(fn (array $item) => $item['item_type'] === 'MANUAL');
+
+        if (
+            $hasManualItems &&
+            !$request->user()->hasPermission('transaction.manual_item.create')
+        ) {
+            return response()->json([
+                'message' => 'Kamu tidak memiliki izin untuk membuat item transaksi manual.',
+                'required_permission' => 'transaction.manual_item.create',
+            ], 403);
+        }
+
         Validator::make(
             ['idempotency_key' => $request->header('Idempotency-Key')],
             ['idempotency_key' => ['required', 'uuid']]
