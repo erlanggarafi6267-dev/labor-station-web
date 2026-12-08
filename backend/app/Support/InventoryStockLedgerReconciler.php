@@ -1,10 +1,10 @@
 <?php
 
-namespace App\\Support;
+namespace App\Support;
 
-use App\\Models\\Ingredient;
-use App\\Models\\StockMovement;
-use Illuminate\\Support\\Facades\\DB;
+use App\Models\Ingredient;
+use App\Models\StockMovement;
+use Illuminate\Support\Facades\DB;
 
 final class InventoryStockLedgerReconciler
 {
