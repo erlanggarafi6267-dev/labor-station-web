@@ -288,113 +288,90 @@ class ProductManagementController extends Controller
             }
         }
 
-        // Resolve the target only after authorization to avoid ID enumeration.
-        $product = Product::with('prices')->findOrFail($id);
+        // Lock and validate against the same database snapshot used for writes.
+        // Authorization above intentionally runs before resolving the target ID.
+        $updatedProduct = DB::transaction(function () use ($request, $id) {
+            $product = Product::query()
+                ->with('prices')
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $validated = $request->validate([
-            'category_id' => [
-                'sometimes',
-                'required',
-                'integer',
-                'exists:categories,id',
-            ],
-            'name' => ['sometimes', 'required', 'string', 'max:150'],
-            'sku' => [
-                'sometimes',
-                'nullable',
-                'string',
-                'max:50',
-                Rule::unique('products', 'sku')->ignore($product->id),
-            ],
-            'description' => ['sometimes', 'nullable', 'string'],
-            'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
+            $validated = $request->validate([
+                'category_id' => [
+                    'sometimes',
+                    'required',
+                    'integer',
+                    'exists:categories,id',
+                ],
+                'name' => ['sometimes', 'required', 'string', 'max:150'],
+                'sku' => [
+                    'sometimes',
+                    'nullable',
+                    'string',
+                    'max:50',
+                    Rule::unique('products', 'sku')->ignore($product->id),
+                ],
+                'description' => ['sometimes', 'nullable', 'string'],
+                'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
+                'temperature_options' => ['sometimes', 'nullable', 'array'],
+                'temperature_options.*' => [
+                    'string',
+                    'distinct',
+                    Rule::in(['HOT', 'ICED']),
+                ],
+                'offline_status' => [
+                    'sometimes',
+                    'required',
+                    Rule::in(['AVAILABLE', 'UNAVAILABLE']),
+                ],
+                'grabfood_status' => [
+                    'sometimes',
+                    'required',
+                    Rule::in(['AVAILABLE', 'UNAVAILABLE']),
+                ],
+                'prices' => ['sometimes', 'required', 'array', 'min:1', 'max:2'],
+                'prices.*.sales_channel' => [
+                    'required',
+                    Rule::in(['OFFLINE', 'GRABFOOD']),
+                    'distinct',
+                ],
+                'prices.*.price' => ['required', 'integer', 'min:1'],
+                'is_active' => ['sometimes', 'boolean'],
+            ]);
 
-            'temperature_options' => ['sometimes', 'nullable', 'array'],
-            'temperature_options.*' => [
-                'string',
-                'distinct',
-                Rule::in(['HOT', 'ICED']),
-            ],
+            if (isset($validated['category_id'])) {
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($validated['category_id']);
 
-            'offline_status' => [
-                'sometimes',
-                'required',
-                Rule::in(['AVAILABLE', 'UNAVAILABLE']),
-            ],
-            'grabfood_status' => [
-                'sometimes',
-                'required',
-                Rule::in(['AVAILABLE', 'UNAVAILABLE']),
-            ],
+                if (!$category->is_active) {
+                    abort(422, 'Kategori yang dipilih tidak aktif.');
+                }
+            }
 
-            'prices' => ['sometimes', 'required', 'array', 'min:1', 'max:2'],
-            'prices.*.sales_channel' => [
-                'required',
-                Rule::in(['OFFLINE', 'GRABFOOD']),
-                'distinct',
-            ],
-            'prices.*.price' => [
-                'required',
-                'integer',
-                'min:1',
-            ],
+            $submittedPrices = collect($validated['prices'] ?? []);
+            $offlineStatus = $validated['offline_status'] ?? $product->offline_status;
+            $grabfoodStatus = $validated['grabfood_status'] ?? $product->grabfood_status;
 
-            'is_active' => ['sometimes', 'boolean'],
-        ]);
+            $priceErrors = $this->validateAvailableChannelPrices(
+                $offlineStatus,
+                $grabfoodStatus,
+                $submittedPrices,
+                $product
+            );
 
-        if (isset($validated['category_id'])) {
-            $category = Category::findOrFail($validated['category_id']);
-
-            if (!$category->is_active) {
+            if ($priceErrors !== []) {
                 return response()->json([
-                    'message' => 'Kategori yang dipilih tidak aktif.',
+                    'message' => 'Channel yang tersedia wajib memiliki harga.',
+                    'errors' => $priceErrors,
                 ], 422);
             }
-        }
 
-        $submittedPrices = collect($validated['prices'] ?? []);
-
-        $offlineStatus = $validated['offline_status']
-            ?? $product->offline_status;
-
-        $grabfoodStatus = $validated['grabfood_status']
-            ?? $product->grabfood_status;
-
-        /*
-         * Jika status channel diubah menjadi AVAILABLE,
-         * channel tersebut wajib sudah memiliki harga aktif
-         * atau menerima harga baru pada request ini.
-         */
-        $priceErrors = $this->validateAvailableChannelPrices(
-            $offlineStatus,
-            $grabfoodStatus,
-            $submittedPrices,
-            $product
-        );
-
-        if (!empty($priceErrors)) {
-            return response()->json([
-                'message' => 'Channel yang tersedia wajib memiliki harga.',
-                'errors' => $priceErrors,
-            ], 422);
-        }
-
-        $updatedProduct = DB::transaction(function () use (
-            $product,
-            $validated,
-            $submittedPrices,
-            $offlineStatus,
-            $grabfoodStatus,
-            $request
-        ) {
             $before = $product->fresh()
                 ->load('prices')
                 ->toArray();
 
-            $productData = collect($validated)
-                ->except('prices')
-                ->all();
-
+            $productData = collect($validated)->except('prices')->all();
             if (isset($productData['name'])) {
                 $productData['slug'] = $this->generateProductSlug(
                     $productData['name'],
@@ -404,36 +381,21 @@ class ProductManagementController extends Controller
 
             $product->update($productData);
 
-            /*
-             * Status UNAVAILABLE otomatis menonaktifkan harga
-             * channel terkait.
-             */
             if (isset($validated['offline_status'])) {
                 ProductPrice::where('product_id', $product->id)
                     ->where('sales_channel', 'OFFLINE')
-                    ->update([
-                        'is_active' => $offlineStatus === 'AVAILABLE',
-                    ]);
+                    ->update(['is_active' => $offlineStatus === 'AVAILABLE']);
             }
 
             if (isset($validated['grabfood_status'])) {
                 ProductPrice::where('product_id', $product->id)
                     ->where('sales_channel', 'GRABFOOD')
-                    ->update([
-                        'is_active' => $grabfoodStatus === 'AVAILABLE',
-                    ]);
+                    ->update(['is_active' => $grabfoodStatus === 'AVAILABLE']);
             }
 
-            /*
-             * Harga yang dikirim hanya memperbarui channel terkait.
-             * Harga channel lainnya tetap dipertahankan.
-             */
             foreach ($submittedPrices as $price) {
                 $channel = $price['sales_channel'];
-
-                $status = $channel === 'OFFLINE'
-                    ? $offlineStatus
-                    : $grabfoodStatus;
+                $status = $channel === 'OFFLINE' ? $offlineStatus : $grabfoodStatus;
 
                 ProductPrice::updateOrCreate(
                     [
@@ -453,17 +415,16 @@ class ProductManagementController extends Controller
                 $product,
                 [
                     'before' => $before,
-                    'after' => $product->fresh()
-                        ->load('prices')
-                        ->toArray(),
+                    'after' => $product->fresh()->load('prices')->toArray(),
                 ]
             );
 
-            return $product->fresh()->load([
-                'category',
-                'prices',
-            ]);
+            return $product->fresh()->load(['category', 'prices']);
         });
+
+        if ($updatedProduct instanceof JsonResponse) {
+            return $updatedProduct;
+        }
 
         return response()->json([
             'message' => 'Produk berhasil diperbarui.',
