@@ -54,6 +54,27 @@ flowchart TD
 
 Diagram tersebut menggambarkan alur umum transaksi. Detail validasi dan aturan perubahan status mengikuti implementasi backend.
 
+### 3.1 Checkout Idempotency
+
+Setiap request pembuatan transaksi wajib menyertakan header UUID:
+
+```http
+Idempotency-Key: 123e4567-e89b-42d3-a456-426614174000
+```
+
+Aturannya:
+
+- Key terikat pada pengguna yang terautentikasi; key yang sama dari dua pengguna berbeda tidak saling berbenturan.
+- Backend menyimpan hash payload tervalidasi dan transaksi hasil dalam satu database transaction.
+- Pengulangan key oleh pengguna yang sama dengan payload yang sama mengembalikan transaksi yang sudah dibuat, tanpa membuat invoice atau item baru. Respons replay menggunakan HTTP 201 dan header `Idempotency-Replayed: true`.
+- Key yang sama dengan payload berbeda ditolak dengan HTTP 409 (`IDEMPOTENCY_KEY_PAYLOAD_MISMATCH`).
+- Request pertama yang berhasil mengembalikan `Idempotency-Replayed: false`.
+- Key yang tidak valid atau tidak dikirim ditolak melalui validasi request sebelum perubahan database.
+
+Frontend mempertahankan key untuk payload checkout yang sama selama sesi browser agar retry setelah gangguan jaringan tetap merujuk pada operasi yang sama. Perubahan isi checkout menghasilkan key baru. Server tetap menjadi sumber kebenaran dan menghitung hash payload sendiri.
+
+Record idempotency disimpan dengan unique constraint gabungan pengguna dan key. Tidak ada masa kedaluwarsa otomatis pada implementasi saat ini; kebijakan retensi harus ditetapkan sebelum menambahkan pembersihan record.
+
 ## 4. Sales Channel
 
 ### 4.1 Offline
