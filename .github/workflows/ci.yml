@@ -831,7 +831,7 @@ jobs:
 
           ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${PRODUCT_ID}, 'CATALOG', 'ICED', 'CI Recipe Product', 1000, 1, 1000, NOW(), NOW()) RETURNING id;")
 
-          OUT_MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, transaction_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${TRANSACTION_ID}, ${USER_ID}, 'OUT', 1.250, 10.000, 8.750, 'CI recipe consumption', NOW(), NOW(), NOW()) RETURNING id;")
+          OUT_MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE ingredients SET current_stock = 8.750 WHERE id = ${INGREDIENT_ID}; INSERT INTO stock_movements (ingredient_id, transaction_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${TRANSACTION_ID}, ${USER_ID}, 'OUT', 1.250, 10.000, 8.750, 'CI recipe consumption', NOW(), NOW(), NOW()) RETURNING id; COMMIT;")
 
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
 
@@ -847,7 +847,7 @@ jobs:
 
           RESTORATION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_restorations (transaction_id, refund_id, restored_by, restored_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${REFUND_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
 
-          IN_MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_movements (ingredient_id, transaction_id, refund_id, reverses_movement_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${TRANSACTION_ID}, ${REFUND_ID}, ${OUT_MOVEMENT_ID}, ${USER_ID}, 'IN', 1.250, 8.750, 10.000, 'CI recipe restoration', NOW(), NOW(), NOW()) RETURNING id;")
+          IN_MOVEMENT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE ingredients SET current_stock = 10.000 WHERE id = ${INGREDIENT_ID}; INSERT INTO stock_movements (ingredient_id, transaction_id, refund_id, reverses_movement_id, user_id, type, quantity, stock_before, stock_after, reason, movement_at, created_at, updated_at) VALUES (${INGREDIENT_ID}, ${TRANSACTION_ID}, ${REFUND_ID}, ${OUT_MOVEMENT_ID}, ${USER_ID}, 'IN', 1.250, 8.750, 10.000, 'CI recipe restoration', NOW(), NOW(), NOW()) RETURNING id; COMMIT;")
 
           RESTORATION_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_ingredient_restorations (restoration_id, usage_id, stock_movement_id, quantity, unit_snapshot, created_at, updated_at) VALUES (${RESTORATION_ID}, ${USAGE_ID}, ${IN_MOVEMENT_ID}, 1.250, 'gram', NOW(), NOW()) RETURNING id;")
 
