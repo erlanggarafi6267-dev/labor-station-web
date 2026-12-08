@@ -8,6 +8,94 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PurchaseOrder extends Model
 {
+    /**
+     * A purchase order may be edited only while DRAFT. Approval, receiving,
+     * and cancellation are controlled state transitions; terminal documents
+     * are never rewritten or deleted.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (PurchaseOrder $order): void {
+            $oldStatus = (string) $order->getOriginal('status');
+            $newStatus = (string) $order->status;
+            $dirty = array_keys($order->getDirty());
+
+            if ($oldStatus === 'DRAFT' && $newStatus === 'DRAFT') {
+                return;
+            }
+
+            if ($oldStatus === 'DRAFT' && $newStatus === 'APPROVED') {
+                $unexpected = array_diff(
+                    $dirty,
+                    ['status', 'approved_by', 'approved_at', 'updated_at']
+                );
+
+                if (
+                    $unexpected !== []
+                    || $order->approved_by === null
+                    || $order->approved_at === null
+                    || $order->cancelled_by !== null
+                    || $order->cancelled_at !== null
+                ) {
+                    throw new \LogicException('Purchase order approval must preserve its draft snapshots and record an approver.');
+                }
+
+                return;
+            }
+
+            if ($oldStatus === 'DRAFT' && $newStatus === 'CANCELLED') {
+                $unexpected = array_diff(
+                    $dirty,
+                    ['status', 'cancelled_by', 'cancelled_at', 'updated_at']
+                );
+
+                if (
+                    $unexpected !== []
+                    || $order->cancelled_by === null
+                    || $order->cancelled_at === null
+                    || $order->approved_by !== null
+                    || $order->approved_at !== null
+                ) {
+                    throw new \LogicException('Draft purchase order cancellation must preserve its snapshots and record a canceller.');
+                }
+
+                return;
+            }
+
+            if (in_array($oldStatus, ['APPROVED', 'PARTIALLY_RECEIVED'], true)) {
+                $unexpected = array_diff(
+                    $dirty,
+                    ['status', 'cancelled_by', 'cancelled_at', 'updated_at']
+                );
+
+                $allowedTransitions = ['PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'];
+                $validCancellation = $newStatus !== 'CANCELLED'
+                    || ($order->cancelled_by !== null && $order->cancelled_at !== null);
+                $validActiveState = $newStatus === 'CANCELLED'
+                    || ($order->cancelled_by === null && $order->cancelled_at === null);
+
+                if (
+                    $unexpected !== []
+                    || !in_array($newStatus, $allowedTransitions, true)
+                    || $order->approved_by === null
+                    || $order->approved_at === null
+                    || !$validCancellation
+                    || !$validActiveState
+                ) {
+                    throw new \LogicException('Approved purchase order snapshots are immutable outside the receiving and cancellation lifecycle.');
+                }
+
+                return;
+            }
+
+            throw new \LogicException('Received or cancelled purchase order records are immutable.');
+        });
+
+        static::deleting(static function (PurchaseOrder $order): void {
+            throw new \LogicException('Purchase order records cannot be deleted.');
+        });
+    }
+
     protected $fillable = [
         'po_number',
         'idempotency_key',
