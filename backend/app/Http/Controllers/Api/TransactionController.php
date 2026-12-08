@@ -72,33 +72,36 @@ public function updateStatus(Request $request, string $id): JsonResponse
      */
     public function index(Request $request): JsonResponse
     {
+        $filters = $request->validate([
+            'sales_channel' => ['sometimes', 'required', 'in:OFFLINE,GRABFOOD'],
+            'order_status' => [
+                'sometimes',
+                'required',
+                'in:NEW,PREPARING,READY,COMPLETED,CANCELLED',
+            ],
+            'payment_status' => ['sometimes', 'required', 'in:UNPAID,PAID'],
+            'search' => ['sometimes', 'required', 'string', 'max:100'],
+            'per_page' => ['sometimes', 'required', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $transactions = Transaction::query()
             ->with(['items', 'payment'])
             ->when(
-                $request->filled('sales_channel'),
-                fn ($query) => $query->where(
-                    'sales_channel',
-                    $request->input('sales_channel')
-                )
+                isset($filters['sales_channel']),
+                fn ($query) => $query->where('sales_channel', $filters['sales_channel'])
             )
             ->when(
-                $request->filled('order_status'),
-                fn ($query) => $query->where(
-                    'order_status',
-                    $request->input('order_status')
-                )
+                isset($filters['order_status']),
+                fn ($query) => $query->where('order_status', $filters['order_status'])
             )
             ->when(
-                $request->filled('payment_status'),
-                fn ($query) => $query->where(
-                    'payment_status',
-                    $request->input('payment_status')
-                )
+                isset($filters['payment_status']),
+                fn ($query) => $query->where('payment_status', $filters['payment_status'])
             )
             ->when(
-                $request->filled('search'),
-                function ($query) use ($request) {
-                    $search = $request->input('search');
+                isset($filters['search']),
+                function ($query) use ($filters) {
+                    $search = $filters['search'];
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
@@ -108,7 +111,8 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 }
             )
             ->latest()
-            ->paginate(15);
+            ->paginate($filters['per_page'] ?? 15)
+            ->withQueryString();
 
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
