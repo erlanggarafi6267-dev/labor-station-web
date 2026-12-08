@@ -76,6 +76,24 @@ class FinancialActionAuditTest extends TestCase
         $this->assertSame('PAID', $audit->metadata['payment_status_after']);
     }
 
+
+    public function test_owner_audit_search_uses_database_portable_case_insensitive_matching(): void
+    {
+        AuditLog::create([
+            'user_id' => $this->owner->id,
+            'action' => 'RECORD_PAYMENT',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => 42,
+            'metadata' => ['method' => 'CASH'],
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/owner/audit-logs?search=record_payment')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.action', 'RECORD_PAYMENT');
+    }
+
     public function test_grabfood_payout_writes_audit_log_atomically(): void
     {
         $transaction = $this->makeTransaction([
