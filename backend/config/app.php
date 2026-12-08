@@ -99,6 +99,22 @@ return [
 
     'key' => env('APP_KEY'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Initial Owner Bootstrap
+    |--------------------------------------------------------------------------
+    |
+    | The password is required only when OwnerSeeder creates the first owner.
+    | Existing owner credentials are never changed by running the seeder again.
+    |
+    */
+
+    'owner_seed' => [
+        'email' => env('OWNER_SEED_EMAIL', 'owner@laborstation.local'),
+        'name' => env('OWNER_SEED_NAME', 'Owner LABOR_STATION'),
+        'password' => env('OWNER_SEED_PASSWORD'),
+    ],
+
     'previous_keys' => [
         ...array_filter(
             explode(',', (string) env('APP_PREVIOUS_KEYS', ''))
