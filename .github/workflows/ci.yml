@@ -360,6 +360,22 @@ jobs:
           fi
           grep -q "Stock movements are immutable" /tmp/stock-movement-truncate-check.log
 
+      - name: Verify PostgreSQL inventory usage ledger append-only triggers
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc');")
+
+          if [ "$TRIGGER_COUNT" -ne 12 ]; then
+            echo "Expected 12 inventory usage ledger immutability triggers, found $TRIGGER_COUNT."
+            exit 1
+          fi
+
+          echo "Verified UPDATE/DELETE and TRUNCATE guards on all six inventory usage ledger tables."
+
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
         env:
