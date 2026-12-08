@@ -107,7 +107,7 @@ class ProductManagementController extends Controller
                 'max:50',
                 'unique:products,sku',
             ],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:2000'],
             'image_path' => ['nullable', 'string', 'max:255'],
 
             'temperature_options' => ['nullable', 'array'],
@@ -136,6 +136,7 @@ class ProductManagementController extends Controller
                 'required',
                 'integer',
                 'min:1',
+                'max:' . PHP_INT_MAX,
             ],
         ]);
 
@@ -311,7 +312,7 @@ class ProductManagementController extends Controller
                     'max:50',
                     Rule::unique('products', 'sku')->ignore($product->id),
                 ],
-                'description' => ['sometimes', 'nullable', 'string'],
+                'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
                 'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
                 'temperature_options' => ['sometimes', 'nullable', 'array'],
                 'temperature_options.*' => [
@@ -335,7 +336,7 @@ class ProductManagementController extends Controller
                     Rule::in(['OFFLINE', 'GRABFOOD']),
                     'distinct',
                 ],
-                'prices.*.price' => ['required', 'integer', 'min:1'],
+                'prices.*.price' => ['required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
                 'is_active' => ['sometimes', 'boolean'],
             ]);
 
