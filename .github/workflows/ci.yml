@@ -66,6 +66,16 @@ jobs:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 
+      - name: Verify Laravel config cache and bootstrap
+        run: |
+          php artisan config:cache
+          php artisan route:list --json > /tmp/labor-station-routes.json
+          test -s /tmp/labor-station-routes.json
+          php artisan config:clear
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
   backend-postgresql:
     name: Backend migrations and audit ledger (PostgreSQL)
     runs-on: ubuntu-latest
