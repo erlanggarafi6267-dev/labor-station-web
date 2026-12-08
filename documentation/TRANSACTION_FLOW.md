@@ -304,6 +304,7 @@ Transaksi menggunakan beberapa tabel database yang saling berhubungan.
 | `product_prices` | Menyimpan harga produk berdasarkan kanal |
 | `payments` | Menyimpan informasi pembayaran |
 | `users` | Menyimpan pengguna yang membuat transaksi |
+| `checkout_idempotency_keys` | Menyimpan key checkout per pengguna, hash payload, dan referensi transaksi hasil |
 
 Hubungan utama:
 
@@ -311,10 +312,13 @@ Hubungan utama:
 - Satu produk dapat digunakan pada banyak transaction items.
 - Transaction item dapat memiliki `product_id` NULL untuk item manual.
 - Satu transaksi memiliki maksimal satu record payment berdasarkan constraint unique.
+- Satu key idempotency hanya dapat digunakan sekali per pengguna dan terhubung ke transaksi yang berhasil dibuat.
 
 ## 13. Audit and Data Integrity
 
 Sistem menyediakan tabel `audit_logs` untuk mencatat aktivitas yang berkaitan dengan perubahan data.
+
+Checkout yang berhasil membuat event `CREATE_TRANSACTION` secara atomik bersama transaksi, item, dan record idempotency. Replay checkout tidak membuat event audit kedua. Metadata audit menyimpan invoice, channel, jumlah baris item, subtotal, total, serta status awal tanpa menyalin nama pelanggan atau catatan pribadi.
 
 Data audit dapat menyimpan:
 
