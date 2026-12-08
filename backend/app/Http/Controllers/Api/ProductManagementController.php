@@ -78,6 +78,7 @@ class ProductManagementController extends Controller
         $product = Product::with([
             'category',
             'prices',
+            'priceHistories.changedBy:id,name',
         ])->findOrFail($id);
 
         return response()->json([
