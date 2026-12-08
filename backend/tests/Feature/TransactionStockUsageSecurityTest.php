@@ -457,6 +457,47 @@ class TransactionStockUsageSecurityTest extends TestCase
     }
 
 
+    public function test_legacy_refund_invalidates_cost_basis_without_historical_snapshot(): void
+    {
+        $owner = $this->createUser('usage-legacy-cost-refund-owner@example.com');
+        $transaction = $this->createPaidCompletedTransaction($owner);
+        $ingredient = $this->createIngredient('Legacy Cost Refund Ingredient');
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
+                'items' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '2.500',
+                ]],
+            ])
+            ->assertCreated();
+
+        // Simulate a cost basis entered after the legacy sale. The legacy
+        // ledger has no historical unit-cost snapshot to value returned stock.
+        DB::table('ingredients')
+            ->where('id', $ingredient->id)
+            ->update(['average_unit_cost' => '123.45']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Uji invalidasi cost basis legacy.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '100.000',
+            'average_unit_cost' => null,
+        ]);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'transaction_id' => $transaction->id,
+            'type' => 'IN',
+            'quantity' => '2.500',
+        ]);
+    }
+
     public function test_legacy_stock_usage_cannot_be_written_after_new_inventory_consumption(): void
     {
         $owner = $this->createUser('usage-new-ledger-owner@example.com');
