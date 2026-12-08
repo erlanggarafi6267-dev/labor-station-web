@@ -33,8 +33,8 @@ class CategoryController extends Controller
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('slug', 'ILIKE', "%{$search}%");
+                            ->whereLike('name', "%{$search}%")
+                            ->orWhereLike('slug', "%{$search}%");
                     });
                 }
             )
