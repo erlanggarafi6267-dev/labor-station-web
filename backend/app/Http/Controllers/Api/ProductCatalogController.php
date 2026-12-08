@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,7 +15,7 @@ class ProductCatalogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $actor = \\App\\Models\\User::query()
+        $actor = User::query()
             ->with('role')
             ->findOrFail((int) $request->user()->id);
 
