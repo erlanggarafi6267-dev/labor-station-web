@@ -17,6 +17,23 @@ return new class extends Migration
             LANGUAGE plpgsql
             AS $function$
             BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    -- Keep the existing status CHECK as the canonical enum guard.
+                    IF NEW.status NOT IN ('DRAFT', 'FINALIZED', 'CANCELLED') THEN
+                        RETURN NEW;
+                    END IF;
+
+                    IF NEW.status <> 'DRAFT'
+                        OR NEW.finalized_at IS NOT NULL
+                        OR NEW.cancelled_at IS NOT NULL
+                    THEN
+                        RAISE EXCEPTION 'Stock opname records must start as a draft without lifecycle timestamps'
+                            USING ERRCODE = '55000';
+                    END IF;
+
+                    RETURN NEW;
+                END IF;
+
                 IF TG_OP = 'DELETE' THEN
                     RAISE EXCEPTION 'Stock opname records cannot be deleted'
                         USING ERRCODE = '55000';
@@ -64,6 +81,21 @@ return new class extends Migration
             DECLARE
                 parent_status VARCHAR(16);
             BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    SELECT status
+                    INTO parent_status
+                    FROM stock_opnames
+                    WHERE id = NEW.stock_opname_id
+                    FOR KEY SHARE;
+
+                    IF parent_status IS DISTINCT FROM 'DRAFT' THEN
+                        RAISE EXCEPTION 'Stock opname items can only be added to a draft'
+                            USING ERRCODE = '55000';
+                    END IF;
+
+                    RETURN NEW;
+                END IF;
+
                 IF TG_OP = 'DELETE' THEN
                     RAISE EXCEPTION 'Stock opname items cannot be deleted'
                         USING ERRCODE = '55000';
@@ -125,11 +157,11 @@ return new class extends Migration
         SQL);
 
         DB::unprepared(
-            'CREATE TRIGGER "sop_document_mut" BEFORE UPDATE OR DELETE ON "stock_opnames" '
+            'CREATE TRIGGER "sop_document_mut" BEFORE INSERT OR UPDATE OR DELETE ON "stock_opnames" '
             . 'FOR EACH ROW EXECUTE FUNCTION prevent_stock_opname_document_mutation()'
         );
         DB::unprepared(
-            'CREATE TRIGGER "sop_items_mut" BEFORE UPDATE OR DELETE ON "stock_opname_items" '
+            'CREATE TRIGGER "sop_items_mut" BEFORE INSERT OR UPDATE OR DELETE ON "stock_opname_items" '
             . 'FOR EACH ROW EXECUTE FUNCTION prevent_stock_opname_item_mutation()'
         );
         DB::unprepared(
