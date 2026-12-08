@@ -91,4 +91,31 @@ class UserPermissionSecurityTest extends TestCase
 
         $this->assertDatabaseCount('audit_logs', 0);
     }
+    public function test_unknown_permission_slug_is_rejected_without_changing_existing_grants(): void
+    {
+        $existing = Permission::create([
+            'name' => 'View Expense',
+            'slug' => 'expense.view',
+        ]);
+
+        $this->staff->permissions()->attach($existing->id, [
+            'granted_by' => $this->owner->id,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->putJson('/api/owner/users/' . $this->staff->id . '/permissions', [
+                'permissions' => ['permission.does-not-exist'],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('permissions.0');
+
+        $this->assertDatabaseHas('user_permissions', [
+            'user_id' => $this->staff->id,
+            'permission_id' => $existing->id,
+            'granted_by' => $this->owner->id,
+        ]);
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
