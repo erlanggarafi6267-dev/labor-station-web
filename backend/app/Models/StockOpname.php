@@ -8,6 +8,36 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StockOpname extends Model
 {
+    /**
+     * A stock opname is an auditable lifecycle document. Only a DRAFT may
+     * transition once to FINALIZED or CANCELLED; it is never deleted.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (StockOpname $opname): void {
+            if ($opname->getOriginal('status') !== 'DRAFT') {
+                throw new \LogicException('Finalized or cancelled stock opname records are immutable.');
+            }
+
+            $dirty = array_diff(
+                array_keys($opname->getDirty()),
+                ['status', 'finalized_at', 'cancelled_at', 'updated_at']
+            );
+
+            if ($dirty !== []) {
+                throw new \LogicException('Stock opname identity and count snapshots are immutable.');
+            }
+
+            if (!in_array($opname->status, ['FINALIZED', 'CANCELLED'], true)) {
+                throw new \LogicException('Stock opname drafts may only transition to FINALIZED or CANCELLED.');
+            }
+        });
+
+        static::deleting(static function (StockOpname $opname): void {
+            throw new \LogicException('Stock opname records cannot be deleted.');
+        });
+    }
+
     protected $fillable = [
         'opname_number',
         'idempotency_key',
