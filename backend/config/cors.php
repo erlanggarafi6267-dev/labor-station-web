@@ -34,7 +34,9 @@ if (config('app.env') === 'production') {
             $host,
             ['localhost', '127.0.0.1', '::1'],
             true
-        );
+        ) || str_ends_with($host, '.localhost')
+            || str_ends_with($host, '.local')
+            || str_ends_with($host, '.test');
 
         if (
             !is_array($parts)
