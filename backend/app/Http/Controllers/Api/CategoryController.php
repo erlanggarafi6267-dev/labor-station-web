@@ -20,6 +20,8 @@ class CategoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,inactive,all'],
@@ -64,8 +66,10 @@ class CategoryController extends Controller
     /**
      * Menampilkan detail kategori.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $category = Category::withCount('products')
             ->findOrFail($id);
 
