@@ -104,6 +104,15 @@ class ProductManagementSecurityTest extends TestCase
             'entity_type' => 'PRODUCT',
             'entity_id' => $this->product->id,
         ]);
+
+        $this->assertDatabaseHas('product_price_histories', [
+            'product_id' => $this->product->id,
+            'changed_by' => $this->staff->id,
+            'sales_channel' => 'OFFLINE',
+            'old_price' => 18000,
+            'new_price' => 21000,
+            'change_type' => 'UPDATE',
+        ]);
     }
 
     public function test_status_permission_can_disable_channel_and_its_price_atomically(): void
@@ -126,6 +135,22 @@ class ProductManagementSecurityTest extends TestCase
             'is_active' => false,
         ]);
         $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+    public function test_repeating_the_same_price_does_not_create_a_fake_history_entry(): void
+    {
+        $this->grant('product.price.update');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'prices' => [[
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 18000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseCount('product_price_histories', 0);
     }
 
     public function test_unauthorized_request_is_rejected_before_product_id_is_resolved(): void
