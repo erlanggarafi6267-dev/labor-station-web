@@ -198,6 +198,8 @@ jobs:
           php artisan migrate --path=database/migrations/2026_11_30_000002_create_transaction_ingredient_usages_table.php --force
           php artisan migrate --path=database/migrations/2026_11_30_000003_create_transaction_inventory_restorations_table.php --force
           php artisan migrate --path=database/migrations/2026_11_30_000004_create_transaction_ingredient_restorations_table.php --force
+          php artisan migrate:rollback --path=database/migrations/2026_12_08_000001_make_inventory_usage_ledgers_append_only.php --force
+          php artisan migrate --path=database/migrations/2026_12_08_000001_make_inventory_usage_ledgers_append_only.php --force
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
