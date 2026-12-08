@@ -140,33 +140,27 @@ export default function TransactionsPage() {
   const [showReceipt, setShowReceipt] = useState(false);
   const checkoutKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
-  const getToken = () =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("labor_station_token")
-      : null;
-
   const loadProducts = useCallback(async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
     try {
       const response = await fetch(
         `${API_URL}/products?sales_channel=${channel}`,
         {
+          method: "GET",
+          credentials: "include",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${token}`,
           },
           cache: "no-store",
         }
       );
 
-      if (response.status === 401 || response.status === 403) {
-        setError("Sesi tidak valid atau akses tidak diizinkan.");
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
+
+      if (response.status === 403) {
+        setError("Akses tidak diizinkan untuk melihat katalog produk.");
         return;
       }
 
@@ -332,13 +326,6 @@ export default function TransactionsPage() {
   );
 
   const saveTransaction = async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
     if (cart.length === 0) {
       setError("Keranjang masih kosong.");
       return;
@@ -398,12 +385,14 @@ export default function TransactionsPage() {
         }
       }
 
+      const csrfToken = await getCsrfToken();
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
+        credentials: "include",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          "X-XSRF-TOKEN": csrfToken,
           "Idempotency-Key": idempotencyKey,
         },
         body: JSON.stringify(payload),
@@ -411,10 +400,13 @@ export default function TransactionsPage() {
 
       const result = await response.json();
 
-      if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "Sesi tidak valid atau akses tidak diizinkan."
-        );
+      if (response.status === 401) {
+        window.location.replace("/");
+        throw new Error("Sesi login telah berakhir.");
+      }
+
+      if (response.status === 403) {
+        throw new Error("Akses tidak diizinkan untuk membuat transaksi.");
       }
 
       if (!response.ok) {
