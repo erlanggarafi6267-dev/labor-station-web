@@ -159,6 +159,8 @@ export default function TransactionsPage() {
   }, [channel]);
 
   useEffect(() => {
+    // The request is asynchronous; state updates happen only after the network response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadProducts();
   }, [loadProducts]);
 
