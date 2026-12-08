@@ -31,6 +31,7 @@ class TransactionInputSecurityTest extends TestCase
     public function test_checkout_rejects_item_total_that_would_overflow_signed_bigint(): void
     {
         $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174003')
             ->postJson('/api/transactions', [
                 'sales_channel' => 'OFFLINE',
                 'items' => [[
