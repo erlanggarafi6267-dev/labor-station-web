@@ -58,10 +58,10 @@ return new class extends Migration
         }
 
         foreach (self::TABLES as $table) {
-            $trigger = 'inventory_usage_ledger_' . $table . '_immutable';
+            $trigger = 'iul_' . $table . '_mut';
             DB::unprepared(sprintf(
                 'DROP TRIGGER IF EXISTS "%s" ON "%s"',
-                $trigger . '_truncate',
+                $trigger . '_trunc',
                 $table
             ));
             DB::unprepared(sprintf(
