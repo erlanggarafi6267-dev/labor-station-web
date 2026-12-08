@@ -369,14 +369,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc'));")
+          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc', 'po_document_mut', 'po_items_mut', 'po_document_trunc', 'po_items_trunc'));")
 
-          if [ "$TRIGGER_COUNT" -ne 26 ]; then
-            echo "Expected 26 immutable inventory/financial/transaction-item/stock-opname triggers, found $TRIGGER_COUNT."
+          if [ "$TRIGGER_COUNT" -ne 30 ]; then
+            echo "Expected 30 immutable inventory/financial/transaction-item/stock-opname/purchase-order triggers, found $TRIGGER_COUNT."
             exit 1
           fi
 
-          echo "Verified append-only inventory/financial/transaction-item ledgers and stock-opname lifecycle history guards."
+          echo "Verified append-only inventory/financial/transaction-item ledgers and stock-opname/purchase-order lifecycle history guards."
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Immutable Usage Ledger', 'ci-immutable-usage-ledger@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-USAGE-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
@@ -483,6 +483,64 @@ jobs:
             exit 1
           fi
           grep -q "Stock opname records cannot be truncated" /tmp/stock-opname-truncate-check.log
+
+          SUPPLIER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO suppliers (name, is_active, created_by, created_at, updated_at) VALUES ('CI Purchase Order Supplier', true, ${USER_ID}, NOW(), NOW()) RETURNING id;")
+          PURCHASE_ORDER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_orders (po_number, idempotency_key, request_hash, supplier_id, status, ordered_at, subtotal, notes, created_by, created_at, updated_at) VALUES ('CI-PO-IMMUTABLE', 'ci-po-immutable-key', repeat('d', 64), ${SUPPLIER_ID}, 'DRAFT', CURRENT_DATE, 25000, 'Draft PO', ${USER_ID}, NOW(), NOW()) RETURNING id;")
+          PURCHASE_ORDER_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO purchase_order_items (purchase_order_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, ordered_quantity, received_quantity, unit_cost, line_total, created_at, updated_at) VALUES (${PURCHASE_ORDER_ID}, ${INGREDIENT_ID}, 'CI Immutable Receipt Ingredient', 'unit', 5, 0, 5000, 25000, NOW(), NOW()) RETURNING id;")
+
+          # Draft data remains editable.
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET notes = 'Edited while draft', updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID};"
+
+          # Approval freezes the source document and line pricing/quantity snapshots.
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'APPROVED', approved_by = ${USER_ID}, approved_at = NOW(), updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID};"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET notes = 'Tampered after approval' WHERE id = ${PURCHASE_ORDER_ID};" > /tmp/purchase-order-header-update-check.log 2>&1; then
+            echo "Approved purchase order header mutation unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Approved purchase order snapshots are immutable" /tmp/purchase-order-header-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_order_items SET unit_cost = 1 WHERE id = ${PURCHASE_ORDER_ITEM_ID};" > /tmp/purchase-order-item-snapshot-check.log 2>&1; then
+            echo "Approved purchase order item snapshot mutation unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Purchase order line snapshots are immutable" /tmp/purchase-order-item-snapshot-check.log
+
+          # Partial receipts may only increase received_quantity.
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_order_items SET received_quantity = 2, updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ITEM_ID};"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_order_items SET received_quantity = 1 WHERE id = ${PURCHASE_ORDER_ITEM_ID};" > /tmp/purchase-order-received-decrease-check.log 2>&1; then
+            echo "Purchase order received quantity decrease unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Purchase order line snapshots are immutable and received quantity cannot decrease" /tmp/purchase-order-received-decrease-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'PARTIALLY_RECEIVED', updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID};"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET status = 'CANCELLED', cancelled_by = ${USER_ID}, cancelled_at = NOW(), updated_at = NOW() WHERE id = ${PURCHASE_ORDER_ID};"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE purchase_orders SET notes = 'Rewritten after cancellation' WHERE id = ${PURCHASE_ORDER_ID};" > /tmp/purchase-order-terminal-update-check.log 2>&1; then
+            echo "Cancelled purchase order mutation unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Received or cancelled purchase order records are immutable" /tmp/purchase-order-terminal-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM purchase_order_items WHERE id = ${PURCHASE_ORDER_ITEM_ID};" > /tmp/purchase-order-item-delete-check.log 2>&1; then
+            echo "Cancelled purchase order item deletion unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Approved or received purchase order line items cannot be deleted" /tmp/purchase-order-item-delete-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM purchase_orders WHERE id = ${PURCHASE_ORDER_ID};" > /tmp/purchase-order-delete-check.log 2>&1; then
+            echo "Purchase order deletion unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Purchase order records cannot be deleted" /tmp/purchase-order-delete-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE purchase_order_items;" > /tmp/purchase-order-truncate-check.log 2>&1; then
+            echo "Purchase order item TRUNCATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Purchase order records cannot be truncated" /tmp/purchase-order-truncate-check.log
 
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
