@@ -6,7 +6,8 @@ This runbook is part of the RSES PROMAX ULTIMATE release process. It describes r
 
 Before exposing the application:
 
-- Set `APP_ENV=production`, `APP_DEBUG=false`, and a canonical HTTPS `APP_URL`.
+- Set `APP_ENV=production`, `APP_DEBUG=false`, and a canonical public HTTPS root `APP_URL`. Production rejects HTTP, local/private/reserved IP hosts, credentials, paths, query strings, and fragments. The Laravel Host allowlist is derived from this canonical URL.
+- If the API is behind a reverse proxy or TLS-terminating load balancer, set `TRUSTED_PROXIES` to exact proxy IPs or the smallest known CIDR ranges. Wildcards and proxy hostnames are rejected. Leave it empty only when requests reach the application directly and no forwarded headers should be trusted. Verify the provider's actual proxy source addresses before enabling it.
 - Generate and protect a unique `APP_KEY` in the deployment secret manager. Never commit it or reuse the CI test key.
 - Set `SESSION_ENCRYPT=true`, `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true`, and a deliberate `SESSION_SAME_SITE` policy.
 - Set `SANCTUM_STATEFUL_DOMAINS` to the exact frontend hostnames (including non-default ports where relevant), with no localhost/loopback entries; set `CORS_ALLOWED_ORIGINS` to the exact HTTPS origins. The application rejects local development origins and stateful hosts in production. Never use a wildcard with credentialed requests.
@@ -200,7 +201,7 @@ Release is blocked until all applicable items are evidenced:
 - [ ] Backup completion and a successful restore drill are evidenced.
 - [ ] Owner/cashier authorization, object-level access, payment, refund, payout, and stock ledger regression tests pass.
 - [ ] PostgreSQL audit-log append-only trigger, financial/stock check constraints, canonical-state constraints, and payment-channel consistency triggers are applied and verified with controlled mutation/rejection tests using the production application database role.
-- [ ] HTTPS, trusted proxy behavior, CORS, CSRF, secure cookies, HSTS, and database network restrictions are verified in the target environment.
+- [ ] HTTPS, exact Host allowlisting, trusted proxy source addresses and forwarded-header behavior, CORS, CSRF, secure cookies, HSTS, and database network restrictions are verified in the target environment.
 - [ ] Centralized logs, alert routing, retention, access control, and incident ownership are configured.
 - [ ] Rollback procedure and responsible operator are identified.
 - [ ] No unresolved Critical or High security finding remains without a formally approved risk exception.
