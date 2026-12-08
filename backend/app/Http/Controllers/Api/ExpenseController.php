@@ -20,6 +20,8 @@ class ExpenseController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeExpenseAccess($request, 'expense.view');
+
         $validated = $request->validate([
             'category_id' => [
                 'nullable',
@@ -184,8 +186,10 @@ class ExpenseController extends Controller
     /**
      * Menampilkan detail pengeluaran.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
+        $this->authorizeExpenseAccess($request, 'expense.view');
+
         $expense = Expense::with([
             'category',
             'user:id,name',
