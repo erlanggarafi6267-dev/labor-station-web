@@ -14,14 +14,6 @@ if ($environment === 'production') {
         ? strtolower(rtrim((string) ($parts['host'] ?? ''), '.'))
         : '';
     $normalizedHost = trim($host, '[]');
-    $isIpAddress = $normalizedHost !== ''
-        && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false;
-    $isPublicIpAddress = $isIpAddress
-        && filter_var(
-            $normalizedHost,
-            FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-        ) !== false;
     $isDnsHost = !$isIpAddress && (bool) preg_match(
         '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
         $normalizedHost
@@ -36,7 +28,7 @@ if ($environment === 'production') {
 
     if (
         !is_array($parts)
-        || (!$isDnsHost && !$isPublicIpAddress)
+        || !$isDnsHost
         || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
         || $host === ''
         || isset($parts['user'])
