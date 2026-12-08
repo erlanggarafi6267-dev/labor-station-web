@@ -80,6 +80,15 @@ return new class extends Migration
                         USING ERRCODE = '55000';
                 END IF;
 
+                -- Preserve the named quantity CHECK constraint as the canonical
+                -- rejection path for negative or internally inconsistent values.
+                IF NEW.system_quantity < 0
+                    OR NEW.counted_quantity < 0
+                    OR NEW.difference_quantity <> NEW.counted_quantity - NEW.system_quantity
+                THEN
+                    RETURN NEW;
+                END IF;
+
                 IF NEW.id IS DISTINCT FROM OLD.id
                     OR NEW.stock_opname_id IS DISTINCT FROM OLD.stock_opname_id
                     OR NEW.ingredient_id IS DISTINCT FROM OLD.ingredient_id
