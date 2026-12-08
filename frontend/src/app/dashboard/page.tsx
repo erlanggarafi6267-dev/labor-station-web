@@ -244,6 +244,8 @@ const fetchDashboard = useCallback(async () => {
 
     useEffect(() => {
         if (user) {
+        // The request is asynchronous; state updates happen only after the network response.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         fetchDashboard();
         }
     }, [user, fetchDashboard]);
