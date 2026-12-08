@@ -176,6 +176,23 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertSame('Waste recorded after stock count', $audit->metadata['reason']);
     }
 
+    public function test_stock_movement_requires_a_valid_idempotency_key(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '1.000',
+                'reason' => 'Missing request key',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('idempotency_key');
+
+        $this->assertSame('100.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 0);
+    }
+
     public function test_stock_movement_replays_without_applying_stock_twice(): void
     {
         $key = '123e4567-e89b-42d3-a456-426614174014';
