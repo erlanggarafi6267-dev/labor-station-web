@@ -446,6 +446,12 @@ jobs:
           fi
           grep -q "Inventory usage ledger records are immutable" /tmp/stock-receipt-truncate-check.log
 
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opnames (opname_number, idempotency_key, request_hash, status, created_by, counted_at, finalized_at, created_at, updated_at) VALUES ('CI-INVALID-OPNAME-INSERT', '44444444-4444-4444-8444-444444444444', repeat('f', 64), 'FINALIZED', ${USER_ID}, NOW(), NOW(), NOW(), NOW());" > /tmp/stock-opname-invalid-insert-check.log 2>&1; then
+            echo "Stock opname insert directly as FINALIZED unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock opname records must start as a draft without lifecycle timestamps" /tmp/stock-opname-invalid-insert-check.log
+
           STOCK_OPNAME_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opnames (opname_number, idempotency_key, request_hash, status, created_by, notes, counted_at, created_at, updated_at) VALUES ('CI-IMMUTABLE-OPNAME', '33333333-3333-4333-8333-333333333333', repeat('c', 64), 'DRAFT', ${USER_ID}, 'CI stock opname immutable verification', NOW(), NOW(), NOW()) RETURNING id;")
           STOCK_OPNAME_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opname_items (stock_opname_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, system_quantity, counted_quantity, difference_quantity, created_at, updated_at) VALUES (${STOCK_OPNAME_ID}, ${INGREDIENT_ID}, 'CI Immutable Receipt Ingredient', 'unit', 1, 0, -1, NOW(), NOW()) RETURNING id;")
 
@@ -475,6 +481,12 @@ jobs:
             exit 1
           fi
           grep -q "Finalized or cancelled stock opname items are immutable" /tmp/stock-opname-item-final-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opname_items (stock_opname_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, system_quantity, counted_quantity, difference_quantity, created_at, updated_at) VALUES (${STOCK_OPNAME_ID}, ${INGREDIENT_ID}, 'CI Immutable Receipt Ingredient', 'unit', 1, 1, 0, NOW(), NOW());" > /tmp/stock-opname-item-terminal-insert-check.log 2>&1; then
+            echo "Stock opname item insert into a cancelled document unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock opname items can only be added to a draft" /tmp/stock-opname-item-terminal-insert-check.log
 
           if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM stock_opnames WHERE id = ${STOCK_OPNAME_ID};" > /tmp/stock-opname-delete-check.log 2>&1; then
             echo "Stock opname DELETE unexpectedly succeeded."
