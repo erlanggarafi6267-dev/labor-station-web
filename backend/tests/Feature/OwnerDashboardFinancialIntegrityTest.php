@@ -1,14 +1,16 @@
 <?php
 
-namespace Tests\\Feature;
+namespace Tests\Feature;
 
-use App\\Models\\Expense;
-use App\\Models\\ExpenseCategory;
-use App\\Models\\Role;
-use App\\Models\\Transaction;
-use App\\Models\\User;
-use Illuminate\\Foundation\\Testing\\RefreshDatabase;
-use Tests\\TestCase;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\Role;
+use App\Models\Transaction;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
 
 class OwnerDashboardFinancialIntegrityTest extends TestCase
 {
@@ -26,7 +28,7 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
 
     private function transaction(array $attributes): Transaction
     {
-        return Transaction::create(array_merge([
+        $transaction = Transaction::create(array_merge([
             'invoice_number' => 'LS-DASH-' . bin2hex(random_bytes(6)),
             'user_id' => $this->owner->id,
             'customer_name' => null,
@@ -37,6 +39,15 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
             'discount' => 0,
             'total' => 10000,
         ], $attributes));
+
+        if (isset($attributes['_created_at'])) {
+            $transaction->forceFill([
+                'created_at' => $attributes['_created_at'],
+                'updated_at' => $attributes['_created_at'],
+            ])->save();
+        }
+
+        return $transaction;
     }
 
     public function test_dashboard_separates_transaction_payment_payout_and_expense_dates(): void
@@ -45,8 +56,7 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
 
         $paymentTransaction = $this->transaction([
             'invoice_number' => 'LS-DASH-PAYMENT-DATE',
-            'created_at' => now()->subDay(),
-            'updated_at' => now()->subDay(),
+            '_created_at' => now()->subDay(),
         ]);
 
         $paymentTransaction->payment()->create([
@@ -63,12 +73,12 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
             'platform_deduction' => 1000,
             'net_payout' => 9000,
             'payout_date' => now(),
-            'created_at' => now()->subDays(2),
-            'updated_at' => now()->subDays(2),
+            '_created_at' => now()->subDays(2),
         ]);
 
         $category = ExpenseCategory::create([
             'name' => 'Operasional',
+            'slug' => 'operasional',
             'is_active' => true,
         ]);
 
@@ -119,8 +129,12 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
         $first = $this->transaction(['invoice_number' => 'LS-DASH-ITEM-1']);
         $second = $this->transaction(['invoice_number' => 'LS-DASH-ITEM-2']);
 
+        $category = Category::create(['name' => 'Kopi', 'slug' => 'kopi', 'is_active' => true]);
+        $firstProduct = Product::create(['category_id' => $category->id, 'name' => 'Latte', 'slug' => 'latte-a', 'is_active' => true]);
+        $secondProduct = Product::create(['category_id' => $category->id, 'name' => 'Latte', 'slug' => 'latte-b', 'is_active' => true]);
+
         $first->items()->create([
-            'product_id' => 101,
+            'product_id' => $firstProduct->id,
             'item_type' => 'CATALOG',
             'product_name_snapshot' => 'Latte',
             'unit_price' => 10000,
@@ -129,7 +143,7 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
         ]);
 
         $second->items()->create([
-            'product_id' => 202,
+            'product_id' => $secondProduct->id,
             'item_type' => 'CATALOG',
             'product_name_snapshot' => 'Latte',
             'unit_price' => 12000,
@@ -143,7 +157,7 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
 
         $this->assertCount(2, $response->json('best_sellers'));
         $this->assertEqualsCanonicalizing(
-            [101, 202],
+            [$firstProduct->id, $secondProduct->id],
             array_column($response->json('best_sellers'), 'product_id')
         );
     }
