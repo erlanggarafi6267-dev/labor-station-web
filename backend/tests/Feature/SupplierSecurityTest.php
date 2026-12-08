@@ -386,4 +386,40 @@ class SupplierSecurityTest extends TestCase
 
         $this->assertDatabaseCount('suppliers', 0);
     }
+
+    public function test_supplier_controller_rechecks_permissions_when_permission_middleware_is_bypassed(): void
+    {
+        $unauthorized = $this->createUser(
+            'supplier-controller-denied@example.com'
+        );
+
+        $supplier = Supplier::create([
+            'name' => 'Private Supplier',
+            'is_active' => true,
+            'created_by' => $unauthorized->id,
+        ]);
+
+        $middleware = \\App\\Http\\Middleware\\EnsureUserHasPermission::class;
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->getJson('/api/suppliers')
+            ->assertForbidden();
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->getJson("/api/suppliers/{$supplier->id}")
+            ->assertForbidden();
+
+        $this->withoutMiddleware($middleware)
+            ->actingAs($unauthorized, 'sanctum')
+            ->postJson('/api/suppliers', $this->supplierPayload())
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('suppliers', 1);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
 }
+
