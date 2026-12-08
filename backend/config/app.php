@@ -22,7 +22,7 @@ if ($environment === 'production') {
             FILTER_VALIDATE_IP,
             FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
         ) !== false;
-    $isDnsHost = (bool) preg_match(
+    $isDnsHost = !$isIpAddress && (bool) preg_match(
         '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
         $normalizedHost
     );
