@@ -94,6 +94,53 @@ class FinancialActionAuditTest extends TestCase
             ->assertJsonPath('data.data.0.action', 'RECORD_PAYMENT');
     }
 
+
+    public function test_cancelled_transaction_cannot_receive_payment(): void
+    {
+        $transaction = $this->makeTransaction([
+            'order_status' => 'CANCELLED',
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payment', [
+                'method' => 'CASH',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('transaction');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'RECORD_PAYMENT',
+            'entity_id' => $transaction->id,
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
+    public function test_duplicate_payment_confirmation_is_rejected_without_duplicate_audit(): void
+    {
+        $transaction = $this->makeTransaction();
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payment', [
+                'method' => 'CASH',
+            ])
+            ->assertCreated();
+
+        $this->postJson('/api/transactions/' . $transaction->id . '/payment', [
+            'method' => 'CASH',
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+    }
+
     public function test_grabfood_payout_writes_audit_log_atomically(): void
     {
         $transaction = $this->makeTransaction([
