@@ -37,7 +37,15 @@ class ExpenseAuditSecurityTest extends TestCase
             'slug' => 'expense.create',
         ]);
 
-        $this->actor->permissions()->attach($permission->id);
+        $updatePermission = Permission::create([
+            'name' => 'Update Expense',
+            'slug' => 'expense.update',
+        ]);
+
+        $this->actor->permissions()->attach([
+            $permission->id,
+            $updatePermission->id,
+        ]);
 
         $this->category = ExpenseCategory::create([
             'name' => 'Operational',
