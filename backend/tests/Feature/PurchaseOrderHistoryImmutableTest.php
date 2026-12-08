@@ -212,7 +212,7 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
         try {
             $order->update(['status' => 'PARTIALLY_RECEIVED']);
             $this->fail('A purchase order without received quantities must not become PARTIALLY_RECEIVED.');
-        } catch (\\LogicException $exception) {
+        } catch (\LogicException $exception) {
             $this->assertSame(
                 'Partially received purchase order must contain received and outstanding quantities.',
                 $exception->getMessage()
@@ -224,7 +224,7 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
         try {
             $order->update(['status' => 'RECEIVED']);
             $this->fail('A purchase order with outstanding quantities must not become RECEIVED.');
-        } catch (\\LogicException $exception) {
+        } catch (\LogicException $exception) {
             $this->assertSame(
                 'Received purchase order must have every item fully received.',
                 $exception->getMessage()
@@ -261,7 +261,7 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
             ]);
 
             $this->fail('A draft purchase order line must not start with received quantity.');
-        } catch (\\LogicException $exception) {
+        } catch (\LogicException $exception) {
             $this->assertSame(
                 'Purchase order lines must start with zero received quantity.',
                 $exception->getMessage()
