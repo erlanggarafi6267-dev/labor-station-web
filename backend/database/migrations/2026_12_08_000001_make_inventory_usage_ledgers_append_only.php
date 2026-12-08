@@ -12,6 +12,10 @@ return new class extends Migration
         'transaction_ingredient_restorations',
         'transaction_stock_usages',
         'transaction_stock_usage_items',
+        'payments',
+        'refunds',
+        'stock_receipts',
+        'stock_receipt_items',
     ];
 
     public function up(): void
