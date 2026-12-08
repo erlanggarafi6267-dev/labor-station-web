@@ -239,79 +239,146 @@ class InventoryController extends Controller
             'reason' => ['required', 'string', 'max:2000'],
         ]);
 
-        $movement = DB::transaction(function () use (
-            $validated,
-            $id,
-            $request
-        ) {
-            $ingredient = Ingredient::query()
-                ->lockForUpdate()
-                ->findOrFail($id);
+        Validator::make(
+            ['idempotency_key' => $request->header('Idempotency-Key')],
+            ['idempotency_key' => ['required', 'uuid']]
+        )->validate();
 
-            if (!$ingredient->is_active) {
-                abort(422, 'Bahan baku tidak aktif.');
-            }
+        $idempotencyKey = strtolower((string) $request->header('Idempotency-Key'));
+        $userId = $request->user()->id;
+        $requestHash = hash(
+            'sha256',
+            json_encode([
+                'ingredient_id' => $id,
+                'payload' => $validated,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+        );
 
-            // Use integer thousandths instead of floating-point arithmetic so
-            // DECIMAL(14,3) stock calculations remain exact at the upper bound.
-            $beforeMilli = $this->toMilliUnits($ingredient->current_stock);
-            $quantityMilli = $this->toMilliUnits($validated['quantity']);
+        try {
+            $movement = DB::transaction(function () use (
+                $validated,
+                $id,
+                $request,
+                $idempotencyKey,
+                $requestHash,
+                $userId
+            ) {
+                DB::table('stock_movement_idempotency_keys')->insert([
+                    'user_id' => $userId,
+                    'idempotency_key' => $idempotencyKey,
+                    'request_hash' => $requestHash,
+                    'stock_movement_id' => null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
 
-            if ($validated['type'] === 'IN') {
-                $afterMilli = $beforeMilli + $quantityMilli;
-            } elseif ($validated['type'] === 'OUT') {
-                if ($quantityMilli > $beforeMilli) {
-                    abort(422, 'Stok tidak mencukupi untuk pengeluaran ini.');
+                $ingredient = Ingredient::query()
+                    ->lockForUpdate()
+                    ->findOrFail($id);
+
+                if (!$ingredient->is_active) {
+                    abort(422, 'Bahan baku tidak aktif.');
                 }
 
-                $afterMilli = $beforeMilli - $quantityMilli;
-            } else {
-                // Untuk ADJUSTMENT, quantity adalah stok akhir hasil hitung fisik.
-                $afterMilli = $quantityMilli;
-            }
+                // Integer thousandths keep DECIMAL(14,3) calculations exact.
+                $beforeMilli = $this->toMilliUnits($ingredient->current_stock);
+                $quantityMilli = $this->toMilliUnits($validated['quantity']);
 
-            // DECIMAL(14,3) supports at most 99,999,999,999.999.
-            if ($afterMilli > 99999999999999) {
-                abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
-            }
+                if ($validated['type'] === 'IN') {
+                    $afterMilli = $beforeMilli + $quantityMilli;
+                } elseif ($validated['type'] === 'OUT') {
+                    if ($quantityMilli > $beforeMilli) {
+                        abort(422, 'Stok tidak mencukupi untuk pengeluaran ini.');
+                    }
 
-            $before = $this->fromMilliUnits($beforeMilli);
-            $quantity = $this->fromMilliUnits($quantityMilli);
-            $after = $this->fromMilliUnits($afterMilli);
+                    $afterMilli = $beforeMilli - $quantityMilli;
+                } else {
+                    // ADJUSTMENT quantity represents the physically counted final stock.
+                    $afterMilli = $quantityMilli;
+                }
 
-            $ingredient->update([
-                'current_stock' => $after,
-            ]);
+                if ($afterMilli > 99999999999999) {
+                    abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
+                }
 
-            $movement = StockMovement::create([
-                'ingredient_id' => $ingredient->id,
-                'user_id' => $request->user()->id,
-                'type' => $validated['type'],
-                'quantity' => $quantity,
-                'stock_before' => $before,
-                'stock_after' => $after,
-                'reason' => trim($validated['reason']),
-                'movement_at' => now(),
-            ]);
+                $before = $this->fromMilliUnits($beforeMilli);
+                $quantity = $this->fromMilliUnits($quantityMilli);
+                $after = $this->fromMilliUnits($afterMilli);
 
-            AuditLog::create([
-                'user_id' => $request->user()->id,
-                'action' => 'RECORD_STOCK_MOVEMENT',
-                'entity_type' => 'STOCK_MOVEMENT',
-                'entity_id' => $movement->id,
-                'metadata' => [
+                $ingredient->update([
+                    'current_stock' => $after,
+                ]);
+
+                $movement = StockMovement::create([
                     'ingredient_id' => $ingredient->id,
+                    'user_id' => $userId,
                     'type' => $validated['type'],
                     'quantity' => $quantity,
                     'stock_before' => $before,
                     'stock_after' => $after,
                     'reason' => trim($validated['reason']),
-                ],
-                'created_at' => now(),
-            ]);
+                    'movement_at' => now(),
+                ]);
 
-            return $movement;
-        });
+                AuditLog::create([
+                    'user_id' => $userId,
+                    'action' => 'RECORD_STOCK_MOVEMENT',
+                    'entity_type' => 'STOCK_MOVEMENT',
+                    'entity_id' => $movement->id,
+                    'metadata' => [
+                        'ingredient_id' => $ingredient->id,
+                        'type' => $validated['type'],
+                        'quantity' => $quantity,
+                        'stock_before' => $before,
+                        'stock_after' => $after,
+                        'reason' => trim($validated['reason']),
+                    ],
+                    'created_at' => now(),
+                ]);
+
+                DB::table('stock_movement_idempotency_keys')
+                    ->where('user_id', $userId)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->update([
+                        'stock_movement_id' => $movement->id,
+                        'updated_at' => now(),
+                    ]);
+
+                return $movement;
+            });
+        } catch (QueryException $exception) {
+            $record = DB::table('stock_movement_idempotency_keys')
+                ->where('user_id', $userId)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if (!$record) {
+                throw $exception;
+            }
+
+            if (!hash_equals((string) $record->request_hash, $requestHash)) {
+                return response()->json([
+                    'message' => 'Idempotency key sudah digunakan untuk pergerakan stok yang berbeda.',
+                    'code' => 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH',
+                ], 409);
+            }
+
+            if (!$record->stock_movement_id) {
+                return response()->json([
+                    'message' => 'Pergerakan stok dengan key ini belum memiliki hasil yang dapat diputar ulang.',
+                    'code' => 'IDEMPOTENCY_RESULT_UNAVAILABLE',
+                ], 409);
+            }
+
+            $movement = StockMovement::query()
+                ->with(['ingredient', 'user:id,name'])
+                ->findOrFail($record->stock_movement_id);
+
+            return response()->json([
+                'message' => 'Pergerakan stok berhasil dicatat.',
+                'data' => $movement,
+            ], 201)->header('Idempotency-Replayed', 'true');
+        }
 
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
@@ -319,7 +386,7 @@ class InventoryController extends Controller
                 'ingredient',
                 'user:id,name',
             ]),
-        ], 201);
+        ], 201)->header('Idempotency-Replayed', 'false');
     }
 
     private function toMilliUnits(string|int|float $value): int
