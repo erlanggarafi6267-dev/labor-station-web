@@ -39,8 +39,8 @@ class ExpenseController extends Controller
                 $search = $validated['search'];
 
                 $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('description', 'ILIKE', "%{$search}%")
-                        ->orWhere('notes', 'ILIKE', "%{$search}%");
+                    $subQuery->whereLike('description', "%{$search}%")
+                        ->orWhereLike('notes', "%{$search}%");
                 });
             })
             ->orderByDesc('expense_date')
