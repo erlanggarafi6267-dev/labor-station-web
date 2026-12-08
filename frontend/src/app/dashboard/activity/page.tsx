@@ -288,7 +288,11 @@ async function getCsrfToken(): Promise<string> {
     }, [page, search, dateFrom, dateTo, action]);
 
     useEffect(() => {
-        if (user) fetchLogs();
+        if (user) {
+            // The request is asynchronous; state updates happen only after the network response.
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            fetchLogs();
+        }
     }, [user, fetchLogs]);
 
     function handleSearch(event: FormEvent<HTMLFormElement>) {
