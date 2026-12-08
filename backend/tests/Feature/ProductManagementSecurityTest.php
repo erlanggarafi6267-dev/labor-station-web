@@ -137,6 +137,32 @@ class ProductManagementSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 1);
     }
 
+    public function test_product_creation_records_initial_price_history(): void
+    {
+        $this->grant('product.create');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => $this->category->id,
+                'name' => 'Cold Brew',
+                'offline_status' => 'AVAILABLE',
+                'grabfood_status' => 'UNAVAILABLE',
+                'prices' => [[
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 25000,
+                ]],
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('product_price_histories', [
+            'changed_by' => $this->staff->id,
+            'sales_channel' => 'OFFLINE',
+            'old_price' => null,
+            'new_price' => 25000,
+            'change_type' => 'INITIAL',
+        ]);
+    }
+
     public function test_repeating_the_same_price_does_not_create_a_fake_history_entry(): void
     {
         $this->grant('product.price.update');
