@@ -35,7 +35,7 @@ return new class extends Migration
         SQL);
 
         foreach (self::TABLES as $table) {
-            $trigger = 'inventory_usage_ledger_' . $table . '_immutable';
+            $trigger = 'iul_' . $table . '_mut';
             DB::unprepared(sprintf(
                 'CREATE TRIGGER "%s" BEFORE UPDATE OR DELETE ON "%s" '
                 . 'FOR EACH ROW EXECUTE FUNCTION prevent_inventory_usage_ledger_mutation()',
@@ -45,7 +45,7 @@ return new class extends Migration
             DB::unprepared(sprintf(
                 'CREATE TRIGGER "%s" BEFORE TRUNCATE ON "%s" '
                 . 'FOR EACH STATEMENT EXECUTE FUNCTION prevent_inventory_usage_ledger_mutation()',
-                $trigger . '_truncate',
+                $trigger . '_trunc',
                 $table
             ));
         }
