@@ -32,7 +32,8 @@ class GrabFoodPayoutController extends Controller
 
         $transaction = DB::transaction(function () use (
             $id,
-            $validated
+            $validated,
+            $request
         ) {
             $transaction = Transaction::query()
                 ->lockForUpdate()
