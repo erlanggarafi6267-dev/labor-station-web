@@ -186,7 +186,7 @@ class PurchaseOrderHistoryImmutableTest extends TestCase
             ]);
 
             $this->fail('Purchase order must not be created directly in APPROVED state.');
-        } catch (\\LogicException $exception) {
+        } catch (\LogicException $exception) {
             $this->assertSame(
                 'Purchase order records must start as a draft without lifecycle metadata.',
                 $exception->getMessage()
