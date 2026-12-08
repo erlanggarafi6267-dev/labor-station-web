@@ -11,9 +11,13 @@ if ($environment === 'production' && $debug) {
 if ($environment === 'production') {
     $parts = parse_url($appUrl);
     $host = is_array($parts)
-        ? strtolower(rtrim((string) ($parts['host'] ?? ''), '.'))
+        ? strtolower((string) ($parts['host'] ?? ''))
         : '';
     $normalizedHost = trim($host, '[]');
+    // Production application URLs must use a DNS hostname, never an IP
+    // literal. This avoids ambiguous public/private/reserved IP classification.
+    $isIpAddress = $normalizedHost !== ''
+        && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false;
     $isDnsHost = !$isIpAddress && (bool) preg_match(
         '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
         $normalizedHost
