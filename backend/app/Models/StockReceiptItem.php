@@ -7,6 +7,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StockReceiptItem extends Model
 {
+    /**
+     * Financial and stock receipt records are immutable source documents.
+     * Corrections must use compensating records, never rewrite history.
+     */
+    protected static function booted(): void
+    {
+        static::updating(static function (StockReceiptItem $record): void {
+            throw new \LogicException('Financial and stock receipt records are immutable.');
+        });
+
+        static::deleting(static function (StockReceiptItem $record): void {
+            throw new \LogicException('Financial and stock receipt records are immutable.');
+        });
+    }
+
     protected $fillable = [
         'stock_receipt_id',
         'ingredient_id',
