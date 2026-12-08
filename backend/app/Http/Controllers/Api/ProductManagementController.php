@@ -239,8 +239,6 @@ class ProductManagementController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $product = Product::with('prices')->findOrFail($id);
-
         // ==================================================
         // PERMISSION CHECK
         // ==================================================
@@ -290,6 +288,8 @@ class ProductManagementController extends Controller
             }
         }
 
+        // Resolve the target only after authorization to avoid ID enumeration.
+        $product = Product::with('prices')->findOrFail($id);
 
         $validated = $request->validate([
             'category_id' => [
