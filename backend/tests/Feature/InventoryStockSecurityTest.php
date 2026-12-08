@@ -143,6 +143,36 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertFalse($deactivationAudit->metadata['after']['is_active']);
     }
 
+    public function test_stock_movement_writes_central_audit_atomically(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'OUT',
+                'quantity' => '2.500',
+                'reason' => 'Waste recorded after stock count',
+            ])
+            ->assertCreated();
+
+        $movement = \App\Models\StockMovement::query()->firstOrFail();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $this->staff->id,
+            'action' => 'RECORD_STOCK_MOVEMENT',
+            'entity_type' => 'STOCK_MOVEMENT',
+            'entity_id' => $movement->id,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('action', 'RECORD_STOCK_MOVEMENT')
+            ->where('entity_id', $movement->id)
+            ->firstOrFail();
+
+        $this->assertSame('OUT', $audit->metadata['type']);
+        $this->assertSame('100.000', $audit->metadata['stock_before']);
+        $this->assertSame('97.500', $audit->metadata['stock_after']);
+        $this->assertSame('Waste recorded after stock count', $audit->metadata['reason']);
+    }
+
     public function test_stock_movement_preserves_exact_thousandth_precision(): void
     {
         $this->actingAs($this->staff, 'sanctum')
