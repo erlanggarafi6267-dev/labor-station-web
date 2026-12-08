@@ -145,16 +145,24 @@ class InventoryController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        $ingredient->update([
-            'name' => trim($validated['name']),
-            'unit' => trim($validated['unit']),
-            'minimum_stock' => $validated['minimum_stock'],
-            'is_active' => $validated['is_active'],
-        ]);
+        $ingredient = DB::transaction(function () use ($id, $validated) {
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            $ingredient->update([
+                'name' => trim($validated['name']),
+                'unit' => trim($validated['unit']),
+                'minimum_stock' => $validated['minimum_stock'],
+                'is_active' => $validated['is_active'],
+            ]);
+
+            return $ingredient->refresh();
+        });
 
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
-            'data' => $ingredient->refresh(),
+            'data' => $ingredient,
         ]);
     }
 
@@ -164,11 +172,15 @@ class InventoryController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
-        $ingredient = Ingredient::findOrFail($id);
+        DB::transaction(function () use ($id) {
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $ingredient->update([
-            'is_active' => false,
-        ]);
+            $ingredient->update([
+                'is_active' => false,
+            ]);
+        });
 
         return response()->json([
             'message' => 'Bahan baku berhasil dinonaktifkan.',
