@@ -50,6 +50,8 @@ PHP;
             'https://localhost',
             'https://internal.example.test',
             'https://service.local',
+            'https://frontend.example.com.',
+            'https://.frontend.example.com',
         ] as $origin) {
             $process = $this->loadProductionTrustConfig(
                 'config/cors.php',
@@ -92,6 +94,7 @@ PHP;
             'localhost',
             'internal.example.test',
             'service.local',
+            'frontend.example.com.',
         ] as $domain) {
             $process = $this->loadProductionTrustConfig(
                 'config/sanctum.php',
