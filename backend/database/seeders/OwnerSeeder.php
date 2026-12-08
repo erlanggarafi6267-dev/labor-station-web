@@ -45,8 +45,8 @@ class OwnerSeeder extends Seeder
 
         $password = config('app.owner_seed.password');
 
-        if (!is_string($password) || strlen($password) < 20) {
-            throw new RuntimeException('OWNER_SEED_PASSWORD must be configured with at least 20 characters before creating the initial owner.');
+        if (!is_string($password) || strlen($password) < 20 || strlen($password) > 72) {
+            throw new RuntimeException('OWNER_SEED_PASSWORD must contain between 20 and 72 bytes before creating the initial owner.');
         }
 
         User::create([
