@@ -27,6 +27,43 @@ class AuthInputSecurityTest extends TestCase
         ]);
     }
 
+    public function test_successful_login_uses_session_without_issuing_personal_access_token(): void
+    {
+        $user = User::query()
+            ->where('email', 'staff@example.test')
+            ->firstOrFail();
+
+        $this->postJson('/api/login', [
+            'email' => 'staff@example.test',
+            'password' => 'correct-password',
+        ])
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id)
+            ->assertJsonMissingPath('token');
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        $this->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id);
+    }
+
+    public function test_logout_invalidates_the_authenticated_session(): void
+    {
+        $this->postJson('/api/login', [
+            'email' => 'staff@example.test',
+            'password' => 'correct-password',
+        ])->assertOk();
+
+        $this->postJson('/api/logout')
+            ->assertOk();
+
+        $this->getJson('/api/me')
+            ->assertUnauthorized();
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
     public function test_login_rejects_email_longer_than_rfc_email_limit(): void
     {
         $this->postJson('/api/login', [
