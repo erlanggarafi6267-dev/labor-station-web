@@ -17,6 +17,20 @@ return Application::configure(basePath: dirname(__DIR__))
         // Add defensive response headers to API and application responses.
         $middleware->append(\App\Http\Middleware\ApplySecurityHeaders::class);
 
+        // Trust forwarded headers only from explicitly configured proxy IPs/CIDRs.
+        // An empty list keeps forwarded client-controlled headers untrusted.
+        $trustedProxies = config('trustedproxy.proxies', []);
+
+        if ($trustedProxies !== []) {
+            $middleware->trustProxies(
+                at: $trustedProxies,
+                headers: Request::HEADER_X_FORWARDED_FOR
+                    | Request::HEADER_X_FORWARDED_HOST
+                    | Request::HEADER_X_FORWARDED_PORT
+                    | Request::HEADER_X_FORWARDED_PROTO
+            );
+        }
+
         // Aktifkan autentikasi SPA menggunakan Sanctum.
         $middleware->statefulApi();
 
