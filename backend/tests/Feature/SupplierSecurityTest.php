@@ -399,7 +399,7 @@ class SupplierSecurityTest extends TestCase
             'created_by' => $unauthorized->id,
         ]);
 
-        $middleware = \\App\\Http\\Middleware\\EnsureUserHasPermission::class;
+        $middleware = \App\Http\Middleware\EnsureUserHasPermission::class;
 
         $this->withoutMiddleware($middleware)
             ->actingAs($unauthorized, 'sanctum')
