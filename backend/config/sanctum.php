@@ -29,7 +29,7 @@ if (config('app.env') === 'production') {
         $normalizedHost = trim($host, '[]');
         $isIpAddress = $normalizedHost !== ''
             && filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false;
-        $isDnsHost = (bool) preg_match(
+        $isDnsHost = !$isIpAddress && (bool) preg_match(
             '/\\A(?=.{1,253}\\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+\\z/i',
             $normalizedHost
         );
@@ -44,7 +44,7 @@ if (config('app.env') === 'production') {
 
         if (
             !is_array($parts)
-            || (!$isIpAddress && !$isDnsHost)
+            || !$isDnsHost
             || $host === ''
             || preg_match('/[\s\/@?#]/', $domain)
             || str_contains($domain, '://')
