@@ -203,7 +203,9 @@ export default function StockReceiptsPage() {
         const user = result.user;
         const owner = user?.role === "owner";
         const permissions = user?.permissions || [];
-        const canView = owner || permissions.includes("inventory.view");
+        const canView = owner || permissions.some((permission) =>
+        ["inventory.view", "inventory.manage", "inventory.stock.manage"].includes(permission)
+      );
         const canReceive = owner || permissions.includes("inventory.stock.manage");
         const canViewSupplierDirectory = owner || permissions.includes("supplier.view");
 
