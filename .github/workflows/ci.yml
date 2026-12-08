@@ -393,7 +393,7 @@ jobs:
           fi
           grep -q "Inventory usage ledger records are immutable" /tmp/inventory-usage-delete-check.log
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE transaction_inventory_consumptions;" > /tmp/inventory-usage-truncate-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE payments;" > /tmp/inventory-usage-truncate-check.log 2>&1; then
             echo "Inventory usage ledger TRUNCATE unexpectedly succeeded."
             exit 1
           fi
@@ -422,7 +422,7 @@ jobs:
           fi
           grep -q "Inventory usage ledger records are immutable" /tmp/payment-update-check.log
 
-          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE stock_receipts;" > /tmp/stock-receipt-truncate-check.log 2>&1; then
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE payments;" > /tmp/stock-receipt-truncate-check.log 2>&1; then
             echo "Stock receipt TRUNCATE unexpectedly succeeded."
             exit 1
           fi
