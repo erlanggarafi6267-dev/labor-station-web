@@ -18,13 +18,17 @@ return new class extends Migration
             AS $function$
             DECLARE
                 target_ingredient_id BIGINT;
+                target_movement_id BIGINT;
                 current_balance NUMERIC(14, 3);
                 ledger_balance NUMERIC(14, 3);
+                movement_before NUMERIC(14, 3);
+                previous_ledger_balance NUMERIC(14, 3);
             BEGIN
                 IF TG_TABLE_NAME = 'ingredients' THEN
                     target_ingredient_id := NEW.id;
                 ELSE
                     target_ingredient_id := NEW.ingredient_id;
+                    target_movement_id := NEW.id;
                 END IF;
 
                 SELECT current_stock
@@ -34,6 +38,26 @@ return new class extends Migration
 
                 IF NOT FOUND THEN
                     RETURN NULL;
+                END IF;
+
+                IF target_movement_id IS NOT NULL THEN
+                    SELECT stock_before
+                    INTO movement_before
+                    FROM stock_movements
+                    WHERE id = target_movement_id;
+
+                    SELECT stock_after
+                    INTO previous_ledger_balance
+                    FROM stock_movements
+                    WHERE ingredient_id = target_ingredient_id
+                      AND id < target_movement_id
+                    ORDER BY id DESC
+                    LIMIT 1;
+
+                    IF FOUND AND movement_before IS DISTINCT FROM previous_ledger_balance THEN
+                        RAISE EXCEPTION 'Stock movement does not continue the previous ledger balance'
+                            USING ERRCODE = '23514';
+                    END IF;
                 END IF;
 
                 SELECT stock_after
