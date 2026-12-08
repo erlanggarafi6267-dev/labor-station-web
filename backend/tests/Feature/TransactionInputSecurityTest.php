@@ -240,4 +240,47 @@ class TransactionInputSecurityTest extends TestCase
         $this->assertDatabaseCount('checkout_idempotency_keys', 0);
     }
 
+
+    public function test_checkout_idempotency_hash_ignores_associative_json_key_order(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174005';
+        $payload = [
+            'sales_channel' => 'OFFLINE',
+            'customer_name' => 'Pelanggan Canonical',
+            'items' => [[
+                'item_type' => 'MANUAL',
+                'name' => 'Kopi Canonical',
+                'unit_price' => 12000,
+                'quantity' => 1,
+            ]],
+        ];
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $reorderedPayload = [
+            'items' => [[
+                'quantity' => 1,
+                'unit_price' => 12000,
+                'name' => 'Kopi Canonical',
+                'item_type' => 'MANUAL',
+            ]],
+            'customer_name' => 'Pelanggan Canonical',
+            'sales_channel' => 'OFFLINE',
+        ];
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $reorderedPayload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'true');
+
+        $this->assertDatabaseCount('transactions', 1);
+        $this->assertDatabaseCount('transaction_items', 1);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 1);
+    }
+
+
 }
