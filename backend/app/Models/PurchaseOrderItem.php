@@ -20,8 +20,16 @@ class PurchaseOrderItem extends Model
                 ->whereKey($item->purchase_order_id)
                 ->value('status');
 
+            $initialReceivedQuantity = StockQuantity::parse(
+                (string) ($item->received_quantity ?? '0.000')
+            );
+
             if ($parentStatus !== 'DRAFT') {
                 throw new \LogicException('Purchase order lines can only be added to a draft.');
+            }
+
+            if ($initialReceivedQuantity !== 0) {
+                throw new \LogicException('Purchase order lines must start with zero received quantity.');
             }
         });
 
