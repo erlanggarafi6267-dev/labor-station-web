@@ -151,6 +151,12 @@ class CategoryController extends Controller
             ],
         ]);
 
+        if ($validated === []) {
+            return response()->json([
+                'message' => 'Tidak ada perubahan yang dikirim.',
+            ], 422);
+        }
+
         $updatedCategory = DB::transaction(
             function () use ($id, $validated, $request) {
                 $category = Category::query()
