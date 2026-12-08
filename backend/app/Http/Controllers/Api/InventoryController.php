@@ -256,26 +256,32 @@ class InventoryController extends Controller
                 abort(422, 'Bahan baku tidak aktif.');
             }
 
-            $before = (float) $ingredient->current_stock;
-            $quantity = (float) $validated['quantity'];
+            // Use integer thousandths instead of floating-point arithmetic so
+            // DECIMAL(14,3) stock calculations remain exact at the upper bound.
+            $beforeMilli = $this->toMilliUnits($ingredient->current_stock);
+            $quantityMilli = $this->toMilliUnits($validated['quantity']);
 
             if ($validated['type'] === 'IN') {
-                $after = $before + $quantity;
+                $afterMilli = $beforeMilli + $quantityMilli;
             } elseif ($validated['type'] === 'OUT') {
-                if ($quantity > $before) {
+                if ($quantityMilli > $beforeMilli) {
                     abort(422, 'Stok tidak mencukupi untuk pengeluaran ini.');
                 }
 
-                $after = $before - $quantity;
+                $afterMilli = $beforeMilli - $quantityMilli;
             } else {
                 // Untuk ADJUSTMENT, quantity adalah stok akhir hasil hitung fisik.
-                $after = $quantity;
+                $afterMilli = $quantityMilli;
             }
 
-            // DECIMAL(14,3) hanya dapat menyimpan maksimum 11 digit integer.
-            if ($after > 99999999999.999) {
+            // DECIMAL(14,3) supports at most 99,999,999,999.999.
+            if ($afterMilli > 99999999999999) {
                 abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
             }
+
+            $before = $this->fromMilliUnits($beforeMilli);
+            $quantity = $this->fromMilliUnits($quantityMilli);
+            $after = $this->fromMilliUnits($afterMilli);
 
             $ingredient->update([
                 'current_stock' => $after,
@@ -300,6 +306,30 @@ class InventoryController extends Controller
                 'user:id,name',
             ]),
         ], 201);
+    }
+
+    private function toMilliUnits(string|int|float $value): int
+    {
+        $value = (string) $value;
+
+        if (!preg_match('/^(\\d+)(?:\\.(\\d{1,3}))?$/D', $value, $matches)) {
+            throw new \\InvalidArgumentException('Invalid decimal stock value.');
+        }
+
+        $whole = (int) $matches[1];
+        $fraction = (int) str_pad($matches[2] ?? '', 3, '0');
+
+        return ($whole * 1000) + $fraction;
+    }
+
+    private function fromMilliUnits(int $value): string
+    {
+        return intdiv($value, 1000) . '.' . str_pad(
+            (string) ($value % 1000),
+            3,
+            '0',
+            STR_PAD_LEFT
+        );
     }
 
     private function ingredientSnapshot(Ingredient $ingredient): array
