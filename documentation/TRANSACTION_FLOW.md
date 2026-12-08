@@ -127,6 +127,7 @@ Karakteristik:
 - `product_id` dapat bernilai NULL.
 - `item_type` digunakan untuk membedakan jenis item.
 - Nama item dan harga tetap dicatat dalam transaksi.
+- Pembuatan item manual membutuhkan permission `transaction.manual_item.create`; Owner memiliki izin penuh secara implisit.
 
 ## 6. Product Temperature
 
