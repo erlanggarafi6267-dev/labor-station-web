@@ -135,7 +135,7 @@ Copy-Item .env.example .env
 php artisan key:generate
 ```
 
-Before creating the initial owner account, set `OWNER_SEED_EMAIL`, `OWNER_SEED_NAME`, and a unique `OWNER_SEED_PASSWORD` of at least 20 characters in `backend/.env`. Do not commit this password or reuse it elsewhere.
+Before creating the initial owner account, set `OWNER_SEED_EMAIL`, `OWNER_SEED_NAME`, and a unique `OWNER_SEED_PASSWORD` between 20 and 72 bytes in `backend/.env`. Do not commit this password or reuse it elsewhere.
 
 Configure the database connection in `backend/.env`:
 
