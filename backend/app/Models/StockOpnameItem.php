@@ -13,6 +13,16 @@ class StockOpnameItem extends Model
      */
     protected static function booted(): void
     {
+        static::creating(static function (StockOpnameItem $item): void {
+            $parentStatus = StockOpname::query()
+                ->whereKey($item->stock_opname_id)
+                ->value('status');
+
+            if ($parentStatus !== 'DRAFT') {
+                throw new \LogicException('Stock opname items can only be added to a draft.');
+            }
+        });
+
         static::updating(static function (StockOpnameItem $item): void {
             $parentStatus = StockOpname::query()
                 ->whereKey($item->stock_opname_id)
