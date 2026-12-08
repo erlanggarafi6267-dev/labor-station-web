@@ -1,9 +1,9 @@
 <?php
 
-use App\\Models\\Ingredient;
-use App\\Support\\InventoryStockLedgerReconciler;
-use Illuminate\\Foundation\\Inspiring;
-use Illuminate\\Support\\Facades\\Artisan;
+use App\Models\Ingredient;
+use App\Support\InventoryStockLedgerReconciler;
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
