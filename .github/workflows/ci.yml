@@ -369,14 +369,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc'));")
+          TRIGGER_COUNT=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'iul_%_mut' OR tgname LIKE 'iul_%_trunc' OR tgname IN ('ti_immutable_mut', 'ti_immutable_trunc', 'sop_document_mut', 'sop_items_mut', 'sop_document_trunc', 'sop_items_trunc'));")
 
-          if [ "$TRIGGER_COUNT" -ne 22 ]; then
-            echo "Expected 22 immutable inventory/financial/transaction-item triggers, found $TRIGGER_COUNT."
+          if [ "$TRIGGER_COUNT" -ne 26 ]; then
+            echo "Expected 26 immutable inventory/financial/transaction-item/stock-opname triggers, found $TRIGGER_COUNT."
             exit 1
           fi
 
-          echo "Verified UPDATE/DELETE and TRUNCATE guards on ten inventory/financial tables plus immutable transaction item snapshots."
+          echo "Verified append-only inventory/financial/transaction-item ledgers and stock-opname lifecycle history guards."
           USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Immutable Usage Ledger', 'ci-immutable-usage-ledger@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
           TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-IMMUTABLE-USAGE-LEDGER', ${USER_ID}, 'OFFLINE', 'COMPLETED', 'PAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
           CONSUMPTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_inventory_consumptions (transaction_id, recorded_by, recorded_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, ${USER_ID}, NOW(), NOW(), NOW()) RETURNING id;")
@@ -441,6 +441,48 @@ jobs:
             exit 1
           fi
           grep -q "Inventory usage ledger records are immutable" /tmp/stock-receipt-truncate-check.log
+
+          STOCK_OPNAME_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opnames (opname_number, idempotency_key, request_hash, status, created_by, notes, counted_at, created_at, updated_at) VALUES ('CI-IMMUTABLE-OPNAME', '33333333-3333-4333-8333-333333333333', repeat('c', 64), 'DRAFT', ${USER_ID}, 'CI stock opname immutable verification', NOW(), NOW(), NOW()) RETURNING id;")
+          STOCK_OPNAME_ITEM_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO stock_opname_items (stock_opname_id, ingredient_id, ingredient_name_snapshot, unit_snapshot, system_quantity, counted_quantity, difference_quantity, created_at, updated_at) VALUES (${STOCK_OPNAME_ID}, ${INGREDIENT_ID}, 'CI Immutable Receipt Ingredient', 'unit', 1, 0, -1, NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET notes = 'tampered' WHERE id = ${STOCK_OPNAME_ID};" > /tmp/stock-opname-draft-update-check.log 2>&1; then
+            echo "Stock opname identity/snapshot UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock opname identity and count snapshots are immutable" /tmp/stock-opname-draft-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opname_items SET counted_quantity = 0.500 WHERE id = ${STOCK_OPNAME_ITEM_ID};" > /tmp/stock-opname-item-snapshot-check.log 2>&1; then
+            echo "Stock opname item snapshot UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock opname count snapshots are immutable" /tmp/stock-opname-item-snapshot-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opname_items SET difference_quantity = -1 WHERE id = ${STOCK_OPNAME_ITEM_ID};"
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET status = 'CANCELLED', cancelled_at = NOW(), updated_at = NOW() WHERE id = ${STOCK_OPNAME_ID};"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opnames SET notes = 'rewritten' WHERE id = ${STOCK_OPNAME_ID};" > /tmp/stock-opname-final-update-check.log 2>&1; then
+            echo "Cancelled stock opname UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Finalized or cancelled stock opname records are immutable" /tmp/stock-opname-final-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE stock_opname_items SET difference_quantity = -0.500 WHERE id = ${STOCK_OPNAME_ITEM_ID};" > /tmp/stock-opname-item-final-update-check.log 2>&1; then
+            echo "Cancelled stock opname item UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Finalized or cancelled stock opname items are immutable" /tmp/stock-opname-item-final-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM stock_opnames WHERE id = ${STOCK_OPNAME_ID};" > /tmp/stock-opname-delete-check.log 2>&1; then
+            echo "Stock opname DELETE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock opname records cannot be deleted" /tmp/stock-opname-delete-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE stock_opname_items;" > /tmp/stock-opname-truncate-check.log 2>&1; then
+            echo "Stock opname item TRUNCATE unexpectedly succeeded."
+            exit 1
+          fi
+          grep -q "Stock opname records cannot be truncated" /tmp/stock-opname-truncate-check.log
 
       - name: Verify PostgreSQL financial and stock check constraints
         shell: bash
