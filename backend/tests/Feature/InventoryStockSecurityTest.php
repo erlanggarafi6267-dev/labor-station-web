@@ -130,4 +130,24 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertFalse($deactivationAudit->metadata['after']['is_active']);
     }
 
+    public function test_stock_movement_preserves_exact_thousandth_precision(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '0.001',
+                'reason' => 'Exact decimal precision test',
+            ])
+            ->assertCreated();
+
+        $this->assertSame('100.001', $this->ingredient->fresh()->current_stock);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $this->ingredient->id,
+            'quantity' => '0.001',
+            'stock_before' => '100.000',
+            'stock_after' => '100.001',
+        ]);
+    }
+
 }
