@@ -356,4 +356,73 @@ class SupplierManagementFeatureTest extends TestCase
             'current_stock' => '5.000',
         ]);
     }
+    public function test_supplier_name_cannot_be_changed_after_purchase_order_approval(): void
+    {
+        $manager = $this->createUser('supplier-po-name-lock@example.com', [
+            'supplier.manage',
+            'supplier.view',
+            'purchase_order.manage',
+            'purchase_order.approve',
+        ]);
+
+        $supplierResponse = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/suppliers', $this->supplierPayload([
+                'name' => 'PT Supplier History Stable',
+                'email' => 'po-history-stable@example.test',
+                'phone_e164' => '+6281234567801',
+            ]))
+            ->assertCreated();
+
+        $supplierId = (int) $supplierResponse->json('data.id');
+
+        $ingredient = Ingredient::create([
+            'name' => 'Ingredient for Supplier Identity Lock',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $order = $this->actingAs($manager, 'sanctum')
+            ->postJson('/api/purchase-orders', [
+                'idempotency_key' => (string) Str::uuid(),
+                'supplier_id' => $supplierId,
+                'ordered_at' => now()->toDateString(),
+                'expected_at' => now()->addDays(2)->toDateString(),
+                'items' => [[
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '2.000',
+                    'unit_cost' => '10000.00',
+                ]],
+            ])
+            ->assertCreated();
+
+        $orderId = (int) $order->json('data.id');
+
+        $this->actingAs($manager, 'sanctum')
+            ->patchJson("/api/purchase-orders/{$orderId}/approve")
+            ->assertOk();
+
+        $this->actingAs($manager, 'sanctum')
+            ->putJson("/api/suppliers/{$supplierId}", [
+                'name' => 'PT Supplier Renamed After Approval',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('name');
+
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $supplierId,
+            'name' => 'PT Supplier History Stable',
+        ]);
+
+        // Operational contact details remain maintainable without rewriting
+        // the supplier identity shown by approved purchase-order history.
+        $this->actingAs($manager, 'sanctum')
+            ->putJson("/api/suppliers/{$supplierId}", [
+                'contact_person' => 'New Purchasing Contact',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.contact_person', 'New Purchasing Contact');
+    }
+
 }
