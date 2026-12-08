@@ -17,31 +17,24 @@ return Application::configure(basePath: dirname(__DIR__))
         // Add defensive response headers to API and application responses.
         $middleware->append(\App\Http\Middleware\ApplySecurityHeaders::class);
 
-        // Restrict production Host headers to the canonical APP_URL host.
-        // This prevents untrusted Host values from influencing generated URLs.
-        if (env('APP_ENV', 'production') === 'production') {
-            $middleware->trustHosts(subdomains: false);
-        }
+        // Resolve the canonical application host only when a request is handled,
+        // after configuration has been loaded (also works with config:cache).
+        $middleware->trustHosts(
+            at: static function (): array {
+                if (config('app.env') !== 'production') {
+                    return [];
+                }
 
-        // Trust forwarded headers only from explicitly configured proxy IPs/CIDRs.
-        // An empty list keeps forwarded client-controlled headers untrusted.
-        $rawTrustedProxies = trim((string) env('TRUSTED_PROXIES', ''));
-        $trustedProxies = $rawTrustedProxies === ''
-            ? []
-            : array_values(array_unique(array_filter(array_map(
-                'trim',
-                explode(',', $rawTrustedProxies)
-            ))));
+                $host = parse_url((string) config('app.url'), PHP_URL_HOST);
 
-        if ($trustedProxies !== []) {
-            $middleware->trustProxies(
-                at: $trustedProxies,
-                headers: Request::HEADER_X_FORWARDED_FOR
-                    | Request::HEADER_X_FORWARDED_HOST
-                    | Request::HEADER_X_FORWARDED_PORT
-                    | Request::HEADER_X_FORWARDED_PROTO
-            );
-        }
+                if (!is_string($host) || $host === '') {
+                    return [];
+                }
+
+                return ['^' . preg_quote(strtolower($host), '/') . '$'];
+            },
+            subdomains: false
+        );
 
         // Aktifkan autentikasi SPA menggunakan Sanctum.
         $middleware->statefulApi();
