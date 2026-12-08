@@ -60,7 +60,7 @@ class ExpenseController extends Controller
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
             'expense_date' => ['required', 'date'],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $expense = DB::transaction(function () use ($validated, $request) {
@@ -117,7 +117,7 @@ class ExpenseController extends Controller
             'description' => ['sometimes', 'required', 'string', 'max:255'],
             'amount' => ['sometimes', 'required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
             'expense_date' => ['sometimes', 'required', 'date'],
-            'notes' => ['sometimes', 'nullable', 'string'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
         if ($validated === []) {
