@@ -28,11 +28,7 @@ class InventoryController extends Controller
         $query = Ingredient::query()
             ->when(
                 !empty($validated['search']),
-                fn ($builder) => $builder->where(
-                    'name',
-                    'ILIKE',
-                    '%' . $validated['search'] . '%'
-                )
+                fn ($builder) => $builder->whereLike('name', '%' . $validated['search'] . '%')
             )
             ->when(
                 ($validated['status'] ?? 'active') !== 'all',
@@ -396,9 +392,8 @@ class InventoryController extends Controller
 
                     $query->whereHas(
                         'ingredient',
-                        fn ($ingredientQuery) => $ingredientQuery->where(
+                        fn ($ingredientQuery) => $ingredientQuery->whereLike(
                             'name',
-                            'ILIKE',
                             '%' . $search . '%'
                         )
                     );
