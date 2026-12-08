@@ -32,7 +32,7 @@ class AuditLogController extends Controller
 
         $logs = AuditLog::query()
             ->with([
-                'user:id,name,email,role_id',
+                'user:id,name,role_id',
                 'user.role:id,name,slug',
             ])
 
@@ -111,7 +111,7 @@ class AuditLogController extends Controller
     public function show(int $id)
     {
         $log = AuditLog::with([
-            'user:id,name,email,role_id',
+            'user:id,name,role_id',
             'user.role:id,name,slug',
         ])->findOrFail($id);
 
