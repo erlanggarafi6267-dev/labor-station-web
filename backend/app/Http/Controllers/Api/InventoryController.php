@@ -88,8 +88,8 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150', 'unique:ingredients,name'],
             'unit' => ['required', 'string', 'max:30'],
-            'current_stock' => ['nullable', 'numeric', 'min:0', 'max:99999999999'],
-            'minimum_stock' => ['required', 'numeric', 'min:0', 'max:99999999999'],
+            'current_stock' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
+            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
         ]);
 
         $ingredient = DB::transaction(function () use ($validated, $request) {
@@ -141,7 +141,7 @@ class InventoryController extends Controller
                 Rule::unique('ingredients', 'name')->ignore($ingredient->id),
             ],
             'unit' => ['required', 'string', 'max:30'],
-            'minimum_stock' => ['required', 'numeric', 'min:0', 'max:99999999999'],
+            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
             'is_active' => ['required', 'boolean'],
         ]);
 
@@ -190,6 +190,7 @@ class InventoryController extends Controller
             'quantity' => [
                 'required',
                 'numeric',
+                'decimal:0,3',
                 'gt:0',
                 'max:99999999999',
             ],
@@ -223,6 +224,11 @@ class InventoryController extends Controller
             } else {
                 // Untuk ADJUSTMENT, quantity adalah stok akhir hasil hitung fisik.
                 $after = $quantity;
+            }
+
+            // DECIMAL(14,3) hanya dapat menyimpan maksimum 11 digit integer.
+            if ($after > 99999999999.999) {
+                abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
             }
 
             $ingredient->update([
