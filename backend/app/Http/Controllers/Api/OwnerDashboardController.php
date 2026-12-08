@@ -77,7 +77,8 @@ class OwnerDashboardController extends Controller
 
         // Expenses use their accounting date (date-only column).
         $totalExpenses = Expense::query()
-            ->whereBetween('expense_date', [$startDate, $endDate])
+            ->whereDate('expense_date', '>=', $startDate)
+            ->whereDate('expense_date', '<=', $endDate)
             ->sum('amount');
 
         // Preserve catalog product identity; manual items remain grouped by snapshot.
