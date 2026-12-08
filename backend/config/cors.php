@@ -22,7 +22,7 @@ if (config('app.env') === 'production') {
         $parts = parse_url($origin);
 
         $host = is_array($parts)
-            ? strtolower(trim((string) ($parts['host'] ?? ''), '[] .'))
+            ? strtolower(trim((string) ($parts['host'] ?? ''), '[]'))
             : '';
         $isIpAddress = $host !== ''
             && filter_var($host, FILTER_VALIDATE_IP) !== false;
