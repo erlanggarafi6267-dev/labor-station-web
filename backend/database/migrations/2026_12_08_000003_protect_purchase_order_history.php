@@ -195,7 +195,7 @@ return new class extends Migration
                 -- Preserve the existing database CHECK constraint for invalid
                 -- quantities, rather than replacing its canonical error.
                 IF NEW.received_quantity < 0
-                    OR NEW.received_quantity > OLD.ordered_quantity
+                    OR NEW.received_quantity > NEW.ordered_quantity
                 THEN
                     RETURN NEW;
                 END IF;
