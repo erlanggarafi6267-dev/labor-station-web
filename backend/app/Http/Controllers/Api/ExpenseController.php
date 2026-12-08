@@ -1,14 +1,14 @@
 <?php
 
-namespace App\\Http\\Controllers\\Api;
+namespace App\Http\Controllers\Api;
 
-use App\\Http\\Controllers\\Controller;
-use App\\Models\\AuditLog;
-use App\\Models\\Expense;
-use App\\Models\\ExpenseCategory;
-use Illuminate\\Http\\JsonResponse;
-use Illuminate\\Http\\Request;
-use Illuminate\\Support\\Facades\\DB;
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ExpenseController extends Controller
 {
@@ -22,10 +22,7 @@ class ExpenseController extends Controller
         ]);
 
         $expenses = Expense::query()
-            ->with([
-                'category:id,name',
-                'user:id,name',
-            ])
+            ->with(['category:id,name', 'user:id,name'])
             ->when(
                 !empty($validated['category_id']),
                 fn ($query) => $query->where('expense_category_id', $validated['category_id'])
@@ -59,11 +56,7 @@ class ExpenseController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'expense_category_id' => [
-                'required',
-                'integer',
-                'exists:expense_categories,id',
-            ],
+            'expense_category_id' => ['required', 'integer', 'exists:expense_categories,id'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1'],
             'expense_date' => ['required', 'date'],
@@ -96,10 +89,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load([
-                'category:id,name',
-                'user:id,name',
-            ]),
+            'data' => $expense->load(['category:id,name', 'user:id,name']),
         ], 201);
     }
 
@@ -171,10 +161,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->load([
-                'category:id,name',
-                'user:id,name',
-            ]),
+            'data' => $expense->load(['category:id,name', 'user:id,name']),
         ]);
     }
 
@@ -202,10 +189,6 @@ class ExpenseController extends Controller
         ]);
     }
 
-    /**
-     * Snapshot eksplisit mencegah atribut model yang tidak relevan
-     * atau relasi ikut tersimpan ke metadata audit.
-     */
     private function auditSnapshot(Expense $expense): array
     {
         return [
