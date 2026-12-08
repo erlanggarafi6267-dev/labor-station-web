@@ -118,4 +118,16 @@ class UserPermissionSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
+    public function test_unauthenticated_request_cannot_read_or_change_user_permissions(): void
+    {
+        $this->getJson('/api/owner/users')
+            ->assertUnauthorized();
+
+        $this->putJson('/api/owner/users/' . $this->staff->id . '/permissions', [
+            'permissions' => [],
+        ])->assertUnauthorized();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
