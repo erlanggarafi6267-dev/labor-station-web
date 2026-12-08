@@ -24,7 +24,7 @@ class OrderStatusController extends Controller
             ],
         ]);
 
-        $transaction = DB::transaction(function () use ($validated, $id) {
+        $transaction = DB::transaction(function () use ($validated, $id, $request) {
 
             $transaction = Transaction::query()
                 ->lockForUpdate()
@@ -84,7 +84,7 @@ class OrderStatusController extends Controller
             $transaction->update($updates);
 
             AuditLog::create([
-                'user_id' => request()->user()->id,
+                'user_id' => $request->user()->id,
                 'action' => 'UPDATE_ORDER_STATUS',
                 'entity_type' => 'TRANSACTION',
                 'entity_id' => $transaction->id,
