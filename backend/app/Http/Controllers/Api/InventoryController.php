@@ -312,8 +312,8 @@ class InventoryController extends Controller
     {
         $value = (string) $value;
 
-        if (!preg_match('/^(\\d+)(?:\\.(\\d{1,3}))?$/D', $value, $matches)) {
-            throw new \\InvalidArgumentException('Invalid decimal stock value.');
+        if (!preg_match('/^(\d+)(?:\.(\d{1,3}))?$/D', $value, $matches)) {
+            throw new \InvalidArgumentException('Invalid decimal stock value.');
         }
 
         $whole = (int) $matches[1];
