@@ -21,7 +21,8 @@ return new class extends Migration
     public function up(): void
     {
         // Eloquent guards protect normal application writes on every driver.
-        // PostgreSQL triggers also prevent direct SQL/query-builder mutation.
+        // PostgreSQL triggers also prevent direct SQL/query-builder mutation
+        // across inventory consumption, payment, refund, and receipt ledgers.
         if (DB::getDriverName() !== 'pgsql') {
             return;
         }
