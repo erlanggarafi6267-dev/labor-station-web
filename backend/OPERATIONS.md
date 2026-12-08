@@ -117,6 +117,7 @@ SELECT id, amount FROM expenses WHERE amount <= 0;
 SELECT id, amount FROM refunds WHERE amount <= 0;
 
 -- Stock movements must reconcile with the recorded before/after balances.
+- PostgreSQL deferred constraints now require every stock balance update to match the latest append-only movement and every new movement to continue the previous ledger balance at transaction commit. This protects new writes; it does not silently repair historical inconsistencies.
 SELECT id, ingredient_id, type, quantity, stock_before, stock_after
 FROM stock_movements
 WHERE stock_before < 0
@@ -126,6 +127,13 @@ WHERE stock_before < 0
        OR (type = 'OUT' AND quantity > 0 AND stock_after = stock_before - quantity)
        OR (type = 'ADJUSTMENT' AND quantity >= 0 AND stock_after = quantity)
    );
+
+-- Run the read-only append-order reconciler as well; this verifies every
+-- movement link and the persisted current_stock against the final ledger row.
+-- Resolve every chain break, arithmetic error, and current-stock mismatch
+-- through the approved inventory reconciliation process before deployment.
+php artisan inventory:reconcile-stock-ledger
+
 
 -- GrabFood payout fields must reconcile with the gross transaction total.
 SELECT id, invoice_number, total, platform_deduction, net_payout
@@ -199,7 +207,7 @@ Release is blocked until all applicable items are evidenced:
 - [ ] Production configuration has been reviewed without exposing secrets.
 - [ ] Database migrations have been rehearsed against a production-equivalent PostgreSQL version and a recent sanitized backup.
 - [ ] Backup completion and a successful restore drill are evidenced.
-- [ ] Owner/cashier authorization, object-level access, payment, refund, payout, and stock ledger regression tests pass.
+- [ ] Owner/cashier authorization, object-level access, payment, refund, payout, and stock ledger regression tests pass. `php artisan inventory:reconcile-stock-ledger` reports no chain breaks, invalid movements, or current-balance mismatches; every untracked opening balance is reviewed and signed off.
 - [ ] PostgreSQL audit-log append-only trigger, financial/stock check constraints, canonical-state constraints, and payment-channel consistency triggers are applied and verified with controlled mutation/rejection tests using the production application database role.
 - [ ] HTTPS, exact Host allowlisting, trusted proxy source addresses and forwarded-header behavior, CORS, CSRF, secure cookies, HSTS, and database network restrictions are verified in the target environment.
 - [ ] Centralized logs, alert routing, retention, access control, and incident ownership are configured.
