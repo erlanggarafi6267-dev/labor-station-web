@@ -364,7 +364,7 @@ export default function InventoryPage() {
         const result = await response.json();
         const user = result.user ?? result;
 
-        if (!user?.id || user.role !== "owner") {
+        if (!user?.id) {
           window.location.replace("/");
           return;
         }
@@ -373,7 +373,7 @@ export default function InventoryPage() {
           setUserName(
             typeof user.name === "string" && user.name.trim()
               ? user.name
-              : "Owner"
+              : "Pengguna"
           );
           await refreshData();
         }
