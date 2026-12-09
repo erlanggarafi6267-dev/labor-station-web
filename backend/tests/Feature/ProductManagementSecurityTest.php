@@ -137,6 +137,34 @@ class ProductManagementSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 1);
     }
 
+    public function test_channel_can_be_reenabled_using_its_retained_price(): void
+    {
+        $this->grant('product.status.update');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'offline_status' => 'UNAVAILABLE',
+            ])
+            ->assertOk();
+
+        $this->putJson('/api/owner/products/' . $this->product->id, [
+            'offline_status' => 'AVAILABLE',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $this->product->id,
+            'offline_status' => 'AVAILABLE',
+        ]);
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $this->product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseCount('product_price_histories', 0);
+        $this->assertDatabaseCount('audit_logs', 2);
+    }
+
     public function test_product_creation_records_initial_price_history(): void
     {
         $this->grant('product.create');
