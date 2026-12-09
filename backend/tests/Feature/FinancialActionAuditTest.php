@@ -171,4 +171,69 @@ class FinancialActionAuditTest extends TestCase
         $this->assertSame(2000, $audit->metadata['platform_deduction']);
         $this->assertSame(18000, $audit->metadata['net_payout']);
     }
+
+    public function test_duplicate_grabfood_payout_is_rejected_without_duplicate_audit(): void
+    {
+        $transaction = $this->makeTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                'platform_deduction' => 2000,
+            ])
+            ->assertOk();
+
+        $this->postJson('/api/transactions/' . $transaction->id . '/payout', [
+            'platform_deduction' => 2000,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('payout');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'platform_deduction' => 2000,
+            'net_payout' => 18000,
+            'payout_status' => 'PAID_OUT',
+        ]);
+
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertSame(
+            1,
+            AuditLog::query()
+                ->where('action', 'RECORD_GRABFOOD_PAYOUT')
+                ->where('entity_id', $transaction->id)
+                ->count()
+        );
+    }
+
+    public function test_grabfood_payout_rejects_deduction_above_transaction_total(): void
+    {
+        $transaction = $this->makeTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                'platform_deduction' => 20001,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('platform_deduction');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'RECORD_GRABFOOD_PAYOUT',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
 }
