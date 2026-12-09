@@ -536,14 +536,16 @@ class ProductManagementController extends Controller
                 continue;
             }
 
-            $hasExistingActivePrice = $product
+            // A channel's availability flag controls whether its stored price
+            // is selectable; it must not erase the configured price. Allow
+            // re-enabling a channel using that retained price.
+            $hasExistingPrice = $product
                 ? $product->prices()
                     ->where('sales_channel', $channel)
-                    ->where('is_active', true)
                     ->exists()
                 : false;
 
-            if (!$hasExistingActivePrice) {
+            if (!$hasExistingPrice) {
                 $errors["prices.{$channel}"] = [
                     "Harga {$channel} wajib diisi jika status channel AVAILABLE.",
                 ];
