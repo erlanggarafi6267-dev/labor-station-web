@@ -96,6 +96,8 @@ class AppServiceProvider extends ServiceProvider
             );
         }
 
+        $corsOriginKeys = [];
+
         foreach ((array) config('cors.allowed_origins', []) as $origin) {
             $parts = is_string($origin) ? parse_url($origin) : false;
 
@@ -114,6 +116,8 @@ class AppServiceProvider extends ServiceProvider
                     'Every CORS_ALLOWED_ORIGINS entry must be an exact HTTPS origin without credentials, paths, or query strings.'
                 );
             }
+
+            $corsOriginKeys[] = strtolower($parts['host']) . ':' . ($parts['port'] ?? 443);
         }
 
         // Sanctum must be configured for deployed SPA hosts, not local defaults.
@@ -124,6 +128,10 @@ class AppServiceProvider extends ServiceProvider
                 'SANCTUM_STATEFUL_DOMAINS must contain the deployed SPA hostname in production.'
             );
         }
+
+        $applicationHost = strtolower((string) $applicationUrl['host']);
+        $applicationOriginKey = $applicationHost . ':' . ($applicationUrl['port'] ?? 443);
+        $statefulHosts = [];
 
         foreach ($statefulDomains as $domain) {
             $domain = trim((string) $domain);
@@ -145,6 +153,44 @@ class AppServiceProvider extends ServiceProvider
             ) {
                 throw new RuntimeException(
                     'SANCTUM_STATEFUL_DOMAINS must not contain empty or local development hosts in production.'
+                );
+            }
+
+            $statefulHosts[] = $host;
+            $statefulOriginKey = $host . ':' . ($domainParts['port'] ?? 443);
+
+            if (
+                $statefulOriginKey !== $applicationOriginKey &&
+                !in_array($statefulOriginKey, $corsOriginKeys, true)
+            ) {
+                throw new RuntimeException(
+                    'Every cross-origin SANCTUM_STATEFUL_DOMAINS host must have a matching exact CORS_ALLOWED_ORIGINS entry.'
+                );
+            }
+        }
+
+        // A host-only cookie works for same-host deployments. When the SPA and
+        // API use different subdomains, their cookies must share a parent domain.
+        $sessionDomain = strtolower(ltrim(trim((string) config('session.domain')), '.'));
+        $crossSubdomainStatefulHost = array_filter(
+            $statefulHosts,
+            fn (string $host): bool => $host !== $applicationHost
+        );
+
+        if ($crossSubdomainStatefulHost !== []) {
+            $matchesSessionDomain = static fn (string $host): bool =>
+                $sessionDomain !== '' &&
+                ($host === $sessionDomain || str_ends_with($host, '.' . $sessionDomain));
+
+            if (
+                !$matchesSessionDomain($applicationHost) ||
+                array_any(
+                    $crossSubdomainStatefulHost,
+                    fn (string $host): bool => !$matchesSessionDomain($host)
+                )
+            ) {
+                throw new RuntimeException(
+                    'SESSION_DOMAIN must be the shared parent domain for cross-subdomain SPA authentication.'
                 );
             }
         }
