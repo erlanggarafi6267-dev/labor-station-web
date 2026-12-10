@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Permission;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -180,12 +181,19 @@ class AuthController extends Controller
     {
         $user = $request->user()->load('role');
 
+        // This is display metadata only. Every protected API route and
+        // sensitive mutation continues to enforce authorization server-side.
+        $permissions = $user->role?->slug === 'owner'
+            ? Permission::query()->orderBy('slug')->pluck('slug')->all()
+            : $user->permissions()->orderBy('slug')->pluck('slug')->all();
+
         return response()->json([
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role?->slug,
+                'permissions' => $permissions,
             ],
         ]);
     }
