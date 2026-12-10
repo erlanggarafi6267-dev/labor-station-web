@@ -256,4 +256,25 @@ class ProductManagementSecurityTest extends TestCase
             'new_price' => 22000,
         ]);
     }
+
+    public function test_price_history_response_exposes_actor_name_but_hides_internal_snapshot_id(): void
+    {
+        $this->grant('product.price.update');
+        $this->grant('product.view');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'prices' => [[
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 19000,
+                ]],
+            ])
+            ->assertOk();
+
+        $this->getJson('/api/owner/products/' . $this->product->id)
+            ->assertOk()
+            ->assertJsonPath('data.price_histories.0.actor_name', $this->staff->name)
+            ->assertJsonMissingPath('data.price_histories.0.actor_user_id');
+    }
+
 }
