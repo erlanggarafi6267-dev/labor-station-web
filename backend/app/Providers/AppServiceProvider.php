@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
 
@@ -28,6 +29,21 @@ class AppServiceProvider extends ServiceProvider
         if (trim((string) config('app.key')) === '') {
             throw new RuntimeException(
                 'APP_KEY must be configured when APP_ENV=production.'
+            );
+        }
+
+        $encryptionKey = (string) config('app.key');
+
+        if (str_starts_with($encryptionKey, 'base64:')) {
+            $encryptionKey = base64_decode(substr($encryptionKey, 7), true);
+        }
+
+        if (
+            !is_string($encryptionKey) ||
+            !Encrypter::supported($encryptionKey, (string) config('app.cipher'))
+        ) {
+            throw new RuntimeException(
+                'APP_KEY must be a valid key for APP_CIPHER when APP_ENV=production.'
             );
         }
 
