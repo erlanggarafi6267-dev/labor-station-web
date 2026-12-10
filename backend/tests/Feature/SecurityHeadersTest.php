@@ -33,4 +33,13 @@ class SecurityHeadersTest extends TestCase
                 'camera=(), geolocation=(), microphone=()'
             );
     }
+
+    public function test_csrf_bootstrap_response_is_not_cacheable(): void
+    {
+        $this->get('/sanctum/csrf-cookie')
+            ->assertNoContent()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache');
+    }
+
 }
