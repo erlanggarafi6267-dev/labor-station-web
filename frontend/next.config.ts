@@ -1,6 +1,28 @@
 import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV === "development";
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
+const configuredApiOrigin = (() => {
+  if (!configuredApiUrl) {
+    return "";
+  }
+
+  const apiUrl = new URL(configuredApiUrl);
+  const allowedProtocols = isDevelopment ? ["http:", "https:"] : ["https:"];
+
+  if (
+    !allowedProtocols.includes(apiUrl.protocol) ||
+    apiUrl.username !== "" ||
+    apiUrl.password !== ""
+  ) {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL must be an HTTP(S) URL without embedded credentials; production requires HTTPS."
+    );
+  }
+
+  return apiUrl.origin;
+})();
+
 const developmentConnectSources = isDevelopment
   ? " http://localhost:8000 http://127.0.0.1:8000 ws: wss:"
   : "";
@@ -15,7 +37,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' https:${developmentConnectSources}`,
+  `connect-src 'self'${configuredApiOrigin ? ` ${configuredApiOrigin}` : ""}${developmentConnectSources}`,
   "manifest-src 'self'",
   ...(isDevelopment ? [] : ["upgrade-insecure-requests"]),
 ].join("; ");
