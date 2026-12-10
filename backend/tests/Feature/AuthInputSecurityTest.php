@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AuthInputSecurityTest extends TestCase
@@ -142,7 +143,7 @@ class AuthInputSecurityTest extends TestCase
         $user->save();
         $user->refresh();
 
-        $this->assertSame('bcrypt', \\Illuminate\\Support\\Facades\\Hash::info($user->password)['algoName']);
+        $this->assertSame('bcrypt', Hash::info($user->password)['algoName']);
 
         $this->withHeader('Origin', 'http://localhost:3000')
             ->postJson('/api/login', [
