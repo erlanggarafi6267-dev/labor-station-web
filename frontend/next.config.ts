@@ -4,6 +4,12 @@ const isDevelopment = process.env.NODE_ENV === "development";
 const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
 const configuredApiOrigin = (() => {
   if (!configuredApiUrl) {
+    if (!isDevelopment) {
+      throw new Error(
+        "NEXT_PUBLIC_API_URL is required for production builds."
+      );
+    }
+
     return "";
   }
 
