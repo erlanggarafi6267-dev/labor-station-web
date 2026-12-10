@@ -23,6 +23,13 @@ class SecurityHeaders
             'camera=(), geolocation=(), microphone=()'
         );
 
+        // Authenticated API data and CSRF bootstrap responses must never enter
+        // browser or shared caches.
+        if ($request->is('api/*') || $request->is('sanctum/csrf-cookie')) {
+            $response->headers->set('Cache-Control', 'no-store, private');
+            $response->headers->set('Pragma', 'no-cache');
+        }
+
         return $response;
     }
 }
