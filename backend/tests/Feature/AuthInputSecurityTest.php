@@ -130,4 +130,48 @@ class AuthInputSecurityTest extends TestCase
             ->assertJsonPath('user.email', 'staff@example.test');
     }
 
+
+    public function test_bcrypt_login_rejects_password_suffix_after_72_bytes(): void
+    {
+        $user = User::query()
+            ->where('email', 'staff@example.test')
+            ->firstOrFail();
+        $bcryptPassword = str_repeat('a', 72);
+
+        $user->password = $bcryptPassword;
+        $user->save();
+        $user->refresh();
+
+        $this->assertSame('bcrypt', \\Illuminate\\Support\\Facades\\Hash::info($user->password)['algoName']);
+
+        $this->withHeader('Origin', 'http://localhost:3000')
+            ->postJson('/api/login', [
+                'email' => 'staff@example.test',
+                'password' => $bcryptPassword . '-attacker-suffix',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+
+        $this->assertGuest('web');
+    }
+
+    public function test_bcrypt_login_accepts_the_exact_72_byte_password(): void
+    {
+        $user = User::query()
+            ->where('email', 'staff@example.test')
+            ->firstOrFail();
+        $bcryptPassword = str_repeat('b', 72);
+
+        $user->password = $bcryptPassword;
+        $user->save();
+
+        $this->withHeader('Origin', 'http://localhost:3000')
+            ->postJson('/api/login', [
+                'email' => 'staff@example.test',
+                'password' => $bcryptPassword,
+            ])
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id);
+    }
+
 }
