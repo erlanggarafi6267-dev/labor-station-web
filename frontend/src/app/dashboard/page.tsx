@@ -561,7 +561,7 @@ async function handleLogout() {
                         )}
                         </p>
                         <p className="mt-2 text-xs text-[#92775f]">
-                        Pembayaran pelanggan kedai
+                        Berdasarkan tanggal konfirmasi pembayaran (paid_at)
                         </p>
                     </div>
 
@@ -575,7 +575,7 @@ async function handleLogout() {
                         )}
                         </p>
                         <p className="mt-2 text-xs text-[#92775f]">
-                        Dana pencairan yang diterima
+                        Berdasarkan tanggal pencairan tercatat (payout_date)
                         </p>
                     </div>
 
@@ -587,7 +587,7 @@ async function handleLogout() {
                         {formatRupiah(dashboard.expenses.total)}
                         </p>
                         <p className="mt-2 text-xs text-[#92775f]">
-                        Pengeluaran pada periode terpilih
+                        Berdasarkan tanggal pengeluaran (expense_date)
                         </p>
                     </div>
                     </div>
