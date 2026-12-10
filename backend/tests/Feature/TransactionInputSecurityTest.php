@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\ProductPrice;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Transaction;
@@ -238,6 +241,136 @@ class TransactionInputSecurityTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('checkout_idempotency_keys', 0);
+    }
+
+
+    public function test_checkout_idempotency_hash_ignores_associative_json_key_order(): void
+    {
+        $key = '123e4567-e89b-42d3-a456-426614174005';
+        $payload = [
+            'sales_channel' => 'OFFLINE',
+            'customer_name' => 'Pelanggan Canonical',
+            'items' => [[
+                'item_type' => 'MANUAL',
+                'name' => 'Kopi Canonical',
+                'unit_price' => 12000,
+                'quantity' => 1,
+            ]],
+        ];
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $reorderedPayload = [
+            'items' => [[
+                'quantity' => 1,
+                'unit_price' => 12000,
+                'name' => 'Kopi Canonical',
+                'item_type' => 'MANUAL',
+            ]],
+            'customer_name' => 'Pelanggan Canonical',
+            'sales_channel' => 'OFFLINE',
+        ];
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/transactions', $reorderedPayload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'true');
+
+        $this->assertDatabaseCount('transactions', 1);
+        $this->assertDatabaseCount('transaction_items', 1);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 1);
+    }
+
+
+
+    public function test_checkout_rejects_catalog_product_unavailable_for_selected_channel(): void
+    {
+        $category = Category::create([
+            'name' => 'Coffee Channel Test',
+            'slug' => 'coffee-channel-test',
+            'is_active' => true,
+        ]);
+
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Unavailable Coffee',
+            'slug' => 'unavailable-coffee',
+            'is_active' => true,
+            'offline_status' => 'UNAVAILABLE',
+            'grabfood_status' => 'AVAILABLE',
+        ]);
+
+        ProductPrice::create([
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174020')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'CATALOG',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.product_id');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_checkout_rejects_catalog_product_in_inactive_category(): void
+    {
+        $category = Category::create([
+            'name' => 'Inactive Coffee',
+            'slug' => 'inactive-coffee',
+            'is_active' => false,
+        ]);
+
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Archived Coffee',
+            'slug' => 'archived-coffee',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+
+        ProductPrice::create([
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174021')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'CATALOG',
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.product_id');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseCount('checkout_idempotency_keys', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
 }

@@ -41,4 +41,11 @@ class Product extends Model
     {
         return $this->hasMany(ProductPrice::class);
     }
+
+    public function priceHistories(): HasMany
+    {
+        return $this->hasMany(ProductPriceHistory::class)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+    }
 }

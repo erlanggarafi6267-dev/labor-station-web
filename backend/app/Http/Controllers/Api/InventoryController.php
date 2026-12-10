@@ -91,6 +91,21 @@ class InventoryController extends Controller
             'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
         ]);
 
+        // Creating master data and recording an opening stock balance are
+        // separate capabilities. A master-data manager may create an empty
+        // ingredient, but a positive opening balance requires stock permission.
+        $initialStock = (string) ($validated['current_stock'] ?? '0.000');
+
+        if (
+            $this->toMilliUnits($initialStock) > 0 &&
+            !$request->user()->hasPermission('inventory.stock.manage')
+        ) {
+            return response()->json([
+                'message' => 'Kamu tidak memiliki izin untuk mencatat stok awal.',
+                'required_permission' => 'inventory.stock.manage',
+            ], 403);
+        }
+
         $ingredient = DB::transaction(function () use ($validated, $request) {
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
@@ -235,7 +250,11 @@ class InventoryController extends Controller
                 'required',
                 'numeric',
                 'decimal:0,3',
-                'gt:0',
+                Rule::when(
+                    $request->input('type') === 'ADJUSTMENT',
+                    ['min:0'],
+                    ['gt:0']
+                ),
                 'max:99999999999.999',
             ],
             'reason' => ['required', 'string', 'max:2000'],

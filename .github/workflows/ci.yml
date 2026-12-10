@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - audit/financial-reporting-integrity
 
 permissions:
   contents: read
@@ -22,10 +23,12 @@ jobs:
         working-directory: backend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: mbstring, dom, curl, libxml, pdo_sqlite, sqlite3, xml, ctype, fileinfo, json, tokenizer
@@ -33,6 +36,9 @@ jobs:
 
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
+
+      - name: Audit Composer dependencies
+        run: composer audit --locked --no-interaction
 
       - name: Prepare application
         run: |
@@ -76,10 +82,12 @@ jobs:
       QUEUE_CONNECTION: sync
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: mbstring, dom, curl, libxml, pdo_pgsql, pgsql, xml, ctype, fileinfo, json, tokenizer
@@ -100,15 +108,19 @@ jobs:
   frontend:
     name: Frontend quality
     runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: https://api.example.test/api
     defaults:
       run:
         working-directory: frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
@@ -133,3 +145,30 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+      - name: Verify production security headers
+        shell: bash
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > "$RUNNER_TEMP/next-start.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+
+          for attempt in {1..30}; do
+            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers.txt" --output /dev/null http://127.0.0.1:3100/; then
+              break
+            fi
+            sleep 1
+          done
+
+          test -s "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Content-Security-Policy: default-src 'self';" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "connect-src 'self' https://api.example.test" "$RUNNER_TEMP/response-headers.txt"
+          if grep -Eqi "connect-src 'self' https:[[:space:]]" "$RUNNER_TEMP/response-headers.txt"; then
+            echo "CSP must not allow arbitrary HTTPS connection origins."
+            exit 1
+          fi
+          grep -Fqi "X-Content-Type-Options: nosniff" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "X-Frame-Options: DENY" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Referrer-Policy: strict-origin-when-cross-origin" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Permissions-Policy: camera=(), geolocation=(), microphone=()" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Strict-Transport-Security: max-age=31536000" "$RUNNER_TEMP/response-headers.txt"

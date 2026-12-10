@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Permission;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,6 +14,8 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    // Bcrypt hash of a discarded random value; used only to equalize failed-login work.
+    private const DUMMY_PASSWORD_HASH = '$2y$12$UHq56Tibba0MIoiTZ9Yu/uZaPOBMtsCAP1LMLTB.O9KzU2UuwFRbm';
     /**
      * Menyimpan catatan aktivitas autentikasi.
      */
@@ -50,10 +53,27 @@ class AuthController extends Controller
             ->where('email', $credentials['email'])
             ->first();
 
+        // Always perform one password verification, including for unknown emails,
+        // to reduce account-enumeration timing differences.
+        $storedPasswordHash = $user?->password
+            ?? self::DUMMY_PASSWORD_HASH;
+
+        $passwordMatches = Hash::check(
+            $credentials['password'],
+            $storedPasswordHash
+        );
+
+        // bcrypt only considers the first 72 bytes of its input. Reject longer
+        // login strings even if the first 72 bytes match. Argon2 is unaffected.
+        $passwordExceedsBcryptLimit = $user
+            && (Hash::info($user->password)['algoName'] ?? null) === 'bcrypt'
+            && strlen($credentials['password']) > 72;
+
         // LOGIN GAGAL
         if (
             !$user ||
-            !Hash::check($credentials['password'], $user->password)
+            $passwordExceedsBcryptLimit ||
+            !$passwordMatches
         ) {
             $this->writeAuditLog(
                 $request,
@@ -161,12 +181,19 @@ class AuthController extends Controller
     {
         $user = $request->user()->load('role');
 
+        // This is display metadata only. Every protected API route and
+        // sensitive mutation continues to enforce authorization server-side.
+        $permissions = $user->role?->slug === 'owner'
+            ? Permission::query()->orderBy('slug')->pluck('slug')->all()
+            : $user->permissions()->orderBy('slug')->pluck('slug')->all();
+
         return response()->json([
             'user' => [
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role?->slug,
+                'permissions' => $permissions,
             ],
         ]);
     }

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
@@ -44,6 +45,7 @@ async function initializeCsrf(): Promise<string> {
 
 
 export default function Home() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -91,7 +93,7 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
     window.localStorage.removeItem("labor_station_token");
     window.localStorage.removeItem("labor_station_user");
 
-    window.location.href = "/dashboard";
+    router.push("/dashboard");
   } catch (err) {
     setError(
       err instanceof Error

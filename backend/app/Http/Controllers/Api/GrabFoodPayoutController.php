@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Transaction;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,7 @@ class GrabFoodPayoutController extends Controller
             'payout_date' => [
                 'nullable',
                 'date',
+                'before_or_equal:now',
             ],
         ]);
 
@@ -51,6 +53,37 @@ class GrabFoodPayoutController extends Controller
                 throw ValidationException::withMessages([
                     'payment' => [
                         'Pembayaran pelanggan GrabFood belum dikonfirmasi.',
+                    ],
+                ]);
+            }
+
+            // Treat the payment record as the financial source of truth as well
+            // as the denormalized status flag. Refuse payouts for inconsistent rows.
+            $payment = $transaction->payment()
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                !$payment ||
+                $payment->method !== 'GRAB_PLATFORM' ||
+                $payment->amount !== $transaction->total ||
+                !$payment->paid_at
+            ) {
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'Catatan pembayaran GrabFood tidak ada atau tidak sesuai dengan total transaksi.',
+                    ],
+                ]);
+            }
+
+            $payoutDate = isset($validated['payout_date'])
+                ? Carbon::parse($validated['payout_date'])
+                : now();
+
+            if ($payoutDate->lessThan($payment->paid_at)) {
+                throw ValidationException::withMessages([
+                    'payout_date' => [
+                        'Tanggal pencairan tidak boleh lebih awal dari tanggal pembayaran GrabFood.',
                     ],
                 ]);
             }
@@ -85,8 +118,7 @@ class GrabFoodPayoutController extends Controller
 
                 'payout_status' => 'PAID_OUT',
 
-                'payout_date' =>
-                    $validated['payout_date'] ?? now(),
+                'payout_date' => $payoutDate,
             ]);
 
             AuditLog::create([

@@ -78,6 +78,7 @@ class ProductManagementController extends Controller
         $product = Product::with([
             'category',
             'prices',
+            'priceHistories.changedBy:id,name',
         ])->findOrFail($id);
 
         return response()->json([
@@ -205,6 +206,15 @@ class ProductManagementController extends Controller
                     'price' => $price['price'],
                     'is_active' => $status === 'AVAILABLE',
                 ]);
+
+                $this->recordPriceHistory(
+                    $request,
+                    $product,
+                    $channel,
+                    null,
+                    (int) $price['price'],
+                    'INITIAL'
+                );
             }
 
             $this->writeAuditLog(
@@ -398,16 +408,38 @@ class ProductManagementController extends Controller
                 $channel = $price['sales_channel'];
                 $status = $channel === 'OFFLINE' ? $offlineStatus : $grabfoodStatus;
 
+                $existingPrice = ProductPrice::query()
+                    ->where('product_id', $product->id)
+                    ->where('sales_channel', $channel)
+                    ->lockForUpdate()
+                    ->first();
+
+                $oldPrice = $existingPrice?->price === null
+                    ? null
+                    : (int) $existingPrice->price;
+                $newPrice = (int) $price['price'];
+
                 ProductPrice::updateOrCreate(
                     [
                         'product_id' => $product->id,
                         'sales_channel' => $channel,
                     ],
                     [
-                        'price' => $price['price'],
+                        'price' => $newPrice,
                         'is_active' => $status === 'AVAILABLE',
                     ]
                 );
+
+                if ($oldPrice !== $newPrice) {
+                    $this->recordPriceHistory(
+                        $request,
+                        $product,
+                        $channel,
+                        $oldPrice,
+                        $newPrice,
+                        $oldPrice === null ? 'INITIAL' : 'UPDATE'
+                    );
+                }
             }
 
             $this->writeAuditLog(
@@ -504,14 +536,16 @@ class ProductManagementController extends Controller
                 continue;
             }
 
-            $hasExistingActivePrice = $product
+            // A channel's availability flag controls whether its stored price
+            // is selectable; it must not erase the configured price. Allow
+            // re-enabling a channel using that retained price.
+            $hasExistingPrice = $product
                 ? $product->prices()
                     ->where('sales_channel', $channel)
-                    ->where('is_active', true)
                     ->exists()
                 : false;
 
-            if (!$hasExistingActivePrice) {
+            if (!$hasExistingPrice) {
                 $errors["prices.{$channel}"] = [
                     "Harga {$channel} wajib diisi jika status channel AVAILABLE.",
                 ];
@@ -546,6 +580,31 @@ class ProductManagementController extends Controller
         }
 
         return $slug;
+    }
+
+    /**
+     * Records price changes in the same transaction as the product update.
+     * History is append-only and intentionally has no update/delete endpoint.
+     */
+    private function recordPriceHistory(
+        Request $request,
+        Product $product,
+        string $channel,
+        ?int $oldPrice,
+        int $newPrice,
+        string $changeType
+    ): void {
+        DB::table('product_price_histories')->insert([
+            'product_id' => $product->id,
+            'changed_by' => $request->user()->id,
+            'actor_user_id' => $request->user()->id,
+            'actor_name' => $request->user()->name,
+            'sales_channel' => $channel,
+            'old_price' => $oldPrice,
+            'new_price' => $newPrice,
+            'change_type' => $changeType,
+            'created_at' => now(),
+        ]);
     }
 
     /**

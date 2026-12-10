@@ -232,9 +232,25 @@ export default function InventoryPage() {
   const [movementPagination, setMovementPagination] =
     useState<Paginated<Movement> | null>(null);
 
-  const [userName, setUserName] = useState("Owner");
+  const [userName, setUserName] = useState("Pengguna");
+  const [userRole, setUserRole] = useState("");
+  const [userPermissions, setUserPermissions] = useState<string[]>([]);
 
   const [movementError, setMovementError] = useState("");
+
+  const isOwner = userRole === "owner";
+  const canManageInventory =
+    isOwner || userPermissions.includes("inventory.manage");
+  const canManageStock =
+    isOwner || userPermissions.includes("inventory.stock.manage");
+  const userRoleLabel =
+    userRole === "owner"
+      ? "Owner Account"
+      : userRole === "admin"
+        ? "Admin Account"
+        : userRole === "staff"
+          ? "Staff Account"
+          : "Account";
 
   // =====================================================
   // API REQUEST
@@ -364,7 +380,7 @@ export default function InventoryPage() {
         const result = await response.json();
         const user = result.user ?? result;
 
-        if (!user?.id || user.role !== "owner") {
+        if (!user?.id) {
           window.location.replace("/");
           return;
         }
@@ -373,7 +389,18 @@ export default function InventoryPage() {
           setUserName(
             typeof user.name === "string" && user.name.trim()
               ? user.name
-              : "Owner"
+              : "Pengguna"
+          );
+          setUserRole(
+            typeof user.role === "string" ? user.role : ""
+          );
+          setUserPermissions(
+            Array.isArray(user.permissions)
+              ? user.permissions.filter(
+                  (permission: unknown): permission is string =>
+                    typeof permission === "string"
+                )
+              : []
           );
           await refreshData();
         }
@@ -444,9 +471,9 @@ export default function InventoryPage() {
 
         ...(editingId === null
           ? {
-              current_stock: Number(
-                ingredientForm.current_stock
-              ),
+              current_stock: canManageStock
+                ? Number(ingredientForm.current_stock)
+                : 0,
             }
           : {
               is_active:
@@ -714,10 +741,7 @@ export default function InventoryPage() {
             ["Dashboard", "/dashboard"],
             ["Transaksi", "/dashboard/transactions"],
             ["Riwayat Transaksi", "/dashboard/history"],
-            ["Produk", "/dashboard/products"],
             ["Inventori", "/dashboard/inventory"],
-            ["Pengeluaran", "/dashboard/expenses"],
-            ["Laporan", "/dashboard/reports"],
             ["Audit Log", "/dashboard/activity"],
           ].map(([label, href]) => (
             <a
@@ -740,7 +764,7 @@ export default function InventoryPage() {
           </p>
 
           <p className="mt-1 text-xs text-[#d8bfa5]">
-            Owner Account
+            {userRoleLabel}
           </p>
 
           <button
@@ -797,12 +821,14 @@ export default function InventoryPage() {
               </p>
             </div>
 
-            <button
-              onClick={openCreateIngredient}
-              className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
-            >
-              + Tambah Bahan
-            </button>
+            {canManageInventory && (
+              <button
+                onClick={openCreateIngredient}
+                className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
+              >
+                + Tambah Bahan
+              </button>
+            )}
           </section>
 
           {/* PESAN ERROR UMUM */}
@@ -1065,32 +1091,44 @@ export default function InventoryPage() {
                               <div className="flex justify-end gap-2">
                                 {ingredient.is_active && (
                                   <>
-                                    <button
-                                      onClick={() =>
-                                        openMovement(ingredient)
-                                      }
-                                      className="rounded-lg bg-[#efe1d2] px-3 py-2 text-xs font-bold text-[#543923] hover:bg-[#e6d2bd]"
-                                    >
-                                      Atur Stok
-                                    </button>
+                                    {canManageStock && (
+                                      <button
+                                        onClick={() =>
+                                          openMovement(ingredient)
+                                        }
+                                        className="rounded-lg bg-[#efe1d2] px-3 py-2 text-xs font-bold text-[#543923] hover:bg-[#e6d2bd]"
+                                      >
+                                        Atur Stok
+                                      </button>
+                                    )}
 
-                                    <button
-                                      onClick={() =>
-                                        openEditIngredient(ingredient)
-                                      }
-                                      className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-bold hover:bg-[#f5eee6]"
-                                    >
-                                      Edit
-                                    </button>
+                                    {canManageInventory && (
+                                      <>
+                                        <button
+                                          onClick={() =>
+                                            openEditIngredient(ingredient)
+                                          }
+                                          className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-bold hover:bg-[#f5eee6]"
+                                        >
+                                          Edit
+                                        </button>
 
-                                    <button
-                                      onClick={() =>
-                                        deactivateIngredient(ingredient)
-                                      }
-                                      className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                                    >
-                                      Nonaktifkan
-                                    </button>
+                                        <button
+                                          onClick={() =>
+                                            deactivateIngredient(ingredient)
+                                          }
+                                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                                        >
+                                          Nonaktifkan
+                                        </button>
+                                      </>
+                                    )}
+
+                                    {!canManageInventory && !canManageStock && (
+                                      <span className="text-xs text-[#92775f]">
+                                        Hanya lihat
+                                      </span>
+                                    )}
                                   </>
                                 )}
                               </div>
@@ -1373,7 +1411,7 @@ export default function InventoryPage() {
               />
             </label>
 
-            {editingId === null && (
+            {editingId === null && canManageStock && (
               <label className="block space-y-2">
                 <span className="text-sm font-semibold">
                   Stok Awal
@@ -1394,6 +1432,12 @@ export default function InventoryPage() {
                   className="w-full rounded-xl border border-[#ddc9b5] bg-white px-4 py-3 text-sm outline-none focus:border-[#8b674d]"
                 />
               </label>
+            )}
+
+            {editingId === null && !canManageStock && (
+              <p className="rounded-xl bg-[#f2e8dc] p-3 text-xs leading-5 text-[#78593f]">
+                Bahan akan dibuat dengan stok awal 0. Pengisian stok awal hanya dapat dilakukan oleh pengguna dengan izin pengelolaan pergerakan stok.
+              </p>
             )}
 
             <label className="block space-y-2">

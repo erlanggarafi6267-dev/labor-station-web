@@ -210,4 +210,43 @@ class ExpenseAuditSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
+
+    public function test_future_expense_date_is_rejected_on_creation(): void
+    {
+        $this->postJson('/api/expenses', [
+            'expense_category_id' => $this->category->id,
+            'description' => 'Future expense',
+            'amount' => 25000,
+            'expense_date' => now()->addDay()->toDateString(),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('expense_date');
+
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_future_expense_date_is_rejected_on_update_without_mutation(): void
+    {
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Existing expense',
+            'amount' => 50000,
+            'expense_date' => now()->toDateString(),
+        ]);
+
+        $this->putJson('/api/expenses/' . $expense->id, [
+            'expense_date' => now()->addDay()->toDateString(),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('expense_date');
+
+        $this->assertSame(
+            now()->toDateString(),
+            $expense->fresh()->expense_date->toDateString()
+        );
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
