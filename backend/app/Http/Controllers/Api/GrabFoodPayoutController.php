@@ -28,7 +28,7 @@ class GrabFoodPayoutController extends Controller
             'payout_date' => [
                 'nullable',
                 'date',
-                'before_or_equal:today',
+                'before_or_equal:now',
             ],
         ]);
 
@@ -80,10 +80,7 @@ class GrabFoodPayoutController extends Controller
                 ? Carbon::parse($validated['payout_date'])
                 : now();
 
-            if (
-                $payoutDate->toDateString() <
-                $payment->paid_at->toDateString()
-            ) {
+            if ($payoutDate->lessThan($payment->paid_at)) {
                 throw ValidationException::withMessages([
                     'payout_date' => [
                         'Tanggal pencairan tidak boleh lebih awal dari tanggal pembayaran GrabFood.',
