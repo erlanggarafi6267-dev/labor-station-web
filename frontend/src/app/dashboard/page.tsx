@@ -509,7 +509,7 @@ async function handleLogout() {
                     <div className="mb-4 flex items-center justify-between">
                     <h2 className="font-extrabold">Ringkasan Penjualan</h2>
                     <span className="text-xs text-[#92775f]">
-                        Berdasarkan kanal penjualan
+                        Berdasarkan tanggal transaksi dibuat; transaksi batal dikecualikan dan pesanan belum dibayar tetap dihitung.
                     </span>
                     </div>
 
@@ -531,7 +531,7 @@ async function handleLogout() {
                     <MetricCard
                         title="Gross Sales"
                         value={formatRupiah(dashboard.sales.gross_total)}
-                        subtitle="Total penjualan sebelum pengeluaran"
+                        subtitle="Total nilai pesanan sebelum pengeluaran"
                         icon="◈"
                     />
 
