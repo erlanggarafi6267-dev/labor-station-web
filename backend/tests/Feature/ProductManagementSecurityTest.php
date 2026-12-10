@@ -113,6 +113,12 @@ class ProductManagementSecurityTest extends TestCase
             'new_price' => 21000,
             'change_type' => 'UPDATE',
         ]);
+
+        $this->assertDatabaseHas('product_price_histories', [
+            'product_id' => $this->product->id,
+            'actor_user_id' => $this->staff->id,
+            'actor_name' => $this->staff->name,
+        ]);
     }
 
     public function test_status_permission_can_disable_channel_and_its_price_atomically(): void
@@ -218,3 +224,37 @@ class ProductManagementSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 }
+
+
+    public function test_price_history_keeps_actor_snapshot_after_user_deletion(): void
+    {
+        $this->grant('product.price.update');
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->putJson('/api/owner/products/' . $this->product->id, [
+                'prices' => [[
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 22000,
+                ]],
+            ])
+            ->assertOk();
+
+        $history = \Illuminate\Support\Facades\DB::table('product_price_histories')
+            ->where('product_id', $this->product->id)
+            ->first();
+
+        $this->assertNotNull($history);
+        $this->assertSame($this->staff->id, (int) $history->actor_user_id);
+        $this->assertSame($this->staff->name, $history->actor_name);
+
+        $this->staff->delete();
+
+        $this->assertDatabaseHas('product_price_histories', [
+            'id' => $history->id,
+            'changed_by' => null,
+            'actor_user_id' => $history->actor_user_id,
+            'actor_name' => $history->actor_name,
+            'old_price' => 18000,
+            'new_price' => 22000,
+        ]);
+    }
