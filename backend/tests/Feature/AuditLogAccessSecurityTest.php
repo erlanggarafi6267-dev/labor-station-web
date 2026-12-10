@@ -83,11 +83,37 @@ class AuditLogAccessSecurityTest extends TestCase
             ->assertJsonPath('data.data.0.metadata.ip_address', '192.0.2.25')
             ->assertJsonPath('data.data.0.metadata.user_agent', 'Audit test agent')
             ->assertJsonPath('data.data.0.user.id', $this->staff->id)
-            ->assertJsonPath('data.data.0.user.name', $this->staff->name);
+            ->assertJsonPath('data.data.0.user.name', $this->staff->name)
+            ->assertJsonPath('data.data.0.actor_name', $this->staff->name);
 
         $this->getJson('/api/owner/audit-logs/' . $this->auditLog->id)
             ->assertOk()
             ->assertJsonPath('data.metadata.email', $this->staff->email)
             ->assertJsonPath('data.metadata.ip_address', '192.0.2.25');
     }
+    public function test_audit_log_retains_actor_name_and_searchability_after_user_deletion(): void
+    {
+        $actorName = $this->staff->name;
+        $auditLogId = $this->auditLog->id;
+
+        $this->staff->delete();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'id' => $auditLogId,
+            'user_id' => null,
+            'actor_name' => $actorName,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/owner/audit-logs?search=' . urlencode($actorName))
+            ->assertOk()
+            ->assertJsonPath('data.data.0.actor_name', $actorName)
+            ->assertJsonPath('data.data.0.user', null);
+
+        $this->getJson('/api/owner/audit-logs/' . $auditLogId)
+            ->assertOk()
+            ->assertJsonPath('data.actor_name', $actorName)
+            ->assertJsonPath('data.user', null);
+    }
+
 }
