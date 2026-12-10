@@ -19,6 +19,7 @@ class ProductionConfigurationSecurityTest extends TestCase
             'app.key',
             'app.url',
             'session.secure',
+            'session.domain',
             'session.http_only',
             'session.encrypt',
             'session.same_site',
@@ -38,6 +39,7 @@ class ProductionConfigurationSecurityTest extends TestCase
             'app.key' => 'base64:' . base64_encode(str_repeat('k', 32)),
             'app.url' => 'https://api.example.test',
             'session.secure' => true,
+            'session.domain' => '.example.test',
             'session.http_only' => true,
             'session.encrypt' => true,
             'session.same_site' => 'lax',
@@ -244,6 +246,50 @@ class ProductionConfigurationSecurityTest extends TestCase
             );
 
             (new AppServiceProvider($application))->boot();
+        });
+    }
+
+
+    public function test_production_boot_rejects_stateful_spa_origin_missing_from_cors_allowlist(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['cors.allowed_origins' => []]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'Every cross-origin SANCTUM_STATEFUL_DOMAINS host must have a matching exact CORS_ALLOWED_ORIGINS entry.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_requires_shared_cookie_domain_for_cross_subdomain_spa(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['session.domain' => null]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SESSION_DOMAIN must be the shared parent domain for cross-subdomain SPA authentication.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_allows_same_origin_spa_without_cors_or_cookie_domain(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config([
+                'app.url' => 'https://app.example.test',
+                'cors.allowed_origins' => [],
+                'session.domain' => null,
+                'sanctum.stateful' => ['app.example.test'],
+            ]);
+
+            (new AppServiceProvider($application))->boot();
+            $this->assertTrue(true);
         });
     }
 
