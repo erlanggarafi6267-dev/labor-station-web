@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Role;
+use App\Models\Permission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -210,11 +211,11 @@ class AuthInputSecurityTest extends TestCase
 
     public function test_me_returns_only_the_authenticated_users_effective_permission_slugs(): void
     {
-        $inventoryPermission = \\App\\Models\\Permission::create([
+        $inventoryPermission = Permission::create([
             'name' => 'Manage Inventory',
             'slug' => 'inventory.manage',
         ]);
-        \\App\\Models\\Permission::create([
+        Permission::create([
             'name' => 'Manage Stock',
             'slug' => 'inventory.stock.manage',
         ]);
@@ -243,11 +244,11 @@ class AuthInputSecurityTest extends TestCase
             'role_id' => $ownerRole->id,
         ]);
 
-        \\App\\Models\\Permission::create([
+        Permission::create([
             'name' => 'Manage Inventory',
             'slug' => 'inventory.manage',
         ]);
-        \\App\\Models\\Permission::create([
+        Permission::create([
             'name' => 'Manage Stock',
             'slug' => 'inventory.stock.manage',
         ]);
