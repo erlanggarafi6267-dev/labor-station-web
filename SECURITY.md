@@ -57,11 +57,16 @@ The current static-compatible CSP permits `'unsafe-inline'` for scripts and styl
 - Run migrations and seeders through a controlled release process; never run the owner bootstrap seeder with a reusable default password.
 - Review dependency updates and regenerate lockfiles through CI; do not use unbounded dependency updates in production.
 
+## Known frontend coverage gaps
+
+The current Next.js route tree includes the owner dashboard, transactions, transaction history, inventory, and audit activity. Dedicated management pages for products, expenses, and detailed reports are not present. Their unavailable routes have been removed from the sidebars so the UI no longer sends users to 404 pages. Do not describe those management screens as implemented until end-to-end pages and permission-aware workflows exist.
+
 ## Release blockers
 
 1. **Expense retention policy is unresolved.** The current DELETE endpoint writes an audit snapshot and then hard-deletes the expense row. That can remove the expense from historical dashboard totals and operational reports. Do not release financial reporting until the owner/accounting policy explicitly chooses hard deletion, voiding, or retained soft deletion and the API, UI, reports, and tests are aligned.
 2. **Deployment controls are not verified from this repository.** TLS termination, trusted-proxy ranges, production secrets, database grants, backup restoration, monitoring, and public-edge headers must be checked in the actual hosting environment.
 3. **CSP is baseline rather than strict.** Review the inline-script allowance and production resource inventory before treating CSP as a strict XSS control.
+4. **Repository branch protection is not verified.** Confirm that the default branch requires the relevant CI checks, reviewed changes, and restricted direct pushes before merging or releasing. The GitHub connection used for this audit could not read the branch-protection settings.
 
 ## CI release gate
 
