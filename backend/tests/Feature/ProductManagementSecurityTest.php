@@ -223,8 +223,6 @@ class ProductManagementSecurityTest extends TestCase
 
         $this->assertDatabaseCount('audit_logs', 0);
     }
-}
-
 
     public function test_price_history_keeps_actor_snapshot_after_user_deletion(): void
     {
@@ -258,3 +256,4 @@ class ProductManagementSecurityTest extends TestCase
             'new_price' => 22000,
         ]);
     }
+}
