@@ -714,10 +714,7 @@ export default function InventoryPage() {
             ["Dashboard", "/dashboard"],
             ["Transaksi", "/dashboard/transactions"],
             ["Riwayat Transaksi", "/dashboard/history"],
-            ["Produk", "/dashboard/products"],
             ["Inventori", "/dashboard/inventory"],
-            ["Pengeluaran", "/dashboard/expenses"],
-            ["Laporan", "/dashboard/reports"],
             ["Audit Log", "/dashboard/activity"],
           ].map(([label, href]) => (
             <a
