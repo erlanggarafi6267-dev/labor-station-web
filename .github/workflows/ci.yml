@@ -34,6 +34,9 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
 
+      - name: Audit Composer dependencies
+        run: composer audit --locked --no-interaction
+
       - name: Prepare application
         run: |
           cp .env.example .env
