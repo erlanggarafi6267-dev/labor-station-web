@@ -55,6 +55,24 @@ class GrabFoodPayoutController extends Controller
                 ]);
             }
 
+            // Treat the payment record as the financial source of truth as well
+            // as the denormalized status flag. Refuse payouts for inconsistent rows.
+            $payment = $transaction->payment()
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                !$payment ||
+                $payment->method !== 'GRAB_PLATFORM' ||
+                $payment->amount !== $transaction->total
+            ) {
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'Catatan pembayaran GrabFood tidak ada atau tidak sesuai dengan total transaksi.',
+                    ],
+                ]);
+            }
+
             if ($transaction->payout_status !== 'PENDING') {
                 throw ValidationException::withMessages([
                     'payout' => [
