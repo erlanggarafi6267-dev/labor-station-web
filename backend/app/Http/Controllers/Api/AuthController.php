@@ -50,9 +50,17 @@ class AuthController extends Controller
             ->where('email', $credentials['email'])
             ->first();
 
+        // bcrypt only considers the first 72 bytes of its input. Reject longer
+        // login strings before Hash::check so an appended suffix cannot be ignored.
+        // Argon2 hashes are not subject to bcrypt's byte limit.
+        $passwordExceedsBcryptLimit = $user
+            && (Hash::info($user->password)['algoName'] ?? null) === 'bcrypt'
+            && strlen($credentials['password']) > 72;
+
         // LOGIN GAGAL
         if (
             !$user ||
+            $passwordExceedsBcryptLimit ||
             !Hash::check($credentials['password'], $user->password)
         ) {
             $this->writeAuditLog(
