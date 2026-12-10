@@ -169,4 +169,24 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
             array_column($response->json('best_sellers'), 'product_id')
         );
     }
+
+    public function test_gross_sales_include_unpaid_non_cancelled_orders_but_cash_confirmations_do_not(): void
+    {
+        $this->transaction([
+            'invoice_number' => 'LS-DASH-UNPAID-SALES',
+            'payment_status' => 'UNPAID',
+            'order_status' => 'NEW',
+            'total' => 32000,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/owner/dashboard?period=today')
+            ->assertOk()
+            ->assertJsonPath('sales.gross_total', 32000)
+            ->assertJsonPath('transactions.unpaid', 1)
+            ->assertJsonPath('customer_payment_confirmations.total', 0)
+            ->assertJsonPath('period.sales_basis', 'transactions.created_at')
+            ->assertJsonPath('period.payment_basis', 'payments.paid_at');
+    }
+
 }
