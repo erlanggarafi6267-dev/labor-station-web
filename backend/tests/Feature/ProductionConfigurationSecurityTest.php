@@ -186,4 +186,33 @@ class ProductionConfigurationSecurityTest extends TestCase
         });
     }
 
+    public function test_production_boot_rejects_wildcard_cors_origins_and_origin_paths(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['cors.allowed_origins' => ['https://*.example.test']]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'Every CORS_ALLOWED_ORIGINS entry must be an exact HTTPS origin without credentials, paths, or query strings.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_paths_in_sanctum_stateful_hosts(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['sanctum.stateful' => ['app.example.test/path']]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SANCTUM_STATEFUL_DOMAINS must not contain empty or local development hosts in production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+
 }
