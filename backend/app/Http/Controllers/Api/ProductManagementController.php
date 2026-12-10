@@ -597,6 +597,8 @@ class ProductManagementController extends Controller
         DB::table('product_price_histories')->insert([
             'product_id' => $product->id,
             'changed_by' => $request->user()->id,
+            'actor_user_id' => $request->user()->id,
+            'actor_name' => $request->user()->name,
             'sales_channel' => $channel,
             'old_price' => $oldPrice,
             'new_price' => $newPrice,
