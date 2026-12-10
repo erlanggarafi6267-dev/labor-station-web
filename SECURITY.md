@@ -6,6 +6,7 @@ This document records the controls that are implemented in the repository and th
 
 - Laravel session authentication through Sanctum with CSRF protection and session regeneration at login.
 - Server-side role and permission checks on protected API routes and sensitive controller operations.
+- `/api/me` returns only the authenticated user's effective permission slugs for UI visibility. Frontend permission state is never trusted by the API; protected endpoints re-check role/permission server-side, including positive inventory opening balances.
 - Credentialed CORS with an explicit origin list from `CORS_ALLOWED_ORIGINS`, restricted HTTP methods, and the headers required by the SPA (including `X-XSRF-TOKEN` and `Idempotency-Key`).
 - Response security headers on Laravel responses and Next.js responses.
 - Next.js baseline CSP, clickjacking protection, MIME sniffing protection, referrer policy, permissions policy, and HSTS.
