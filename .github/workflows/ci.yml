@@ -108,6 +108,8 @@ jobs:
   frontend:
     name: Frontend quality
     runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: https://api.example.test/api
     defaults:
       run:
         working-directory: frontend
@@ -160,6 +162,11 @@ jobs:
 
           test -s "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "Content-Security-Policy: default-src 'self';" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "connect-src 'self' https://api.example.test" "$RUNNER_TEMP/response-headers.txt"
+          if grep -Fqi "connect-src 'self' https:" "$RUNNER_TEMP/response-headers.txt"; then
+            echo "CSP must not allow arbitrary HTTPS connection origins."
+            exit 1
+          fi
           grep -Fqi "X-Content-Type-Options: nosniff" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "X-Frame-Options: DENY" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "Referrer-Policy: strict-origin-when-cross-origin" "$RUNNER_TEMP/response-headers.txt"
