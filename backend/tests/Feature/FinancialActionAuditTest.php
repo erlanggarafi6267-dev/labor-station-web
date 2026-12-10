@@ -380,8 +380,11 @@ class FinancialActionAuditTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
-    public function test_grabfood_payout_date_cannot_precede_payment_date(): void
+    public function test_grabfood_payout_date_cannot_precede_payment_timestamp_on_same_day(): void
     {
+        $paymentAt = \\Illuminate\\Support\\Carbon::parse('2026-12-10 12:00:00');
+        $this->travelTo($paymentAt->copy()->addHour());
+
         $transaction = $this->makeTransaction([
             'sales_channel' => 'GRABFOOD',
             'payment_status' => 'PAID',
@@ -392,24 +395,28 @@ class FinancialActionAuditTest extends TestCase
             'verified_by' => $this->owner->id,
             'method' => 'GRAB_PLATFORM',
             'amount' => $transaction->total,
-            'paid_at' => now(),
+            'paid_at' => $paymentAt,
         ]);
 
-        $this->actingAs($this->owner, 'sanctum')
-            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
-                'platform_deduction' => 2000,
-                'payout_date' => now()->subDay()->toDateString(),
-            ])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('payout_date');
+        try {
+            $this->actingAs($this->owner, 'sanctum')
+                ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                    'platform_deduction' => 2000,
+                    'payout_date' => $paymentAt->copy()->subMinute()->toDateTimeString(),
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('payout_date');
 
-        $this->assertDatabaseHas('transactions', [
-            'id' => $transaction->id,
-            'payout_status' => 'PENDING',
-            'platform_deduction' => null,
-            'net_payout' => null,
-        ]);
-        $this->assertDatabaseCount('audit_logs', 0);
+            $this->assertDatabaseHas('transactions', [
+                'id' => $transaction->id,
+                'payout_status' => 'PENDING',
+                'platform_deduction' => null,
+                'net_payout' => null,
+            ]);
+            $this->assertDatabaseCount('audit_logs', 0);
+        } finally {
+            $this->travelBack();
+        }
     }
 
 }
