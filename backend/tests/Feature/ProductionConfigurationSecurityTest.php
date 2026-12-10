@@ -80,7 +80,7 @@ class ProductionConfigurationSecurityTest extends TestCase
         });
     }
 
-    public function test_production_boot_rejects_http_and_wildcard_cors_origins(): void
+    public function test_production_boot_rejects_http_cors_origins(): void
     {
         $this->withSecureProductionConfiguration(function (Application $application): void {
             config(['cors.allowed_origins' => ['http://app.example.test']]);
@@ -115,4 +115,75 @@ class ProductionConfigurationSecurityTest extends TestCase
             $this->assertTrue(true);
         });
     }
+
+    public function test_production_boot_rejects_non_http_only_session_cookies(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['session.http_only' => false]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SESSION_HTTP_ONLY must be true when APP_ENV=production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_unencrypted_session_storage(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['session.encrypt' => false]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SESSION_ENCRYPT must be true when APP_ENV=production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_same_site_none_without_a_cross_site_design(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['session.same_site' => 'none']);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SESSION_SAME_SITE must be lax or strict for the supported same-site SPA deployment.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_non_https_application_urls(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['app.url' => 'http://api.example.test']);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'APP_URL must be an HTTPS URL when APP_ENV=production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_wildcard_cors_patterns(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['cors.allowed_origins_patterns' => ['https://*.example.test']]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'CORS_ALLOWED_ORIGINS_PATTERNS must be empty in production; use exact origins.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
 }
