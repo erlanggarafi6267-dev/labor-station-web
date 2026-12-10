@@ -207,4 +207,60 @@ class AuthInputSecurityTest extends TestCase
         $this->assertGuest('web');
     }
 
+
+    public function test_me_returns_only_the_authenticated_users_effective_permission_slugs(): void
+    {
+        $inventoryPermission = \\App\\Models\\Permission::create([
+            'name' => 'Manage Inventory',
+            'slug' => 'inventory.manage',
+        ]);
+        \\App\\Models\\Permission::create([
+            'name' => 'Manage Stock',
+            'slug' => 'inventory.stock.manage',
+        ]);
+
+        $user = User::query()
+            ->where('email', 'staff@example.test')
+            ->firstOrFail();
+        $user->permissions()->attach($inventoryPermission->id);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.role', 'staff')
+            ->assertJsonPath('user.permissions', ['inventory.manage'])
+            ->assertJsonMissingPath('user.password');
+    }
+
+    public function test_me_returns_all_defined_permission_slugs_for_owner_role(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+        $owner = User::factory()->create([
+            'email' => 'owner@example.test',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        \\App\\Models\\Permission::create([
+            'name' => 'Manage Inventory',
+            'slug' => 'inventory.manage',
+        ]);
+        \\App\\Models\\Permission::create([
+            'name' => 'Manage Stock',
+            'slug' => 'inventory.stock.manage',
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.role', 'owner')
+            ->assertJsonPath('user.permissions', [
+                'inventory.manage',
+                'inventory.stock.manage',
+            ])
+            ->assertJsonMissingPath('user.password');
+    }
+
 }
