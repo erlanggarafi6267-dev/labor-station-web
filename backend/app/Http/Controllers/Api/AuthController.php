@@ -13,6 +13,8 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    // Bcrypt hash of a discarded random value; used only to equalize failed-login work.
+    private const DUMMY_PASSWORD_HASH = '$2y$12$UHq56Tibba0MIoiTZ9Yu/uZaPOBMtsCAP1LMLTB.O9KzU2UuwFRbm';
     /**
      * Menyimpan catatan aktivitas autentikasi.
      */
@@ -50,9 +52,18 @@ class AuthController extends Controller
             ->where('email', $credentials['email'])
             ->first();
 
+        // Always perform one password verification, including for unknown emails,
+        // to reduce account-enumeration timing differences.
+        $storedPasswordHash = $user?->password
+            ?? self::DUMMY_PASSWORD_HASH;
+
+        $passwordMatches = Hash::check(
+            $credentials['password'],
+            $storedPasswordHash
+        );
+
         // bcrypt only considers the first 72 bytes of its input. Reject longer
-        // login strings before Hash::check so an appended suffix cannot be ignored.
-        // Argon2 hashes are not subject to bcrypt's byte limit.
+        // login strings even if the first 72 bytes match. Argon2 is unaffected.
         $passwordExceedsBcryptLimit = $user
             && (Hash::info($user->password)['algoName'] ?? null) === 'bcrypt'
             && strlen($credentials['password']) > 72;
@@ -61,7 +72,7 @@ class AuthController extends Controller
         if (
             !$user ||
             $passwordExceedsBcryptLimit ||
-            !Hash::check($credentials['password'], $user->password)
+            !$passwordMatches
         ) {
             $this->writeAuditLog(
                 $request,
