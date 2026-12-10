@@ -59,7 +59,7 @@ class ExpenseController extends Controller
             'expense_category_id' => ['required', 'integer', 'exists:expense_categories,id'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
-            'expense_date' => ['required', 'date'],
+            'expense_date' => ['required', 'date', 'before_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -116,7 +116,7 @@ class ExpenseController extends Controller
             ],
             'description' => ['sometimes', 'required', 'string', 'max:255'],
             'amount' => ['sometimes', 'required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
-            'expense_date' => ['sometimes', 'required', 'date'],
+            'expense_date' => ['sometimes', 'required', 'date', 'before_or_equal:today'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
