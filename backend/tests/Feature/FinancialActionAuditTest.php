@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class FinancialActionAuditTest extends TestCase
@@ -382,7 +383,7 @@ class FinancialActionAuditTest extends TestCase
 
     public function test_grabfood_payout_date_cannot_precede_payment_timestamp_on_same_day(): void
     {
-        $paymentAt = \\Illuminate\\Support\\Carbon::parse('2026-12-10 12:00:00');
+        $paymentAt = Carbon::parse('2026-12-10 12:00:00');
         $this->travelTo($paymentAt->copy()->addHour());
 
         $transaction = $this->makeTransaction([
