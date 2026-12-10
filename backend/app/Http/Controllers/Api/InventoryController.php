@@ -235,7 +235,11 @@ class InventoryController extends Controller
                 'required',
                 'numeric',
                 'decimal:0,3',
-                'gt:0',
+                Rule::when(
+                    $request->input('type') === 'ADJUSTMENT',
+                    ['min:0'],
+                    ['gt:0']
+                ),
                 'max:99999999999.999',
             ],
             'reason' => ['required', 'string', 'max:2000'],
