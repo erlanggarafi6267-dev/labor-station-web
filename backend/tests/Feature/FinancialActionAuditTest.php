@@ -149,6 +149,13 @@ class FinancialActionAuditTest extends TestCase
             'payout_status' => 'PENDING',
         ]);
 
+        $transaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $transaction->total,
+            'paid_at' => now(),
+        ]);
+
         $this->actingAs($this->owner, 'sanctum')
             ->postJson('/api/transactions/' . $transaction->id . '/payout', [
                 'platform_deduction' => 2000,
@@ -178,6 +185,13 @@ class FinancialActionAuditTest extends TestCase
             'sales_channel' => 'GRABFOOD',
             'payment_status' => 'PAID',
             'payout_status' => 'PENDING',
+        ]);
+
+        $transaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $transaction->total,
+            'paid_at' => now(),
         ]);
 
         $this->actingAs($this->owner, 'sanctum')
@@ -216,6 +230,13 @@ class FinancialActionAuditTest extends TestCase
             'payout_status' => 'PENDING',
         ]);
 
+        $transaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $transaction->total,
+            'paid_at' => now(),
+        ]);
+
         $this->actingAs($this->owner, 'sanctum')
             ->postJson('/api/transactions/' . $transaction->id . '/payout', [
                 'platform_deduction' => 20001,
@@ -234,6 +255,63 @@ class FinancialActionAuditTest extends TestCase
             'action' => 'RECORD_GRABFOOD_PAYOUT',
             'entity_id' => $transaction->id,
         ]);
+    }
+
+
+    public function test_grabfood_payout_requires_a_matching_payment_record(): void
+    {
+        $transaction = $this->makeTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                'platform_deduction' => 2000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_grabfood_payout_rejects_payment_amount_that_differs_from_order_total(): void
+    {
+        $transaction = $this->makeTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $transaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $transaction->total - 1,
+            'paid_at' => now(),
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                'platform_deduction' => 2000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
 }
