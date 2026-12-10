@@ -16,13 +16,18 @@ concurrency:
 jobs:
   dependency-refresh:
     name: Resolve patched Composer dependencies
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'audit/financial-reporting-integrity'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: backend
     steps:
-      - name: Checkout
+      - name: Checkout PR branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -31,17 +36,23 @@ jobs:
           extensions: mbstring, dom, curl, libxml, pdo_sqlite, sqlite3, xml, ctype, fileinfo, json, tokenizer
           coverage: none
 
-      - name: Resolve latest compatible locked dependencies
+      - name: Resolve latest compatible dependencies
         run: composer update --with-all-dependencies --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins --no-audit
 
-      - name: Upload refreshed lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: composer-lock-refresh
-          path: backend/composer.lock
-          if-no-files-found: error
-          retention-days: 1
+      - name: Verify dependency advisories
+        run: composer audit --locked --no-interaction
 
+      - name: Commit refreshed lockfile
+        run: |
+          if git diff --quiet -- composer.lock; then
+            echo "Composer lockfile is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add composer.lock
+          git commit -m "fix(deps): update vulnerable Composer packages"
+          git push origin HEAD:refs/heads/${GITHUB_HEAD_REF}
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
