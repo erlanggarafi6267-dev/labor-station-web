@@ -16,7 +16,9 @@ class SecurityHeadersTest extends TestCase
             ->assertHeader(
                 'Permissions-Policy',
                 'camera=(), geolocation=(), microphone=()'
-            );
+            )
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Pragma', 'no-cache');
     }
 
     public function test_security_headers_are_present_on_health_response(): void
