@@ -369,4 +369,60 @@ class InventoryStockSecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_master_inventory_permission_cannot_set_positive_opening_stock_without_stock_permission(): void
+    {
+        $stockPermission = Permission::where('slug', 'inventory.stock.manage')->firstOrFail();
+        $this->staff->permissions()->detach($stockPermission->id);
+
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->attach($managePermission->id);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => 'Milk Opening Stock',
+                'unit' => 'ml',
+                'current_stock' => '250.000',
+                'minimum_stock' => '50.000',
+            ])
+            ->assertForbidden()
+            ->assertJsonPath('required_permission', 'inventory.stock.manage');
+
+        $this->assertDatabaseCount('ingredients', 1);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_master_inventory_permission_can_create_ingredient_with_zero_opening_stock(): void
+    {
+        $stockPermission = Permission::where('slug', 'inventory.stock.manage')->firstOrFail();
+        $this->staff->permissions()->detach($stockPermission->id);
+
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->attach($managePermission->id);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => 'Empty Milk',
+                'unit' => 'ml',
+                'current_stock' => '0.000',
+                'minimum_stock' => '50.000',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.current_stock', '0.000');
+
+        $this->assertDatabaseHas('ingredients', [
+            'name' => 'Empty Milk',
+            'current_stock' => '0.000',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
 }
