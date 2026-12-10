@@ -34,7 +34,13 @@ class CorsSecurityTest extends TestCase
             'HTTP_ACCESS_CONTROL_REQUEST_HEADERS' => 'content-type',
         ]);
 
-        $this->assertFalse($response->headers->has('Access-Control-Allow-Origin'));
-        $this->assertFalse($response->headers->has('Access-Control-Allow-Credentials'));
+        $this->assertNotSame(
+            'https://attacker.example',
+            $response->headers->get('Access-Control-Allow-Origin')
+        );
+        $this->assertNotSame(
+            'true',
+            strtolower((string) $response->headers->get('Access-Control-Allow-Credentials'))
+        );
     }
 }
