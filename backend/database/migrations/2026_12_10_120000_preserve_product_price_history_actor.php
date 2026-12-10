@@ -13,7 +13,7 @@ return new class extends Migration
             // Immutable attribution snapshots survive deletion of the user FK.
             // This identifier intentionally has no FK constraint.
             $table->unsignedBigInteger('actor_user_id')->nullable()->after('changed_by');
-            $table->string('actor_name', 150)->nullable()->after('actor_user_id');
+            $table->string('actor_name', 255)->nullable()->after('actor_user_id');
         });
 
         DB::table('product_price_histories as history')
