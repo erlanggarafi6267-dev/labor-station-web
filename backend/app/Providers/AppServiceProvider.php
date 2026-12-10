@@ -25,6 +25,12 @@ class AppServiceProvider extends ServiceProvider
             );
         }
 
+        if (trim((string) config('app.key')) === '') {
+            throw new RuntimeException(
+                'APP_KEY must be configured when APP_ENV=production.'
+            );
+        }
+
         // Session cookies must remain confidential and browser-inaccessible.
         if (!(bool) config('session.secure')) {
             throw new RuntimeException(
