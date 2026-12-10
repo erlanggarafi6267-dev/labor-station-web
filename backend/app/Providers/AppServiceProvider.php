@@ -196,6 +196,10 @@ class AppServiceProvider extends ServiceProvider
                     'SESSION_DOMAIN must be the shared parent domain for cross-subdomain SPA authentication.'
                 );
             }
+        } elseif ($sessionDomain !== '') {
+            throw new RuntimeException(
+                'SESSION_DOMAIN must be empty for same-host SPA deployments; use a host-only cookie.'
+            );
         }
     }
 }
