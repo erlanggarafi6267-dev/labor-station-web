@@ -156,7 +156,6 @@ class InventoryStockSecurityTest extends TestCase
                 'reason' => 'Waste recorded after stock count',
             ])
             ->assertCreated();
-
         $movement = StockMovement::query()->firstOrFail();
 
         $this->assertDatabaseHas('audit_logs', [
