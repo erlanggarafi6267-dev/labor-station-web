@@ -336,4 +336,37 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 1);
     }
 
+
+    public function test_stock_adjustment_can_correct_inventory_to_zero(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174018')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'ADJUSTMENT',
+                'quantity' => '0.000',
+                'reason' => 'Physical stock count confirms zero remaining.',
+            ])
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->assertSame('0.000', $this->ingredient->fresh()->current_stock);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $this->ingredient->id,
+            'user_id' => $this->staff->id,
+            'type' => 'ADJUSTMENT',
+            'quantity' => '0.000',
+            'stock_before' => '100.000',
+            'stock_after' => '0.000',
+        ]);
+
+        $movement = \\App\\Models\\StockMovement::query()->firstOrFail();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $this->staff->id,
+            'action' => 'RECORD_STOCK_MOVEMENT',
+            'entity_id' => $movement->id,
+        ]);
+    }
+
 }
