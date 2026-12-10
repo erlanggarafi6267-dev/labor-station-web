@@ -88,4 +88,41 @@ class AuthInputSecurityTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors('password');
     }
+
+    public function test_legacy_bearer_tokens_expire_after_configured_window(): void
+    {
+        $user = User::query()
+            ->where('email', 'staff@example.test')
+            ->firstOrFail();
+
+        $token = $user->createToken('legacy-client');
+
+        $this->withToken($token->plainTextToken)
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id);
+
+        $this->travel(61)->minutes();
+
+        $this->withToken($token->plainTextToken)
+            ->getJson('/api/me')
+            ->assertUnauthorized();
+    }
+
+    public function test_session_authentication_remains_valid_beyond_bearer_token_window(): void
+    {
+        $this->withHeader('Origin', 'http://localhost:3000')
+            ->postJson('/api/login', [
+                'email' => 'staff@example.test',
+                'password' => 'correct-password',
+            ])
+            ->assertOk();
+
+        $this->travel(61)->minutes();
+
+        $this->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.email', 'staff@example.test');
+    }
+
 }
