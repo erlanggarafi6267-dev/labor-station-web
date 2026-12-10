@@ -201,7 +201,7 @@ class AuthInputSecurityTest extends TestCase
 
         $response
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'The given data was invalid.')
+            ->assertJsonPath('message', 'Email atau password tidak valid.')
             ->assertJsonValidationErrors('email');
 
         $this->assertGuest('web');
