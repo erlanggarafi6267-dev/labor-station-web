@@ -76,6 +76,13 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
             '_created_at' => now()->subDays(2),
         ]);
 
+        $payoutTransaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $payoutTransaction->total,
+            'paid_at' => now()->subDay(),
+        ]);
+
         $category = ExpenseCategory::create([
             'name' => 'Operasional',
             'slug' => 'operasional',
