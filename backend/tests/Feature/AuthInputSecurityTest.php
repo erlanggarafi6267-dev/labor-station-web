@@ -191,4 +191,20 @@ class AuthInputSecurityTest extends TestCase
         ])->assertTooManyRequests();
     }
 
+
+    public function test_unknown_email_uses_same_generic_login_validation_response(): void
+    {
+        $response = $this->postJson('/api/login', [
+            'email' => 'unknown@example.test',
+            'password' => 'incorrect-password',
+        ]);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'The given data was invalid.')
+            ->assertJsonValidationErrors('email');
+
+        $this->assertGuest('web');
+    }
+
 }
