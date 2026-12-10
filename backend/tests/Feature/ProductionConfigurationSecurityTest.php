@@ -293,4 +293,24 @@ class ProductionConfigurationSecurityTest extends TestCase
         });
     }
 
+
+    public function test_production_boot_rejects_unnecessarily_broad_cookie_domain_on_same_host(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config([
+                'app.url' => 'https://app.example.test',
+                'cors.allowed_origins' => [],
+                'session.domain' => '.example.test',
+                'sanctum.stateful' => ['app.example.test'],
+            ]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SESSION_DOMAIN must be empty for same-host SPA deployments; use a host-only cookie.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
 }
