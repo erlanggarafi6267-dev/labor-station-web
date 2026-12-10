@@ -30,7 +30,7 @@ Set and verify these values through the deployment secret manager, not committed
 - Database credentials must belong to a dedicated application user with only the privileges required by the application. Do not deploy with a database superuser.
 - Owner bootstrap credentials must be unique, supplied only at first provisioning, and removed from deployment configuration after the owner is created.
 
-The Laravel production startup guard fails closed when any of the following is misconfigured: `APP_DEBUG`, a missing or cipher-incompatible `APP_KEY`, non-HTTPS `APP_URL`, insecure/unencrypted/non-HTTP-only session cookies, unsupported `SameSite=None`, wildcard/non-HTTPS CORS origins, or local development hosts in `SANCTUM_STATEFUL_DOMAINS`. An empty CORS origin list remains valid for an intentionally same-origin reverse-proxy deployment.
+The Laravel production startup guard fails closed when any of the following is misconfigured: `APP_DEBUG`, a missing or cipher-incompatible `APP_KEY`, non-HTTPS `APP_URL`, insecure/unencrypted/non-HTTP-only session cookies, unsupported `SameSite=None`, wildcard/non-HTTPS CORS origins, or local development hosts in `SANCTUM_STATEFUL_DOMAINS`. An empty CORS origin list remains valid for an intentionally same-origin reverse-proxy deployment. For cross-subdomain SPA deployments, each distinct `SANCTUM_STATEFUL_DOMAINS` origin must exactly match an HTTPS CORS origin and `SESSION_DOMAIN` must cover both API and SPA hosts. Same-origin deployments may keep CORS origins empty and use a host-only session cookie.
 
 Do not set `SESSION_DOMAIN` to a broad parent domain unless the frontend and API intentionally share that cookie scope. Prefer host-only cookies where the deployment topology permits.
 
