@@ -163,7 +163,7 @@ jobs:
           test -s "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "Content-Security-Policy: default-src 'self';" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "connect-src 'self' https://api.example.test" "$RUNNER_TEMP/response-headers.txt"
-          if grep -Fqi "connect-src 'self' https:" "$RUNNER_TEMP/response-headers.txt"; then
+          if grep -Eqi "connect-src 'self' https:[[:space:]]" "$RUNNER_TEMP/response-headers.txt"; then
             echo "CSP must not allow arbitrary HTTPS connection origins."
             exit 1
           fi
