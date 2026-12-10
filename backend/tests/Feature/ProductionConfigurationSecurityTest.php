@@ -3,46 +3,116 @@
 namespace Tests\Feature;
 
 use App\Providers\AppServiceProvider;
+use Illuminate\Foundation\Application;
 use RuntimeException;
 use Tests\TestCase;
 
 class ProductionConfigurationSecurityTest extends TestCase
 {
-    public function test_production_boot_rejects_debug_mode(): void
+    private function withSecureProductionConfiguration(callable $callback): void
     {
         $application = app();
         $previousEnvironment = $application->environment();
 
+        $keys = [
+            'app.debug',
+            'app.url',
+            'session.secure',
+            'session.http_only',
+            'session.encrypt',
+            'session.same_site',
+            'cors.allowed_origins',
+            'cors.allowed_origins_patterns',
+            'sanctum.stateful',
+        ];
+
+        $previousConfig = [];
+        foreach ($keys as $key) {
+            $previousConfig[$key] = config($key);
+        }
+
         $application->detectEnvironment(fn () => 'production');
-        config(['app.debug' => true]);
+        config([
+            'app.debug' => false,
+            'app.url' => 'https://api.example.test',
+            'session.secure' => true,
+            'session.http_only' => true,
+            'session.encrypt' => true,
+            'session.same_site' => 'lax',
+            'cors.allowed_origins' => ['https://app.example.test'],
+            'cors.allowed_origins_patterns' => [],
+            'sanctum.stateful' => ['app.example.test'],
+        ]);
 
         try {
+            $callback($application);
+        } finally {
+            $application->detectEnvironment(fn () => $previousEnvironment);
+            config($previousConfig);
+        }
+    }
+
+    public function test_production_boot_rejects_debug_mode(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['app.debug' => true]);
+
             $this->expectException(RuntimeException::class);
             $this->expectExceptionMessage(
                 'APP_DEBUG must be false when APP_ENV=production.'
             );
 
             (new AppServiceProvider($application))->boot();
-        } finally {
-            $application->detectEnvironment(fn () => $previousEnvironment);
-        }
+        });
     }
 
-    public function test_production_boot_allows_debug_mode_to_remain_disabled(): void
+    public function test_production_boot_requires_secure_encrypted_http_only_cookies(): void
     {
-        $application = app();
-        $previousEnvironment = $application->environment();
-        $previousDebug = config('app.debug');
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['session.secure' => false]);
 
-        $application->detectEnvironment(fn () => 'production');
-        config(['app.debug' => false]);
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SESSION_SECURE_COOKIE must be true when APP_ENV=production.'
+            );
 
-        try {
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_http_and_wildcard_cors_origins(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['cors.allowed_origins' => ['http://app.example.test']]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'Every CORS_ALLOWED_ORIGINS entry must be an exact HTTPS origin without credentials, paths, or query strings.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_rejects_local_sanctum_stateful_hosts(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['sanctum.stateful' => ['localhost:3000']]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'SANCTUM_STATEFUL_DOMAINS must not contain empty or local development hosts in production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
+    public function test_production_boot_accepts_valid_secure_configuration(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
             (new AppServiceProvider($application))->boot();
             $this->assertTrue(true);
-        } finally {
-            $application->detectEnvironment(fn () => $previousEnvironment);
-            config(['app.debug' => $previousDebug]);
-        }
+        });
     }
 }
