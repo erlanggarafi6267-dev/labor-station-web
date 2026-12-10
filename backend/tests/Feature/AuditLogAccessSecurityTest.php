@@ -84,7 +84,8 @@ class AuditLogAccessSecurityTest extends TestCase
             ->assertJsonPath('data.data.0.metadata.user_agent', 'Audit test agent')
             ->assertJsonPath('data.data.0.user.id', $this->staff->id)
             ->assertJsonPath('data.data.0.user.name', $this->staff->name)
-            ->assertJsonPath('data.data.0.actor_name', $this->staff->name);
+            ->assertJsonPath('data.data.0.actor_name', $this->staff->name)
+            ->assertJsonMissingPath('data.data.0.actor_user_id');
 
         $this->getJson('/api/owner/audit-logs/' . $this->auditLog->id)
             ->assertOk()
@@ -101,6 +102,7 @@ class AuditLogAccessSecurityTest extends TestCase
         $this->assertDatabaseHas('audit_logs', [
             'id' => $auditLogId,
             'user_id' => null,
+            'actor_user_id' => $this->staff->id,
             'actor_name' => $actorName,
         ]);
 

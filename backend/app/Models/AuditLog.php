@@ -9,6 +9,10 @@ class AuditLog extends Model
 {
     public $timestamps = false;
 
+    protected $hidden = [
+        'actor_user_id',
+    ];
+
     protected $fillable = [
         'user_id',
         'actor_name',
@@ -22,13 +26,20 @@ class AuditLog extends Model
     protected static function booted(): void
     {
         static::creating(static function (self $auditLog): void {
-            if ($auditLog->actor_name !== null || $auditLog->user_id === null) {
+            if ($auditLog->user_id === null) {
                 return;
             }
 
-            $auditLog->actor_name = User::query()
-                ->whereKey($auditLog->user_id)
-                ->value('name');
+            // Keep immutable identity separately from the nullable user FK.
+            if ($auditLog->actor_user_id === null) {
+                $auditLog->actor_user_id = (int) $auditLog->user_id;
+            }
+
+            if ($auditLog->actor_name === null) {
+                $auditLog->actor_name = User::query()
+                    ->whereKey($auditLog->user_id)
+                    ->value('name');
+            }
         });
     }
 

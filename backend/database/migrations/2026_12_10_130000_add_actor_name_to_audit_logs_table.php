@@ -10,36 +10,35 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('audit_logs', function (Blueprint $table) {
-            $table->string('actor_name', 255)->nullable();
+            // These are immutable snapshots, not foreign keys.
+            $table->unsignedBigInteger('actor_user_id')->nullable()->after('user_id');
+            $table->string('actor_name', 255)->nullable()->after('actor_user_id');
         });
 
-        // Preserve actor names for existing audit rows before any future user deletion.
-        DB::table('audit_logs')
-            ->select(['id', 'user_id'])
-            ->whereNotNull('user_id')
-            ->orderBy('id')
-            ->chunkById(500, function ($logs): void {
-                $names = DB::table('users')
-                    ->whereIn('id', $logs->pluck('user_id')->unique())
-                    ->pluck('name', 'id');
-
-                foreach ($logs as $log) {
-                    $name = $names[$log->user_id] ?? null;
-
-                    if ($name !== null) {
-                        DB::table('audit_logs')
-                            ->where('id', $log->id)
-                            ->whereNull('actor_name')
-                            ->update(['actor_name' => $name]);
-                    }
+        DB::table('audit_logs as logs')
+            ->join('users as actor', 'actor.id', '=', 'logs.user_id')
+            ->select([
+                'logs.id',
+                'logs.user_id',
+                'actor.name as actor_name',
+            ])
+            ->orderBy('logs.id')
+            ->chunkById(500, function ($rows): void {
+                foreach ($rows as $row) {
+                    DB::table('audit_logs')
+                        ->where('id', $row->id)
+                        ->update([
+                            'actor_user_id' => $row->user_id,
+                            'actor_name' => $row->actor_name,
+                        ]);
                 }
-            });
+            }, 'logs.id', 'id');
     }
 
     public function down(): void
     {
         Schema::table('audit_logs', function (Blueprint $table) {
-            $table->dropColumn('actor_name');
+            $table->dropColumn(['actor_name', 'actor_user_id']);
         });
     }
 };
