@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\StockMovement;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -156,7 +157,7 @@ class InventoryStockSecurityTest extends TestCase
             ])
             ->assertCreated();
 
-        $movement = \App\Models\StockMovement::query()->firstOrFail();
+        $movement = StockMovement::query()->firstOrFail();
 
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $this->staff->id,
