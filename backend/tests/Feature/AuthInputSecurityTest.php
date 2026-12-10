@@ -175,4 +175,20 @@ class AuthInputSecurityTest extends TestCase
             ->assertJsonPath('user.id', $user->id);
     }
 
+
+    public function test_login_is_rate_limited_after_five_attempts_per_minute(): void
+    {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->postJson('/api/login', [
+                'email' => 'staff@example.test',
+                'password' => 'incorrect-password',
+            ])->assertUnprocessable();
+        }
+
+        $this->postJson('/api/login', [
+            'email' => 'staff@example.test',
+            'password' => 'incorrect-password',
+        ])->assertTooManyRequests();
+    }
+
 }
