@@ -232,4 +232,19 @@ class ProductionConfigurationSecurityTest extends TestCase
         });
     }
 
+
+    public function test_production_boot_rejects_application_key_with_invalid_length(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['app.key' => 'base64:' . base64_encode(str_repeat('k', 16))]);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'APP_KEY must be a valid key for APP_CIPHER when APP_ENV=production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
+
 }
