@@ -9,6 +9,10 @@ class ProductPriceHistory extends Model
 {
     public $timestamps = false;
 
+    protected $hidden = [
+        'actor_user_id',
+    ];
+
     protected $fillable = [
         'product_id',
         'changed_by',
