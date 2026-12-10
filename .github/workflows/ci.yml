@@ -14,6 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependency-refresh:
+    name: Resolve patched Composer dependencies
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, dom, curl, libxml, pdo_sqlite, sqlite3, xml, ctype, fileinfo, json, tokenizer
+          coverage: none
+
+      - name: Resolve latest compatible locked dependencies
+        run: composer update --with-all-dependencies --no-interaction --prefer-dist --no-progress --no-scripts --no-plugins --no-audit
+
+      - name: Upload refreshed lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: composer-lock-refresh
+          path: backend/composer.lock
+          if-no-files-found: error
+          retention-days: 1
+
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
