@@ -16,6 +16,7 @@ class ProductionConfigurationSecurityTest extends TestCase
 
         $keys = [
             'app.debug',
+            'app.key',
             'app.url',
             'session.secure',
             'session.http_only',
@@ -34,6 +35,7 @@ class ProductionConfigurationSecurityTest extends TestCase
         $application->detectEnvironment(fn () => 'production');
         config([
             'app.debug' => false,
+            'app.key' => 'base64:' . base64_encode(str_repeat('k', 32)),
             'app.url' => 'https://api.example.test',
             'session.secure' => true,
             'session.http_only' => true,
@@ -214,5 +216,20 @@ class ProductionConfigurationSecurityTest extends TestCase
         });
     }
 
+
+
+    public function test_production_boot_rejects_missing_application_encryption_key(): void
+    {
+        $this->withSecureProductionConfiguration(function (Application $application): void {
+            config(['app.key' => '']);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage(
+                'APP_KEY must be configured when APP_ENV=production.'
+            );
+
+            (new AppServiceProvider($application))->boot();
+        });
+    }
 
 }
