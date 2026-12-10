@@ -44,6 +44,12 @@ Do not set `SESSION_DOMAIN` to a broad parent domain unless the frontend and API
 - Keep TLS certificates automated and monitor expiry.
 - Verify the production response headers from the public hostname after deployment; the CI smoke test verifies the Next.js build locally, not the external ingress.
 
+## Toolchain lifecycle follow-up
+
+The current frontend lockfile still resolves `eslint@9.39.5`. The official ESLint support policy marks the v9 line End of Life from 6 August 2026; `npm audit` does not report unsupported release lines as vulnerability advisories. Upgrade the project to a supported ESLint v10 release and regenerate `frontend/package-lock.json` with npm, then rerun lint, type-check, production build, and CI before treating this maintenance item as closed. The installed `eslint-config-next@16.4.6` peer range accepts ESLint 10, but the complete lockfile must be resolved and verified rather than hand-edited.
+
+Reference: https://eslint.org/version-support/
+
 ## CSP limitations and follow-up
 
 The current static-compatible CSP permits `'unsafe-inline'` for scripts and styles to preserve the existing statically rendered/partial-prefetching application behavior. This is a baseline policy, not a strict nonce-based CSP. A strict nonce policy requires dynamic rendering and a documented performance/cache trade-off; do not switch to it without validating every route and deployment mode. Review browser console violations and the actual production resource origins before tightening or adding third-party sources.
