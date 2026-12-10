@@ -12,6 +12,8 @@ class ProductPriceHistory extends Model
     protected $fillable = [
         'product_id',
         'changed_by',
+        'actor_user_id',
+        'actor_name',
         'sales_channel',
         'old_price',
         'new_price',
