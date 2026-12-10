@@ -55,7 +55,12 @@ class AppServiceProvider extends ServiceProvider
         if (
             !is_array($applicationUrl) ||
             ($applicationUrl['scheme'] ?? null) !== 'https' ||
-            empty($applicationUrl['host'])
+            empty($applicationUrl['host']) ||
+            isset($applicationUrl['user']) ||
+            isset($applicationUrl['pass']) ||
+            isset($applicationUrl['query']) ||
+            isset($applicationUrl['fragment']) ||
+            (isset($applicationUrl['path']) && !in_array($applicationUrl['path'], ['', '/'], true))
         ) {
             throw new RuntimeException(
                 'APP_URL must be an HTTPS URL when APP_ENV=production.'
@@ -76,11 +81,12 @@ class AppServiceProvider extends ServiceProvider
                 !is_array($parts) ||
                 ($parts['scheme'] ?? null) !== 'https' ||
                 empty($parts['host']) ||
+                str_contains($origin, '*') ||
                 isset($parts['user']) ||
                 isset($parts['pass']) ||
                 isset($parts['query']) ||
                 isset($parts['fragment']) ||
-                (isset($parts['path']) && !in_array($parts['path'], ['', '/'], true))
+                isset($parts['path'])
             ) {
                 throw new RuntimeException(
                     'Every CORS_ALLOWED_ORIGINS entry must be an exact HTTPS origin without credentials, paths, or query strings.'
@@ -99,10 +105,20 @@ class AppServiceProvider extends ServiceProvider
 
         foreach ($statefulDomains as $domain) {
             $domain = trim((string) $domain);
-            $host = strtolower(trim((string) parse_url('http://' . $domain, PHP_URL_HOST), '[]'));
+            $domainParts = $domain !== '' ? parse_url('http://' . $domain) : false;
+            $host = is_array($domainParts)
+                ? strtolower(trim((string) ($domainParts['host'] ?? ''), '[]'))
+                : '';
 
             if (
-                $domain === '' ||
+                !is_array($domainParts) ||
+                $host === '' ||
+                str_contains($domain, '*') ||
+                isset($domainParts['user']) ||
+                isset($domainParts['pass']) ||
+                isset($domainParts['query']) ||
+                isset($domainParts['fragment']) ||
+                isset($domainParts['path']) ||
                 in_array($host, ['localhost', '127.0.0.1', '::1'], true)
             ) {
                 throw new RuntimeException(
