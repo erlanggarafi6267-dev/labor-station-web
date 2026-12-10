@@ -182,13 +182,16 @@ class AppServiceProvider extends ServiceProvider
                 $sessionDomain !== '' &&
                 ($host === $sessionDomain || str_ends_with($host, '.' . $sessionDomain));
 
-            if (
-                !$matchesSessionDomain($applicationHost) ||
-                array_any(
-                    $crossSubdomainStatefulHost,
-                    fn (string $host): bool => !$matchesSessionDomain($host)
-                )
-            ) {
+            $invalidSessionDomain = !$matchesSessionDomain($applicationHost);
+
+            foreach ($crossSubdomainStatefulHost as $host) {
+                if (!$matchesSessionDomain($host)) {
+                    $invalidSessionDomain = true;
+                    break;
+                }
+            }
+
+            if ($invalidSessionDomain) {
                 throw new RuntimeException(
                     'SESSION_DOMAIN must be the shared parent domain for cross-subdomain SPA authentication.'
                 );
