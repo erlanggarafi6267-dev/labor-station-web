@@ -360,7 +360,7 @@ class InventoryStockSecurityTest extends TestCase
             'stock_after' => '0.000',
         ]);
 
-        $movement = \\App\\Models\\StockMovement::query()->firstOrFail();
+        $movement = StockMovement::query()->firstOrFail();
 
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $this->staff->id,
