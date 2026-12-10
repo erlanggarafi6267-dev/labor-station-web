@@ -314,4 +314,38 @@ class FinancialActionAuditTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
+
+    public function test_grabfood_payout_rejects_future_payout_dates(): void
+    {
+        $transaction = $this->makeTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $transaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $transaction->total,
+            'paid_at' => now(),
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                'platform_deduction' => 2000,
+                'payout_date' => now()->addDay()->toDateString(),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payout_date');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
