@@ -159,8 +159,9 @@ jobs:
           done
 
           test -s "$RUNNER_TEMP/response-headers.txt"
-          grep -qi '^X-Content-Type-Options: nosniff "$RUNNER_TEMP/response-headers.txt"
-          grep -qi '^X-Frame-Options: DENY "$RUNNER_TEMP/response-headers.txt"
-          grep -qi '^Referrer-Policy: strict-origin-when-cross-origin "$RUNNER_TEMP/response-headers.txt"
-          grep -qi '^Permissions-Policy: camera=(), geolocation=(), microphone=() "$RUNNER_TEMP/response-headers.txt"
-          grep -qi '^Strict-Transport-Security: max-age=31536000 "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Content-Security-Policy: default-src 'self';" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "X-Content-Type-Options: nosniff" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "X-Frame-Options: DENY" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Referrer-Policy: strict-origin-when-cross-origin" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Permissions-Policy: camera=(), geolocation=(), microphone=()" "$RUNNER_TEMP/response-headers.txt"
+          grep -Fqi "Strict-Transport-Security: max-age=31536000" "$RUNNER_TEMP/response-headers.txt"
