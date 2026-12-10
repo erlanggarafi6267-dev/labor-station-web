@@ -268,4 +268,72 @@ class InventoryStockSecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_stock_idempotency_keys_are_isolated_between_users(): void
+    {
+        $secondUser = User::factory()->create([
+            'role_id' => $this->staff->role_id,
+        ]);
+        $permission = Permission::where('slug', 'inventory.stock.manage')->firstOrFail();
+        $secondUser->permissions()->attach($permission->id);
+
+        $key = '123e4567-e89b-42d3-a456-426614174016';
+        $payload = [
+            'type' => 'IN',
+            'quantity' => '2.000',
+            'reason' => 'User-scoped idempotency test',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->actingAs($secondUser, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->assertSame('104.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 2);
+        $this->assertDatabaseCount('audit_logs', 2);
+    }
+
+    public function test_stock_idempotency_key_is_bound_to_the_target_ingredient(): void
+    {
+        $secondIngredient = Ingredient::create([
+            'name' => 'Milk',
+            'unit' => 'ml',
+            'current_stock' => '50.000',
+            'minimum_stock' => '5.000',
+            'is_active' => true,
+        ]);
+
+        $key = '123e4567-e89b-42d3-a456-426614174017';
+        $payload = [
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'reason' => 'Ingredient-bound idempotency test',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated();
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $secondIngredient->id . '/movements', $payload)
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH');
+
+        $this->assertSame('101.000', $this->ingredient->fresh()->current_stock);
+        $this->assertSame('50.000', $secondIngredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
 }
