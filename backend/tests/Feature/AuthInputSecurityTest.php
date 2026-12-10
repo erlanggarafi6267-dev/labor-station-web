@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class AuthInputSecurityTest extends TestCase
@@ -103,6 +104,10 @@ class AuthInputSecurityTest extends TestCase
             ->assertJsonPath('user.id', $user->id);
 
         $this->travel(61)->minutes();
+
+        // Each real HTTP request starts with a fresh auth guard; reset the
+        // in-process guard between test requests to avoid a cached user result.
+        Auth::forgetGuards();
 
         $this->withToken($token->plainTextToken)
             ->getJson('/api/me')
