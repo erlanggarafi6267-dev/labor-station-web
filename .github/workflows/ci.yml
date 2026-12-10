@@ -143,3 +143,24 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+      - name: Verify production security headers
+        shell: bash
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > "$RUNNER_TEMP/next-start.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+
+          for attempt in {1..30}; do
+            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers.txt" --output /dev/null http://127.0.0.1:3100/; then
+              break
+            fi
+            sleep 1
+          done
+
+          test -s "$RUNNER_TEMP/response-headers.txt"
+          grep -qi '^X-Content-Type-Options: nosniff "$RUNNER_TEMP/response-headers.txt"
+          grep -qi '^X-Frame-Options: DENY "$RUNNER_TEMP/response-headers.txt"
+          grep -qi '^Referrer-Policy: strict-origin-when-cross-origin "$RUNNER_TEMP/response-headers.txt"
+          grep -qi '^Permissions-Policy: camera=(), geolocation=(), microphone=() "$RUNNER_TEMP/response-headers.txt"
+          grep -qi '^Strict-Transport-Security: max-age=31536000 "$RUNNER_TEMP/response-headers.txt"
