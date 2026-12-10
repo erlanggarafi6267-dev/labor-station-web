@@ -27,6 +27,7 @@ class GrabFoodPayoutController extends Controller
             'payout_date' => [
                 'nullable',
                 'date',
+                'before_or_equal:today',
             ],
         ]);
 
