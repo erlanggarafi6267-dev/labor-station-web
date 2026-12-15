@@ -96,17 +96,23 @@ class InventoryController extends Controller
         // ingredient, but a positive opening balance requires stock permission.
         $initialStock = (string) ($validated['current_stock'] ?? '0.000');
 
-        if (
-            $this->toMilliUnits($initialStock) > 0 &&
-            !$request->user()->hasPermission('inventory.stock.manage')
-        ) {
-            return response()->json([
-                'message' => 'Kamu tidak memiliki izin untuk mencatat stok awal.',
-                'required_permission' => 'inventory.stock.manage',
-            ], 403);
-        }
+        $ingredient = DB::transaction(function () use ($validated, $request, $initialStock) {
+            // Serialize opening-stock authorization with permission updates.
+            // UserPermissionController locks this same user row before changing grants.
+            $actor = $request->user()->newQuery()
+                ->lockForUpdate()
+                ->findOrFail($request->user()->id);
 
-        $ingredient = DB::transaction(function () use ($validated, $request) {
+            if (
+                $this->toMilliUnits($initialStock) > 0 &&
+                !$actor->hasPermission('inventory.stock.manage')
+            ) {
+                abort(response()->json([
+                    'message' => 'Kamu tidak memiliki izin untuk mencatat stok awal.',
+                    'required_permission' => 'inventory.stock.manage',
+                ], 403));
+            }
+
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
                 'unit' => trim($validated['unit']),
@@ -392,22 +398,48 @@ class InventoryController extends Controller
             }
 
             $movement = StockMovement::query()
-                ->with(['ingredient', 'user:id,name'])
+                ->with(['ingredient:id,name,unit', 'user:id,name'])
                 ->findOrFail($record->stock_movement_id);
 
             return response()->json([
                 'message' => 'Pergerakan stok berhasil dicatat.',
-                'data' => $movement,
+                'data' => $this->stockMovementPayload($movement),
             ], 201)->header('Idempotency-Replayed', 'true');
         }
 
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
-            'data' => $movement->load([
-                'ingredient',
+            'data' => $this->stockMovementPayload($movement->load([
+                'ingredient:id,name,unit',
                 'user:id,name',
-            ]),
+            ])),
         ], 201)->header('Idempotency-Replayed', 'false');
+    }
+
+    /**
+     * Explicit public contract for stock movement responses.
+     */
+    private function stockMovementPayload(StockMovement $movement): array
+    {
+        return [
+            'id' => $movement->id,
+            'type' => $movement->type,
+            'quantity' => $movement->quantity,
+            'stock_before' => $movement->stock_before,
+            'stock_after' => $movement->stock_after,
+            'reason' => $movement->reason,
+            'movement_at' => $movement->movement_at?->toISOString(),
+            'created_at' => $movement->created_at?->toISOString(),
+            'ingredient' => $movement->relationLoaded('ingredient') && $movement->ingredient ? [
+                'id' => $movement->ingredient->id,
+                'name' => $movement->ingredient->name,
+                'unit' => $movement->ingredient->unit,
+            ] : null,
+            'user' => $movement->relationLoaded('user') && $movement->user ? [
+                'id' => $movement->user->id,
+                'name' => $movement->user->name,
+            ] : null,
+        ];
     }
 
     private function toMilliUnits(string|int|float $value): int
@@ -524,6 +556,10 @@ class InventoryController extends Controller
             ->latest('movement_at')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
+
+        $movements->setCollection(
+            $movements->getCollection()->map(fn (StockMovement $movement) => $this->stockMovementPayload($movement))
+        );
 
         return response()->json([
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
