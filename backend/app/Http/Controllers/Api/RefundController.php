@@ -507,8 +507,30 @@ class RefundController extends Controller
 
         return response()->json([
             'message' => 'Refund tunai berhasil dicatat.',
-            'data' => $refund->load('processor:id,name'),
+            'data' => $this->refundPayload($refund->load('processor:id,name')),
         ], 201);
+    }
+
+
+    /**
+     * Stable public response contract; internal transaction and actor keys stay private.
+     *
+     * @return array<string, mixed>
+     */
+    private function refundPayload(\\App\\Models\\Refund $refund): array
+    {
+        return [
+            'id' => $refund->id,
+            'amount' => $refund->amount,
+            'method' => $refund->method,
+            'reason' => $refund->reason,
+            'refunded_at' => $refund->refunded_at?->toIso8601String(),
+            'created_at' => $refund->created_at?->toIso8601String(),
+            'processor' => $refund->relationLoaded('processor') && $refund->processor ? [
+                'id' => $refund->processor->id,
+                'name' => $refund->processor->name,
+            ] : null,
+        ];
     }
 
     private function toMilliUnits(mixed $value): ?int
