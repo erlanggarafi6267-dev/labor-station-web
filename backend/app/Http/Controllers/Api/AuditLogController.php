@@ -100,10 +100,44 @@ class AuditLogController extends Controller
             ->paginate($filters['per_page'] ?? 15)
             ->withQueryString();
 
+        $logs->setCollection(
+            $logs->getCollection()->map(
+                fn (AuditLog $log) => $this->auditLogPayload($log)
+            )
+        );
+
         return response()->json([
             'message' => 'Riwayat aktivitas berhasil diambil.',
             'data' => $logs,
         ]);
+    }
+
+    /**
+     * Explicit owner-facing audit representation; never serialize the model.
+     * @return array<string, mixed>
+     */
+    private function auditLogPayload(AuditLog $log): array
+    {
+        $user = $log->user;
+
+        return [
+            'id' => $log->id,
+            'actor_name' => $log->actor_name,
+            'action' => $log->action,
+            'entity_type' => $log->entity_type,
+            'entity_id' => $log->entity_id,
+            'metadata' => $log->metadata,
+            'created_at' => $log->created_at?->toISOString(),
+            'user' => $user ? [
+                'id' => $user->id,
+                'name' => $user->name,
+                'role' => $user->role ? [
+                    'id' => $user->role->id,
+                    'name' => $user->role->name,
+                    'slug' => $user->role->slug,
+                ] : null,
+            ] : null,
+        ];
     }
 
     /**
@@ -118,7 +152,7 @@ class AuditLogController extends Controller
 
         return response()->json([
             'message' => 'Detail aktivitas berhasil diambil.',
-            'data' => $log,
+            'data' => $this->auditLogPayload($log),
         ]);
     }
 }
