@@ -154,4 +154,35 @@ class CategoryManagementSecurityTest extends TestCase
         ]);
         $this->assertDatabaseCount('audit_logs', 0);
     }
+
+    public function test_category_list_show_create_and_update_responses_use_allowlists(): void
+    {
+        $this->grantCategoryManagement();
+
+        $expectedKeys = [
+            'id', 'name', 'slug', 'description', 'is_active',
+            'products_count', 'created_at', 'updated_at',
+        ];
+
+        $list = $this->actingAs($this->staff, 'sanctum')
+            ->getJson('/api/owner/categories')
+            ->assertOk();
+        $this->assertEqualsCanonicalizing($expectedKeys, array_keys($list->json('data.data.0')));
+
+        $detail = $this->getJson('/api/owner/categories/' . $this->category->id)
+            ->assertOk();
+        $this->assertEqualsCanonicalizing($expectedKeys, array_keys($detail->json('data')));
+
+        $created = $this->postJson('/api/owner/categories', [
+            'name' => 'Tea',
+            'description' => 'Tea drinks',
+        ])->assertCreated();
+        $this->assertEqualsCanonicalizing($expectedKeys, array_keys($created->json('data')));
+
+        $updated = $this->putJson('/api/owner/categories/' . $this->category->id, [
+            'description' => 'Updated description',
+        ])->assertOk();
+        $this->assertEqualsCanonicalizing($expectedKeys, array_keys($updated->json('data')));
+    }
+
 }
