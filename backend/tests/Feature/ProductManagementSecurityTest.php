@@ -331,4 +331,32 @@ class ProductManagementSecurityTest extends TestCase
         $this->assertArrayNotHasKey('product_id', $detail->json('data.prices.0'));
     }
 
+
+    public function test_pos_catalog_response_exposes_only_public_product_and_price_fields(): void
+    {
+        $this->grant('product.view');
+
+        $response = $this->actingAs($this->staff, 'sanctum')
+            ->getJson('/api/products?sales_channel=OFFLINE')
+            ->assertOk()
+            ->assertJsonPath('data.products.0.name', 'Americano');
+
+        $product = $response->json('data.products.0');
+        $this->assertEqualsCanonicalizing([
+            'id', 'category_id', 'name', 'slug', 'sku', 'description',
+            'image_path', 'temperature_options', 'offline_status',
+            'grabfood_status', 'is_active', 'category', 'prices',
+        ], array_keys($product));
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'slug'],
+            array_keys($product['category'])
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'sales_channel', 'price'],
+            array_keys($product['prices'][0])
+        );
+        $this->assertArrayNotHasKey('deleted_at', $product);
+        $this->assertArrayNotHasKey('product_id', $product['prices'][0]);
+    }
+
 }
