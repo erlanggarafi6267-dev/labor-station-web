@@ -22,6 +22,9 @@ class RefundController extends Controller
 {
     public function store(Request $request, string $id): JsonResponse
     {
+        // Reject unauthorized callers before reason validation or transaction lookup.
+        $this->authorizeRefundAccess($request);
+
         $validated = $request->validate([
             'reason' => ['required', 'string', 'max:1000'],
         ]);
@@ -410,10 +413,46 @@ class RefundController extends Controller
             return $refund;
         });
 
+        $refund->load('processor:id,name');
+
         return response()->json([
             'message' => 'Refund tunai berhasil dicatat.',
-            'data' => $refund->load('processor:id,name'),
+            'data' => $this->refundPayload($refund),
         ], 201);
+    }
+
+    private function authorizeRefundAccess(Request $request): User
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission('transaction.refund')) {
+            abort(403, 'Kamu tidak memiliki izin untuk memproses refund.');
+        }
+
+        return $actor;
+    }
+
+    /**
+     * Stable public refund response; omit transaction/actor foreign keys and model internals.
+     *
+     * @return array<string, mixed>
+     */
+    private function refundPayload(\App\Models\Refund $refund): array
+    {
+        return [
+            'id' => $refund->id,
+            'amount' => (int) $refund->amount,
+            'method' => $refund->method,
+            'reason' => $refund->reason,
+            'refunded_at' => $refund->refunded_at?->toIso8601String(),
+            'created_at' => $refund->created_at?->toIso8601String(),
+            'processor' => $refund->relationLoaded('processor') && $refund->processor ? [
+                'id' => $refund->processor->id,
+                'name' => $refund->processor->name,
+            ] : null,
+        ];
     }
 
     private function toMilliUnits(mixed $value): ?int
