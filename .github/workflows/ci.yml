@@ -154,19 +154,41 @@ jobs:
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
 
           for attempt in {1..30}; do
-            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers.txt" --output /dev/null http://127.0.0.1:3100/; then
+            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers.txt" --output "$RUNNER_TEMP/response-body.html" http://127.0.0.1:3100/; then
               break
             fi
             sleep 1
           done
 
           test -s "$RUNNER_TEMP/response-headers.txt"
+          test -s "$RUNNER_TEMP/response-body.html"
           grep -Fqi "Content-Security-Policy: default-src 'self';" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "connect-src 'self' https://api.example.test" "$RUNNER_TEMP/response-headers.txt"
           if grep -Eqi "connect-src 'self' https:[[:space:]]" "$RUNNER_TEMP/response-headers.txt"; then
             echo "CSP must not allow arbitrary HTTPS connection origins."
             exit 1
           fi
+
+          node <<'NODE'
+          const fs = require("node:fs");
+          const headers = fs.readFileSync(process.env.RUNNER_TEMP + "/response-headers.txt", "utf8");
+          const html = fs.readFileSync(process.env.RUNNER_TEMP + "/response-body.html", "utf8");
+          const csp = headers.match(/^content-security-policy:\s*([^\r\n]+)/im)?.[1] ?? "";
+          const scriptSrc = csp.match(/(?:^|;)\s*script-src\s+([^;]+)/i)?.[1] ?? "";
+          const nonce = scriptSrc.match(/'nonce-([^']+)'/)?.[1];
+
+          if (!nonce || !scriptSrc.includes("'strict-dynamic'")) {
+            throw new Error("A per-request nonce and strict-dynamic must be present in script-src.");
+          }
+          if (scriptSrc.includes("'unsafe-inline'")) {
+            throw new Error("Production script-src must not permit unsafe-inline.");
+          }
+          if (!html.includes(`nonce="${nonce}"`)) {
+            throw new Error("The rendered HTML must carry the same nonce as the response CSP.");
+          }
+          NODE
+
+          grep -Fqi "Cache-Control: private, no-store" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "X-Content-Type-Options: nosniff" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "X-Frame-Options: DENY" "$RUNNER_TEMP/response-headers.txt"
           grep -Fqi "Referrer-Policy: strict-origin-when-cross-origin" "$RUNNER_TEMP/response-headers.txt"
