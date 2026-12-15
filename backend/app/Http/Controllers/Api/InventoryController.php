@@ -96,17 +96,20 @@ class InventoryController extends Controller
         // ingredient, but a positive opening balance requires stock permission.
         $initialStock = (string) ($validated['current_stock'] ?? '0.000');
 
-        if (
-            $this->toMilliUnits($initialStock) > 0 &&
-            !$request->user()->hasPermission('inventory.stock.manage')
-        ) {
-            return response()->json([
-                'message' => 'Kamu tidak memiliki izin untuk mencatat stok awal.',
-                'required_permission' => 'inventory.stock.manage',
-            ], 403);
-        }
+        $ingredient = DB::transaction(function () use ($validated, $request, $initialStock) {
+            // Serialize opening-stock authorization with permission updates.
+            // UserPermissionController locks this same user row before changing grants.
+            $actor = $request->user()->newQuery()
+                ->lockForUpdate()
+                ->findOrFail($request->user()->id);
 
-        $ingredient = DB::transaction(function () use ($validated, $request) {
+            if (
+                $this->toMilliUnits($initialStock) > 0 &&
+                !$actor->hasPermission('inventory.stock.manage')
+            ) {
+                abort(403, 'Kamu tidak memiliki izin untuk mencatat stok awal.');
+            }
+
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
                 'unit' => trim($validated['unit']),
