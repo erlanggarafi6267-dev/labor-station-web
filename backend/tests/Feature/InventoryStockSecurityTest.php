@@ -428,6 +428,12 @@ class InventoryStockSecurityTest extends TestCase
 
     public function test_stock_movement_responses_expose_only_allowlisted_fields(): void
     {
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.view'],
+            ['name' => 'View Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([$viewPermission->id]);
+
         $this->actingAs($this->staff, 'sanctum')
             ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174019')
             ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
