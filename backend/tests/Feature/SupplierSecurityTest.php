@@ -372,4 +372,46 @@ class SupplierSecurityTest extends TestCase
 
         $this->assertDatabaseCount('suppliers', 0);
     }
+
+    public function test_supplier_mutations_authorize_before_validation_and_resource_lookup(): void
+    {
+        $viewer = $this->createUser('supplier-preflight-viewer@example.com', [
+            'supplier.view',
+        ]);
+
+        $existing = Supplier::create([
+            'name' => 'Existing Supplier',
+            'email' => 'existing-supplier@example.com',
+            'is_active' => true,
+            'created_by' => $viewer->id,
+        ]);
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->postJson('/api/suppliers', [
+                'name' => 'Invalid Supplier',
+                'email' => 'not-an-email',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->putJson('/api/suppliers/99999999', [
+                'email' => 'not-an-email',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($viewer, 'sanctum')
+            ->patchJson('/api/suppliers/99999999/status', [])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('suppliers', 1);
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $existing->id,
+            'email' => 'existing-supplier@example.com',
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
