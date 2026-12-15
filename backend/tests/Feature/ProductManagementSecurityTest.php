@@ -277,4 +277,58 @@ class ProductManagementSecurityTest extends TestCase
             ->assertJsonMissingPath('data.price_histories.0.actor_user_id');
     }
 
+
+    public function test_product_list_create_update_and_detail_responses_use_allowlists(): void
+    {
+        $this->grant('product.view');
+        $this->grant('product.create');
+        $this->grant('product.update');
+
+        $expectedKeys = [
+            'id', 'category_id', 'name', 'slug', 'sku', 'description',
+            'image_path', 'temperature_options', 'offline_status',
+            'grabfood_status', 'is_active', 'created_at', 'updated_at',
+        ];
+
+        $list = $this->actingAs($this->staff, 'sanctum')
+            ->getJson('/api/owner/products')
+            ->assertOk();
+        $this->assertEqualsCanonicalizing(
+            array_merge($expectedKeys, ['category', 'prices']),
+            array_keys($list->json('data.data.0'))
+        );
+
+        $created = $this->postJson('/api/owner/products', [
+            'category_id' => $this->category->id,
+            'name' => 'Flat White',
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+            'prices' => [['sales_channel' => 'OFFLINE', 'price' => 23000]],
+        ])->assertCreated();
+
+        $this->assertEqualsCanonicalizing(
+            array_merge($expectedKeys, ['category', 'prices']),
+            array_keys($created->json('data'))
+        );
+
+        $updated = $this->putJson('/api/owner/products/' . $this->product->id, [
+            'name' => 'Americano Updated',
+        ])->assertOk();
+        $this->assertEqualsCanonicalizing(
+            array_merge($expectedKeys, ['category', 'prices']),
+            array_keys($updated->json('data'))
+        );
+
+        $detail = $this->getJson('/api/owner/products/' . $this->product->id)
+            ->assertOk();
+        $this->assertEqualsCanonicalizing(
+            array_merge($expectedKeys, ['category', 'prices', 'price_histories']),
+            array_keys($detail->json('data'))
+        );
+        $this->assertArrayNotHasKey('deleted_at', $detail->json('data'));
+        $this->assertArrayNotHasKey('actor_user_id', $detail->json('data.price_histories.0') ?? []);
+        $this->assertArrayNotHasKey('changed_by', $detail->json('data.price_histories.0') ?? []);
+        $this->assertArrayNotHasKey('product_id', $detail->json('data.prices.0'));
+    }
+
 }

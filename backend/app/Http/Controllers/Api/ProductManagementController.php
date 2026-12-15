@@ -64,6 +64,12 @@ class ProductManagementController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $products->setCollection(
+            $products->getCollection()->map(
+                fn (Product $product) => $this->productPayload($product)
+            )
+        );
+
         return response()->json([
             'message' => 'Daftar produk berhasil diambil.',
             'data' => $products,
@@ -83,7 +89,7 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Detail produk berhasil diambil.',
-            'data' => $product,
+            'data' => $this->productPayload($product),
         ]);
     }
 
@@ -238,7 +244,7 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Produk berhasil ditambahkan.',
-            'data' => $product,
+            'data' => $this->productPayload($product),
         ], 201);
     }
 
@@ -461,7 +467,7 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Produk berhasil diperbarui.',
-            'data' => $updatedProduct,
+            'data' => $this->productPayload($updatedProduct),
         ]);
     }
 
@@ -501,6 +507,61 @@ class ProductManagementController extends Controller
         return response()->json([
             'message' => 'Produk berhasil dinonaktifkan dan diarsipkan.',
         ]);
+    }
+
+    /**
+     * Stable public representation; internal model attributes never cross the API boundary.
+     * @return array<string, mixed>
+     */
+    private function productPayload(Product $product): array
+    {
+        $payload = [
+            'id' => $product->id,
+            'category_id' => $product->category_id,
+            'name' => $product->name,
+            'slug' => $product->slug,
+            'sku' => $product->sku,
+            'description' => $product->description,
+            'image_path' => $product->image_path,
+            'temperature_options' => $product->temperature_options,
+            'offline_status' => $product->offline_status,
+            'grabfood_status' => $product->grabfood_status,
+            'is_active' => $product->is_active,
+            'created_at' => $product->created_at?->toISOString(),
+            'updated_at' => $product->updated_at?->toISOString(),
+        ];
+
+        if ($product->relationLoaded('category')) {
+            $category = $product->category;
+            $payload['category'] = $category ? [
+                'id' => $category->id,
+                'name' => $category->name,
+                'slug' => $category->slug,
+            ] : null;
+        }
+
+        if ($product->relationLoaded('prices')) {
+            $payload['prices'] = $product->prices->map(fn ($price) => [
+                'id' => $price->id,
+                'sales_channel' => $price->sales_channel,
+                'price' => $price->price,
+                'is_active' => $price->is_active,
+            ])->values();
+        }
+
+        if ($product->relationLoaded('priceHistories')) {
+            $payload['price_histories'] = $product->priceHistories->map(fn ($history) => [
+                'id' => $history->id,
+                'sales_channel' => $history->sales_channel,
+                'old_price' => $history->old_price,
+                'new_price' => $history->new_price,
+                'change_type' => $history->change_type,
+                'actor_name' => $history->actor_name,
+                'created_at' => $history->created_at?->toISOString(),
+            ])->values();
+        }
+
+        return $payload;
     }
 
     /**
