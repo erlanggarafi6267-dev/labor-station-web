@@ -77,6 +77,7 @@ class OwnerDashboardController extends Controller
 
         // Expenses use their accounting date (date-only column).
         $totalExpenses = Expense::query()
+            ->whereNull('voided_at')
             ->whereDate('expense_date', '>=', $startDate)
             ->whereDate('expense_date', '<=', $endDate)
             ->sum('amount');

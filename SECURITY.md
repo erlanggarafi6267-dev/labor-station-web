@@ -9,7 +9,7 @@ This document records the controls that are implemented in the repository and th
 - `/api/me` returns only the authenticated user's effective permission slugs for UI visibility. Frontend permission state is never trusted by the API; protected endpoints re-check role/permission server-side, including positive inventory opening balances.
 - Credentialed CORS with an explicit origin list from `CORS_ALLOWED_ORIGINS`, restricted HTTP methods, and the headers required by the SPA (including `X-XSRF-TOKEN` and `Idempotency-Key`).
 - Response security headers on Laravel responses and Next.js responses.
-- Next.js baseline CSP, clickjacking protection, MIME sniffing protection, referrer policy, permissions policy, and HSTS.
+- Next.js nonce-based script CSP, clickjacking protection, MIME sniffing protection, referrer policy, permissions policy, and HSTS.
 - Composer and npm dependency advisory checks in CI.
 - GitHub Actions pinned to immutable commit SHAs; checkout credentials are not persisted.
 - Backend tests, PostgreSQL integration tests, frontend lint/type-check/build, and a production-server response-header smoke test.
@@ -52,9 +52,9 @@ npm currently emits non-fatal peer-dependency override warnings for the transiti
 
 References: https://eslint.org/version-support/ and https://nextjs.org/docs/app/api-reference/config/eslint
 
-## CSP limitations and follow-up
+## CSP policy and trade-off
 
-The current static-compatible CSP permits `'unsafe-inline'` for scripts and styles to preserve the existing statically rendered/partial-prefetching application behavior. This is a baseline policy, not a strict nonce-based CSP. A strict nonce policy requires dynamic rendering and a documented performance/cache trade-off; do not switch to it without validating every route and deployment mode. Review browser console violations and the actual production resource origins before tightening or adding third-party sources.
+The frontend now issues a fresh nonce for document requests and uses it with `strict-dynamic` for scripts. Inline script execution is not permitted. Inline styles remain allowed for compatibility with the current Next.js font and client-side receipt/PDF rendering behavior; this is a deliberate residual style-policy allowance, not a strict style CSP. Nonce-based rendering disables static optimization, ISR, and Partial Prerendering (PPR), so verify the operational performance and CDN caching impact before production rollout. Review browser console violations and actual production resource origins before adding third-party sources.
 
 ## Data protection and operations
 
@@ -72,9 +72,8 @@ The current Next.js route tree includes the owner dashboard, transactions, trans
 
 ## Release blockers
 
-1. **Expense retention policy is unresolved.** The current DELETE endpoint writes an audit snapshot and then hard-deletes the expense row. That can remove the expense from historical dashboard totals and operational reports. Do not release financial reporting until the owner/accounting policy explicitly chooses hard deletion, voiding, or retained soft deletion and the API, UI, reports, and tests are aligned.
-2. **Deployment controls are not verified from this repository.** TLS termination, trusted-proxy ranges, production secrets, database grants, backup restoration, monitoring, and public-edge headers must be checked in the actual hosting environment.
-3. **CSP is baseline rather than strict.** Review the inline-script allowance and production resource inventory before treating CSP as a strict XSS control.
+1. **Deployment controls are not verified from this repository.** TLS termination, trusted-proxy ranges, production secrets, database grants, backup restoration, monitoring, and public-edge headers must be checked in the actual hosting environment.
+3. **CSP retains inline style allowance.** Confirm that the frontend receipt/PDF export remains functional and review style-src violations before release.
 4. **Repository branch protection is not verified.** Confirm that the default branch requires the relevant CI checks, reviewed changes, and restricted direct pushes before merging or releasing. The GitHub connection used for this audit could not read the branch-protection settings.
 
 ## CI release gate

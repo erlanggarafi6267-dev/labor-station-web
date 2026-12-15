@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Expense extends Model
 {
+    protected $hidden = [
+        'voided_by',
+    ];
+
     protected $fillable = [
         'expense_category_id',
         'user_id',
@@ -21,6 +25,7 @@ class Expense extends Model
         return [
             'amount' => 'integer',
             'expense_date' => 'date',
+            'voided_at' => 'datetime',
         ];
     }
 
@@ -32,5 +37,10 @@ class Expense extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function voidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
     }
 }
