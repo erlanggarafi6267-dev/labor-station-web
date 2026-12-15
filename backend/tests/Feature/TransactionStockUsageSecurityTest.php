@@ -87,6 +87,41 @@ class TransactionStockUsageSecurityTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('data.items.0.quantity', '2.500');
 
+        $usagePayload = $response->json('data');
+        $this->assertEqualsCanonicalizing(
+            ['id', 'recorded_at', 'recorder', 'items'],
+            array_keys($usagePayload)
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'ingredient_id', 'ingredient', 'quantity', 'stock_movement'],
+            array_keys($usagePayload['items'][0])
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'unit'],
+            array_keys($usagePayload['items'][0]['ingredient'])
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'type', 'quantity', 'stock_before', 'stock_after', 'movement_at'],
+            array_keys($usagePayload['items'][0]['stock_movement'])
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name'],
+            array_keys($usagePayload['recorder'])
+        );
+        $this->assertArrayNotHasKey('transaction_id', $usagePayload);
+        $this->assertArrayNotHasKey('recorded_by', $usagePayload);
+        $this->assertArrayNotHasKey('stock_movement_id', $usagePayload['items'][0]);
+        $this->assertArrayNotHasKey('user_id', $usagePayload['items'][0]['stock_movement']);
+        $this->assertArrayNotHasKey('reason', $usagePayload['items'][0]['stock_movement']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}/stock-usage")
+            ->assertOk()
+            ->assertJsonPath('data.id', $usagePayload['id'])
+            ->assertJsonMissingPath('data.transaction_id')
+            ->assertJsonMissingPath('data.recorded_by')
+            ->assertJsonMissingPath('data.items.0.stock_movement.user_id');
+
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
             'current_stock' => '97.500',
