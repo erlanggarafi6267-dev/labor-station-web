@@ -29,6 +29,18 @@ class PosLifecycleFeatureTest extends TestCase
             'role_id' => $role->id,
         ]);
 
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Lifecycle Owner',
+            'email' => 'pos-lifecycle-owner@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
         foreach ([
             'transaction.create',
             'transaction.payment',
@@ -114,8 +126,26 @@ class PosLifecycleFeatureTest extends TestCase
 
         $this->patchJson("/api/transactions/{$transactionId}/status", [
             'order_status' => 'COMPLETED',
-        ])->assertOk()
-            ->assertJsonPath('data.order_status', 'COMPLETED');
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transactionId,
+            'order_status' => 'READY',
+            'payment_status' => 'PAID',
+        ]);
+
+        // Only the Owner can complete the order, atomically recording the
+        // inventory decision. This transaction has no recipe snapshot, so
+        // the Owner explicitly confirms zero usage.
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transactionId}/complete", [
+                'usages' => [],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.order_status', 'COMPLETED')
+            ->assertJsonPath('data.payment_status', 'PAID')
+            ->assertJsonPath('data.usage_count', 0);
 
         $this->assertDatabaseHas('transactions', [
             'id' => $transactionId,
@@ -162,12 +192,19 @@ class PosLifecycleFeatureTest extends TestCase
         ]);
 
         $this->assertSame(
-            3,
+            2,
             \DB::table('audit_logs')
                 ->where('user_id', $cashier->id)
                 ->where('action', 'UPDATE_TRANSACTION_STATUS')
                 ->where('entity_id', $transactionId)
                 ->count()
         );
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'TRANSACTION_INVENTORY_CONSUMED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transactionId,
+        ]);
     }
 }

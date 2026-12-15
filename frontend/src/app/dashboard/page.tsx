@@ -104,8 +104,10 @@ const PREFERENCE_ITEMS: {
 const navigation = [
   { label: "Dashboard", icon: "▦", href: "/dashboard", active: true },
   { label: "Transaksi", icon: "▤", href: "/dashboard/transactions" },
+  { label: "Penyelesaian Pesanan", icon: "✓", href: "/dashboard/transactions/complete" },
   { label: "Riwayat Transaksi", icon: "◷", href: "/dashboard/history" },
   { label: "Produk", icon: "◈", href: "/dashboard/products" },
+  { label: "Resep Produk", icon: "≋", href: "/dashboard/recipes" },
   { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
   { label: "Penerimaan Stok", icon: "⇩", href: "/dashboard/stock-receipts" },
   { label: "Purchase Order", icon: "▣", href: "/dashboard/purchase-orders" },
