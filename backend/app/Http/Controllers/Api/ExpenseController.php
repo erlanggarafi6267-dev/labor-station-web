@@ -20,6 +20,8 @@ class ExpenseController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeExpenseAccess($request, 'expense.view');
+
         $validated = $request->validate([
             'category_id' => [
                 'nullable',
@@ -49,7 +51,7 @@ class ExpenseController extends Controller
         ]);
 
         $expenses = Expense::query()
-            ->with(['category', 'user:id,name'])
+            ->with(['category:id,name', 'user:id,name'])
             ->when(
                 !empty($validated['category_id']),
                 fn ($query) => $query->where(
@@ -92,6 +94,8 @@ class ExpenseController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $expenses->through(fn (Expense $expense): array => $this->expensePayload($expense));
+
         return response()->json([
             'message' => 'Daftar pengeluaran berhasil diambil.',
             'data' => $expenses,
@@ -103,6 +107,9 @@ class ExpenseController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Reject unauthorized callers before validation can disclose category existence.
+        $this->authorizeExpenseAccess($request, 'expense.create');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'required',
@@ -173,23 +180,24 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load(['category', 'user:id,name']),
+            'data' => $this->expensePayload($expense->load(['category:id,name', 'user:id,name'])),
         ], 201);
     }
 
     /**
      * Menampilkan detail pengeluaran.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
-        $expense = Expense::with([
-            'category',
-            'user:id,name',
-        ])->findOrFail($id);
+        $this->authorizeExpenseAccess($request, 'expense.view');
+
+        $expense = Expense::query()
+            ->with(['category:id,name', 'user:id,name'])
+            ->findOrFail($id);
 
         return response()->json([
             'message' => 'Detail pengeluaran berhasil diambil.',
-            'data' => $expense,
+            'data' => $this->expensePayload($expense),
         ]);
     }
 
@@ -200,6 +208,9 @@ class ExpenseController extends Controller
         Request $request,
         string $id
     ): JsonResponse {
+        // Reject unauthorized callers before validation can disclose category existence.
+        $this->authorizeExpenseAccess($request, 'expense.update');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'sometimes',
@@ -294,7 +305,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->load(['category', 'user:id,name']),
+            'data' => $this->expensePayload($expense->load(['category:id,name', 'user:id,name'])),
         ]);
     }
 
@@ -334,6 +345,52 @@ class ExpenseController extends Controller
         return response()->json([
             'message' => 'Pengeluaran berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Performs a fresh server-side permission check before validation or resource lookup.
+     * Mutations repeat this check under the actor row lock inside their transaction.
+     */
+    private function authorizeExpenseAccess(Request $request, string $permission): User
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melakukan tindakan ini.'
+            );
+        }
+
+        return $actor;
+    }
+
+    /**
+     * Stable public representation; never expose raw Eloquent attributes or foreign keys.
+     *
+     * @return array<string, mixed>
+     */
+    private function expensePayload(Expense $expense): array
+    {
+        return [
+            'id' => $expense->id,
+            'expense_category_id' => $expense->expense_category_id,
+            'category' => $expense->relationLoaded('category') && $expense->category ? [
+                'id' => $expense->category->id,
+                'name' => $expense->category->name,
+            ] : null,
+            'user' => $expense->relationLoaded('user') && $expense->user ? [
+                'id' => $expense->user->id,
+                'name' => $expense->user->name,
+            ] : null,
+            'description' => $expense->description,
+            'amount' => (int) $expense->amount,
+            'expense_date' => $expense->expense_date?->toDateString(),
+            'notes' => $expense->notes,
+            'created_at' => $expense->created_at?->toIso8601String(),
+            'updated_at' => $expense->updated_at?->toIso8601String(),
+        ];
     }
 
     /**
