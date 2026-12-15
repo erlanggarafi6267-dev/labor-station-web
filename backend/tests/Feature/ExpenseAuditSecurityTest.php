@@ -332,4 +332,33 @@ class ExpenseAuditSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
+
+    public function test_expense_responses_expose_only_allowlisted_fields(): void
+    {
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Allowlist verification',
+            'amount' => 125000,
+            'expense_date' => '2026-12-08',
+            'notes' => 'Internal note',
+        ]);
+
+        $this->getJson('/api/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $expense->id)
+            ->assertJsonPath('data.data.0.category.id', $this->category->id)
+            ->assertJsonPath('data.data.0.user.id', $this->actor->id)
+            ->assertJsonMissingPath('data.data.0.user_id')
+            ->assertJsonMissingPath('data.data.0.voided_by')
+            ->assertJsonMissingPath('data.data.0.void_reason_internal');
+
+        $this->getJson('/api/expenses/' . $expense->id)
+            ->assertOk()
+            ->assertJsonPath('data.id', $expense->id)
+            ->assertJsonPath('data.user.name', $this->actor->name)
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.voided_by');
+    }
+
 }
