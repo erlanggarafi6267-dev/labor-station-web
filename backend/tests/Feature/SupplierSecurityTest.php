@@ -386,7 +386,7 @@ class SupplierSecurityTest extends TestCase
             'created_by' => $viewer->id,
         ]);
 
-        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($viewer, 'sanctum')
             ->postJson('/api/suppliers', [
                 'name' => 'Invalid Supplier',
@@ -394,14 +394,14 @@ class SupplierSecurityTest extends TestCase
             ])
             ->assertForbidden();
 
-        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($viewer, 'sanctum')
             ->putJson('/api/suppliers/99999999', [
                 'email' => 'not-an-email',
             ])
             ->assertForbidden();
 
-        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($viewer, 'sanctum')
             ->patchJson('/api/suppliers/99999999/status', [])
             ->assertForbidden();
