@@ -37,12 +37,12 @@ class TransactionStockUsageController extends Controller
         $usage = $transaction->stockUsage()->with([
             'recorder:id,name',
             'items.ingredient:id,name,unit',
-            'items.stockMovement',
+            'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
         ])->first();
 
         return response()->json([
             'message' => 'Data pemakaian bahan berhasil diambil.',
-            'data' => $usage,
+            'data' => $usage ? $this->usagePayload($usage) : null,
         ]);
     }
 
@@ -241,14 +241,54 @@ class TransactionStockUsageController extends Controller
             return $usage;
         });
 
+        $usage->load([
+            'recorder:id,name',
+            'items.ingredient:id,name,unit',
+            'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+        ]);
+
         return response()->json([
             'message' => 'Pemakaian bahan berhasil dicatat.',
-            'data' => $usage->load([
-                'recorder:id,name',
-                'items.ingredient:id,name,unit',
-                'items.stockMovement',
-            ]),
+            'data' => $this->usagePayload($usage),
         ], 201);
+    }
+
+
+    /**
+     * Stable public contract for legacy stock usage; never serialize Eloquent relations directly.
+     *
+     * @return array<string, mixed>
+     */
+    private function usagePayload(TransactionStockUsage $usage): array
+    {
+        return [
+            'id' => $usage->id,
+            'recorded_at' => $usage->recorded_at?->toIso8601String(),
+            'recorder' => $usage->relationLoaded('recorder') && $usage->recorder ? [
+                'id' => $usage->recorder->id,
+                'name' => $usage->recorder->name,
+            ] : null,
+            'items' => $usage->relationLoaded('items')
+                ? $usage->items->map(fn ($item): array => [
+                    'id' => $item->id,
+                    'ingredient_id' => $item->ingredient_id,
+                    'ingredient' => $item->relationLoaded('ingredient') && $item->ingredient ? [
+                        'id' => $item->ingredient->id,
+                        'name' => $item->ingredient->name,
+                        'unit' => $item->ingredient->unit,
+                    ] : null,
+                    'quantity' => $item->quantity,
+                    'stock_movement' => $item->relationLoaded('stockMovement') && $item->stockMovement ? [
+                        'id' => $item->stockMovement->id,
+                        'type' => $item->stockMovement->type,
+                        'quantity' => $item->stockMovement->quantity,
+                        'stock_before' => $item->stockMovement->stock_before,
+                        'stock_after' => $item->stockMovement->stock_after,
+                        'movement_at' => $item->stockMovement->movement_at?->toIso8601String(),
+                    ] : null,
+                ])->values()->all()
+                : [],
+        ];
     }
 
     private function authorizeOwnerRequest(Request $request): void
