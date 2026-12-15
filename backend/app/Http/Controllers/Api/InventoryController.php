@@ -483,7 +483,7 @@ class InventoryController extends Controller
                 'current_stock' => $afterFormatted,
             ]);
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'ingredient_id' => $ingredient->id,
                 'user_id' => $actor->id,
                 'type' => $validated['type'],
@@ -493,6 +493,27 @@ class InventoryController extends Controller
                 'reason' => trim($validated['reason']),
                 'movement_at' => now(),
             ]);
+
+            // Keep the operational movement ledger and central audit trail
+            // atomic: neither record may exist without the other.
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'MANUAL_STOCK_MOVEMENT',
+                'entity_type' => 'STOCK_MOVEMENT',
+                'entity_id' => $movement->id,
+                'metadata' => [
+                    'ingredient_id' => $ingredient->id,
+                    'ingredient_name' => $ingredient->name,
+                    'type' => $validated['type'],
+                    'quantity' => $quantityFormatted,
+                    'stock_before' => $beforeFormatted,
+                    'stock_after' => $afterFormatted,
+                    'reason' => trim($validated['reason']),
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $movement;
         });
 
         $movement->load([
