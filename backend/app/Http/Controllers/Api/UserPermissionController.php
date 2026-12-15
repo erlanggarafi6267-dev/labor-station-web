@@ -139,7 +139,14 @@ class UserPermissionController extends Controller
                 'role' => $user->role->slug,
                 'permissions' => $user->permissions()
                     ->orderBy('slug')
-                    ->get(['permissions.id', 'permissions.name', 'permissions.slug']),
+                    ->get(['permissions.id', 'permissions.name', 'permissions.slug'])
+                    ->map(fn (Permission $permission) => [
+                        'id' => $permission->id,
+                        'name' => $permission->name,
+                        'slug' => $permission->slug,
+                    ])
+                    ->values()
+                    ->all(),
             ];
         });
 
