@@ -398,7 +398,7 @@ class InventoryController extends Controller
             }
 
             $movement = StockMovement::query()
-                ->with(['ingredient', 'user:id,name'])
+                ->with(['ingredient:id,name,unit', 'user:id,name'])
                 ->findOrFail($record->stock_movement_id);
 
             return response()->json([
