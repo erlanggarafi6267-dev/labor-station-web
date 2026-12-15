@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\Category;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -508,6 +509,28 @@ class TransactionCreationSecurityTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('transaction_items', 0);
+    }
+
+
+    public function test_staff_without_transaction_permission_is_rejected_before_validation(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'unauthorized-invalid-transaction@example.com'
+        );
+
+        $response = $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'INVALID',
+                'items' => [],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
 }
