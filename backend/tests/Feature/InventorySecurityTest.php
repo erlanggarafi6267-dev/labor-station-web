@@ -629,4 +629,67 @@ class InventorySecurityTest extends TestCase
     }
 
 
+
+    public function test_deactivate_rejects_unauthorized_actor_before_ingredient_lookup(): void
+    {
+        $staff = $this->createStaff(
+            'inventory-deactivate-preflight@example.com'
+        );
+        $ingredient = $this->createIngredient();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->deleteJson('/api/inventory/999999')
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_stock_movement_responses_expose_only_allowlisted_fields(): void
+    {
+        $operator = $this->createStaff(
+            'inventory-movement-allowlist@example.com',
+            ['inventory.stock.manage', 'inventory.view']
+        );
+        $ingredient = $this->createIngredient('5.000');
+
+        $created = $this->actingAs($operator, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'IN',
+                'quantity' => '1.000',
+                'reason' => 'Penerimaan stok uji.',
+            ])
+            ->assertCreated()
+            ->assertJsonStructure([
+                'data' => [
+                    'id', 'type', 'quantity', 'stock_before', 'stock_after',
+                    'reason', 'movement_at',
+                    'ingredient' => ['id', 'name', 'unit'],
+                    'user' => ['id', 'name'],
+                    'transaction',
+                ],
+            ]);
+
+        $this->assertSame(
+            ['id', 'type', 'quantity', 'stock_before', 'stock_after', 'reason', 'movement_at', 'ingredient', 'user', 'transaction'],
+            array_keys($created->json('data'))
+        );
+        $this->assertArrayNotHasKey('user_id', $created->json('data'));
+        $this->assertArrayNotHasKey('transaction_id', $created->json('data'));
+
+        $listed = $this->actingAs($operator, 'sanctum')
+            ->getJson('/api/inventory/movements')
+            ->assertOk();
+
+        $item = $listed->json('data.data.0');
+        $this->assertSame(array_keys($created->json('data')), array_keys($item));
+        $this->assertArrayNotHasKey('refund_id', $item);
+        $this->assertArrayNotHasKey('reverses_movement_id', $item);
+    }
+
+
 }
