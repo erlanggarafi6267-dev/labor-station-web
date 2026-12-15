@@ -56,6 +56,10 @@ class ExpenseController extends Controller
             ->orderByDesc('id')
             ->paginate(15);
 
+        $expenses->setCollection(
+            $expenses->getCollection()->map(fn (Expense $expense) => $this->expensePayload($expense))
+        );
+
         return response()->json([
             'message' => 'Daftar pengeluaran berhasil diambil.',
             'data' => $expenses,
@@ -98,7 +102,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load(['category:id,name', 'user:id,name']),
+            'data' => $this->expensePayload($expense->load(['category:id,name', 'user:id,name'])),
         ], 201);
     }
 
@@ -114,7 +118,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Detail pengeluaran berhasil diambil.',
-            'data' => $expense,
+            'data' => $this->expensePayload($expense),
         ]);
     }
 
@@ -182,7 +186,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->load(['category:id,name', 'user:id,name']),
+            'data' => $this->expensePayload($expense->load(['category:id,name', 'user:id,name'])),
         ]);
     }
 
@@ -240,6 +244,32 @@ class ExpenseController extends Controller
                 'void_reason',
             ]),
         ]);
+    }
+
+    /**
+     * Stable API allowlist: never serialize the Eloquent model or internal actor IDs.
+     */
+    private function expensePayload(Expense $expense): array
+    {
+        return [
+            'id' => $expense->id,
+            'description' => $expense->description,
+            'amount' => $expense->amount,
+            'expense_date' => $expense->expense_date?->toDateString(),
+            'notes' => $expense->notes,
+            'voided_at' => $expense->voided_at?->toISOString(),
+            'void_reason' => $expense->void_reason,
+            'created_at' => $expense->created_at?->toISOString(),
+            'updated_at' => $expense->updated_at?->toISOString(),
+            'category' => $expense->relationLoaded('category') && $expense->category ? [
+                'id' => $expense->category->id,
+                'name' => $expense->category->name,
+            ] : null,
+            'user' => $expense->relationLoaded('user') && $expense->user ? [
+                'id' => $expense->user->id,
+                'name' => $expense->user->name,
+            ] : null,
+        ];
     }
 
     private function auditSnapshot(Expense $expense): array
