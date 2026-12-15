@@ -588,4 +588,45 @@ class InventorySecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+
+    public function test_inventory_controller_rejects_unauthorized_requests_before_validation_and_lookup(): void
+    {
+        $staff = $this->createStaff(
+            'inventory-preflight-no-permission@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => '',
+                'unit' => '',
+                'minimum_stock' => 'invalid',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson('/api/inventory/999999', [
+                'name' => '',
+                'unit' => '',
+                'minimum_stock' => 'invalid',
+                'is_active' => 'invalid',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/inventory/999999/movements', [
+                'type' => 'INVALID',
+                'quantity' => '-1',
+                'reason' => '',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('ingredients', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
 }
