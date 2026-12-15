@@ -400,4 +400,42 @@ class StockReceiptFeatureTest extends TestCase
             ->assertJsonPath('data.items.0.ingredient_name', $ingredient->name)
             ->assertJsonMissingPath('data.items.0.stock_movement.user.email');
     }
+
+    public function test_idempotency_key_cannot_be_replayed_by_another_stock_operator(): void
+    {
+        $firstOperator = $this->createUser(
+            'stock-receipt-idempotency-first-operator@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $secondOperator = $this->createUser(
+            'stock-receipt-idempotency-second-operator@example.com',
+            'staff',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+        $payload = $this->receiptPayload(
+            $ingredient,
+            'Supplier Tanpa Faktur',
+            null
+        );
+
+        $this->actingAs($firstOperator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertCreated();
+
+        $this->actingAs($secondOperator, 'sanctum')
+            ->postJson('/api/inventory/receipts', $payload)
+            ->assertStatus(409);
+
+        $this->assertSame(1, StockReceipt::query()->count());
+        $this->assertSame(1, StockReceiptItem::query()->count());
+        $this->assertSame(1, StockMovement::query()->where('ingredient_id', $ingredient->id)->count());
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+    }
+
+
 }
