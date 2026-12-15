@@ -37,7 +37,12 @@ class TransactionController extends Controller
         ]);
 
         $transactions = Transaction::query()
-            ->with(['items', 'payment'])
+            ->with([
+                'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+                'items.product:id,name,sku,image_path',
+                'payment:id,transaction_id,method,amount,reference_number,paid_at',
+                'user:id,name',
+            ])
             ->when(
                 isset($filters['sales_channel']),
                 fn ($query) => $query->where('sales_channel', $filters['sales_channel'])
@@ -66,6 +71,12 @@ class TransactionController extends Controller
             ->paginate($filters['per_page'] ?? 15)
             ->withQueryString();
 
+        $transactions->setCollection(
+            $transactions->getCollection()->map(
+                fn (Transaction $transaction) => $this->transactionPayload($transaction)
+            )
+        );
+
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
             'data' => $transactions,
@@ -77,15 +88,16 @@ class TransactionController extends Controller
      */
     public function show(string $id): JsonResponse
     {
-        $transaction = Transaction::with([
-            'items.product',
-            'payment',
+        $transaction = Transaction::query()->with([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'items.product:id,name,sku,image_path',
+            'payment:id,transaction_id,method,amount,reference_number,paid_at',
             'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
             'message' => 'Detail transaksi berhasil diambil.',
-            'data' => $transaction,
+            'data' => $this->transactionPayload($transaction),
         ]);
     }
 
@@ -493,24 +505,87 @@ class TransactionController extends Controller
                 ], 409);
             }
 
-            $transaction = Transaction::query()->findOrFail($record->transaction_id);
+            $transaction = Transaction::query()->with([
+                'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+                'items.product:id,name,sku,image_path',
+                'payment:id,transaction_id,method,amount,reference_number,paid_at',
+                'user:id,name',
+            ])->findOrFail($record->transaction_id);
 
             return response()->json([
                 'message' => 'Transaksi berhasil dibuat.',
-                'data' => $transaction->load([
-                    'items.product',
-                    'payment',
-                ]),
+                'data' => $this->transactionPayload($transaction),
             ], 201)->header('Idempotency-Replayed', 'true');
         }
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'items.product:id,name,sku,image_path',
+            'payment:id,transaction_id,method,amount,reference_number,paid_at',
+            'user:id,name',
+        ]);
+
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
-            'data' => $transaction->load([
-                'items.product',
-                'payment',
-            ]),
+            'data' => $this->transactionPayload($transaction),
         ], 201)->header('Idempotency-Replayed', 'false');
+    }
+
+    /**
+     * Serialize transaction data with an explicit allowlist.
+     * Never return raw Eloquent models or unbounded nested relations.
+     *
+     * @return array<string, mixed>
+     */
+    private function transactionPayload(Transaction $transaction): array
+    {
+        return [
+            'id' => $transaction->id,
+            'invoice_number' => $transaction->invoice_number,
+            'customer_name' => $transaction->customer_name,
+            'sales_channel' => $transaction->sales_channel,
+            'order_status' => $transaction->order_status,
+            'payment_status' => $transaction->payment_status,
+            'subtotal' => $transaction->subtotal,
+            'discount' => $transaction->discount,
+            'total' => $transaction->total,
+            'notes' => $transaction->notes,
+            'completed_at' => $transaction->completed_at,
+            'cancelled_at' => $transaction->cancelled_at,
+            'platform_deduction' => $transaction->platform_deduction,
+            'net_payout' => $transaction->net_payout,
+            'payout_status' => $transaction->payout_status,
+            'payout_date' => $transaction->payout_date,
+            'created_at' => $transaction->created_at,
+            'updated_at' => $transaction->updated_at,
+            'items' => $transaction->items->map(fn ($item) => [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
+                'item_type' => $item->item_type,
+                'temperature' => $item->temperature,
+                'product_name_snapshot' => $item->product_name_snapshot,
+                'unit_price' => $item->unit_price,
+                'quantity' => $item->quantity,
+                'subtotal' => $item->subtotal,
+                'product' => $item->product ? [
+                    'id' => $item->product->id,
+                    'name' => $item->product->name,
+                    'sku' => $item->product->sku,
+                    'image_path' => $item->product->image_path,
+                ] : null,
+            ])->values(),
+            'payment' => $transaction->payment ? [
+                'id' => $transaction->payment->id,
+                'method' => $transaction->payment->method,
+                'amount' => $transaction->payment->amount,
+                'reference_number' => $transaction->payment->reference_number,
+                'paid_at' => $transaction->payment->paid_at,
+            ] : null,
+            'user' => $transaction->user ? [
+                'id' => $transaction->user->id,
+                'name' => $transaction->user->name,
+            ] : null,
+        ];
     }
 
     /**
