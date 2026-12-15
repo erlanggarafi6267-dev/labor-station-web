@@ -36,6 +36,8 @@ class TransactionController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeTransactionView($request);
+
         $actor = User::query()
             ->with('role')
             ->findOrFail((int) $request->user()->id);
@@ -130,6 +132,8 @@ class TransactionController extends Controller
      */
     public function show(Request $request, string $id): JsonResponse
     {
+        $this->authorizeTransactionView($request);
+
         $relations = [
             'items.product',
             'refund.processor:id,name',
@@ -682,5 +686,20 @@ class TransactionController extends Controller
             'change_amount',
             'verified_by',
         ]);
+    }
+
+    /**
+     * Enforce transaction read permission against the persisted actor even
+     * when route middleware is bypassed or misconfigured.
+     */
+    private function authorizeTransactionView(Request $request): void
+    {
+        $actor = User::query()->with('role')->findOrFail(
+            (int) $request->user()->id
+        );
+
+        if (!$actor->hasPermission('transaction.view')) {
+            abort(403, 'Kamu tidak memiliki izin untuk melihat transaksi.');
+        }
     }
 }
