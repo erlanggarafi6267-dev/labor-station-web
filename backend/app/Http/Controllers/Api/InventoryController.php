@@ -403,17 +403,43 @@ class InventoryController extends Controller
 
             return response()->json([
                 'message' => 'Pergerakan stok berhasil dicatat.',
-                'data' => $movement,
+                'data' => $this->stockMovementPayload($movement),
             ], 201)->header('Idempotency-Replayed', 'true');
         }
 
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
-            'data' => $movement->load([
-                'ingredient',
+            'data' => $this->stockMovementPayload($movement->load([
+                'ingredient:id,name,unit',
                 'user:id,name',
-            ]),
+            ])),
         ], 201)->header('Idempotency-Replayed', 'false');
+    }
+
+    /**
+     * Explicit public contract for stock movement responses.
+     */
+    private function stockMovementPayload(StockMovement $movement): array
+    {
+        return [
+            'id' => $movement->id,
+            'type' => $movement->type,
+            'quantity' => $movement->quantity,
+            'stock_before' => $movement->stock_before,
+            'stock_after' => $movement->stock_after,
+            'reason' => $movement->reason,
+            'movement_at' => $movement->movement_at?->toISOString(),
+            'created_at' => $movement->created_at?->toISOString(),
+            'ingredient' => $movement->relationLoaded('ingredient') && $movement->ingredient ? [
+                'id' => $movement->ingredient->id,
+                'name' => $movement->ingredient->name,
+                'unit' => $movement->ingredient->unit,
+            ] : null,
+            'user' => $movement->relationLoaded('user') && $movement->user ? [
+                'id' => $movement->user->id,
+                'name' => $movement->user->name,
+            ] : null,
+        ];
     }
 
     private function toMilliUnits(string|int|float $value): int
@@ -530,6 +556,10 @@ class InventoryController extends Controller
             ->latest('movement_at')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
+
+        $movements->setCollection(
+            $movements->getCollection()->map(fn (StockMovement $movement) => $this->stockMovementPayload($movement))
+        );
 
         return response()->json([
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
