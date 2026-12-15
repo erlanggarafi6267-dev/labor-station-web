@@ -28,6 +28,8 @@ class InventoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'status' => [
@@ -109,6 +111,8 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         // Normalize before unique validation so surrounding whitespace cannot
         // bypass the database-level unique constraint and turn into a 500.
         $name = $request->input('name');
@@ -220,6 +224,8 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
+
         // Keep create and update name normalization identical before unique checks.
         $name = $request->input('name');
         if (is_string($name)) {
@@ -359,6 +365,8 @@ class InventoryController extends Controller
      */
     public function move(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
         $validated = $request->validate([
             'type' => [
                 'required',
@@ -500,6 +508,8 @@ class InventoryController extends Controller
      */
     public function movements(Request $request): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
         $validated = $request->validate([
             'ingredient_id' => [
                 'nullable',
@@ -704,4 +714,25 @@ class InventoryController extends Controller
             'created_at' => now(),
         ]);
     }
+
+    /**
+     * Verify the persisted actor's permission before validation or resource
+     * lookup. Mutations still recheck under the actor row lock in their
+     * database transaction.
+     */
+    private function authorizeInventoryPermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses inventaris.'
+            );
+        }
+    }
+
 }
