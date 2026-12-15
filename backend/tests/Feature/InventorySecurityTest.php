@@ -692,4 +692,55 @@ class InventorySecurityTest extends TestCase
     }
 
 
+
+    public function test_manual_stock_movement_and_central_audit_log_are_written_together(): void
+    {
+        $operator = $this->createStaff(
+            'inventory-movement-audit@example.com',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient('8.000');
+
+        $response = $this->actingAs($operator, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'OUT',
+                'quantity' => '2.500',
+                'reason' => 'Pemakaian operasional.',
+            ])
+            ->assertCreated();
+
+        $movementId = $response->json('data.id');
+
+        $this->assertDatabaseHas('stock_movements', [
+            'id' => $movementId,
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $operator->id,
+            'stock_before' => '8.000',
+            'stock_after' => '5.500',
+        ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $operator->id,
+            'action' => 'MANUAL_STOCK_MOVEMENT',
+            'entity_type' => 'STOCK_MOVEMENT',
+            'entity_id' => $movementId,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('entity_type', 'STOCK_MOVEMENT')
+            ->where('entity_id', $movementId)
+            ->firstOrFail();
+
+        $this->assertSame('OUT', $audit->metadata['type']);
+        $this->assertSame('2.500', $audit->metadata['quantity']);
+        $this->assertSame('8.000', $audit->metadata['stock_before']);
+        $this->assertSame('5.500', $audit->metadata['stock_after']);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '5.500',
+        ]);
+    }
+
+
 }
