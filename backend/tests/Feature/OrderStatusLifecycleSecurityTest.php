@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
