@@ -179,6 +179,17 @@ class TransactionController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Reject unauthorized callers before request normalization, validation,
+        // or catalog existence checks can disclose application state.
+        $actorId = (int) $request->user()->id;
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail($actorId);
+
+        if (!$preflightActor->hasPermission('transaction.create')) {
+            abort(403, 'Kamu tidak memiliki izin untuk membuat transaksi.');
+        }
+
         /*
          * Kompatibilitas dengan request lama.
          * Item dengan product_id dianggap CATALOG.
@@ -281,8 +292,6 @@ class TransactionController extends Controller
          * Seluruh proses transaksi berada di dalam database
          * transaction agar data tidak tersimpan setengah jalan.
          */
-        $actorId = (int) $request->user()->id;
-
         $transaction = DB::transaction(function () use (
             $validated,
             $actorId
