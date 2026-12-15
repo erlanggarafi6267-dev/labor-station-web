@@ -171,4 +171,51 @@ class CategoryAuthorizationTest extends TestCase
     }
 
 
+
+    public function test_category_controller_denies_access_before_validation_or_resource_lookup(): void
+    {
+        $staff = $this->createUser(
+            'category-preflight-no-permission@example.com'
+        );
+        $category = $this->createCategory();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/owner/categories', [
+                'name' => '',
+                'description' => str_repeat('X', 6000),
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson('/api/owner/categories/999999', [
+                'name' => '',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->deleteJson('/api/owner/categories/999999')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/categories')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/owner/categories/999999')
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('categories', [
+            'id' => $category->id,
+            'name' => 'Minuman Test',
+        ]);
+        $this->assertDatabaseCount('categories', 1);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
 }

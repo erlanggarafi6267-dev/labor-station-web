@@ -19,6 +19,8 @@ class CategoryController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,inactive,all'],
@@ -63,8 +65,10 @@ class CategoryController extends Controller
     /**
      * Menampilkan detail kategori.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $category = Category::withCount('products')
             ->findOrFail($id);
 
@@ -79,6 +83,8 @@ class CategoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -133,6 +139,8 @@ class CategoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $category = Category::findOrFail($id);
 
         $validated = $request->validate([
@@ -204,6 +212,8 @@ class CategoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         DB::transaction(function () use ($id, $request) {
             $this->lockAuthorizedActor($request);
 
@@ -240,6 +250,26 @@ class CategoryController extends Controller
         return response()->json([
             'message' => 'Kategori berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Check the persisted actor before validation or category lookup.
+     * Mutations retain the in-transaction lock and permission recheck.
+     */
+    private function authorizeCategoryAccess(Request $request): void
+    {
+        $authorized = DB::transaction(function () use ($request): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail((int) $request->user()->id);
+
+            return $actor->hasPermission('category.manage');
+        });
+
+        if (!$authorized) {
+            abort(403, 'Kamu tidak memiliki izin untuk mengelola kategori.');
+        }
     }
 
     /**
