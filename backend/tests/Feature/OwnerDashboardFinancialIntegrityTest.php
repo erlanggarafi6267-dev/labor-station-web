@@ -97,16 +97,18 @@ class OwnerDashboardFinancialIntegrityTest extends TestCase
             'expense_date' => now()->toDateString(),
         ]);
 
-        Expense::create([
+        $voidedExpense = Expense::create([
             'expense_category_id' => $category->id,
             'user_id' => $this->owner->id,
             'description' => 'Biaya yang sudah dibatalkan',
             'amount' => 99000,
             'expense_date' => now()->toDateString(),
+        ]);
+        $voidedExpense->forceFill([
             'voided_at' => now(),
             'voided_by' => $this->owner->id,
             'void_reason' => 'Duplikat.',
-        ]);
+        ])->save();
 
         $this->assertTrue(
             Expense::query()

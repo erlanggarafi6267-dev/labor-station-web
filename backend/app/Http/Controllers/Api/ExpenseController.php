@@ -200,7 +200,7 @@ class ExpenseController extends Controller
             $expense->forceFill([
                 'voided_at' => now(),
                 'voided_by' => $request->user()->id,
-                'void_reason' => isset($validated['reason'])
+                'void_reason' => isset($validated['reason']) && trim($validated['reason']) !== ''
                     ? trim($validated['reason'])
                     : null,
             ])->save();

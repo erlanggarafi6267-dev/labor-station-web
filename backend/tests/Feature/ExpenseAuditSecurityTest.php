@@ -217,10 +217,12 @@ class ExpenseAuditSecurityTest extends TestCase
             'description' => 'Archived expense',
             'amount' => 90000,
             'expense_date' => '2026-12-08',
+        ]);
+        $expense->forceFill([
             'voided_at' => now(),
             'voided_by' => $this->actor->id,
             'void_reason' => 'Replaced by corrected record.',
-        ]);
+        ])->save();
 
         $this->actingAs($owner, 'sanctum')
             ->getJson('/api/expenses?status=voided')

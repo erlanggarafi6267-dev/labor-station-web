@@ -10,6 +10,7 @@ This document records the controls that are implemented in the repository and th
 - Credentialed CORS with an explicit origin list from `CORS_ALLOWED_ORIGINS`, restricted HTTP methods, and the headers required by the SPA (including `X-XSRF-TOKEN` and `Idempotency-Key`).
 - Response security headers on Laravel responses and Next.js responses.
 - Next.js nonce-based script CSP, clickjacking protection, MIME sniffing protection, referrer policy, permissions policy, and HSTS.
+- Expense DELETE requests use a non-destructive void workflow: original amount/date/description remain stored, voided expenses are excluded from active totals, Owner can inspect voided records, and void actions are audited.
 - Composer and npm dependency advisory checks in CI.
 - GitHub Actions pinned to immutable commit SHAs; checkout credentials are not persisted.
 - Backend tests, PostgreSQL integration tests, frontend lint/type-check/build, and a production-server response-header smoke test.
@@ -73,8 +74,8 @@ The current Next.js route tree includes the owner dashboard, transactions, trans
 ## Release blockers
 
 1. **Deployment controls are not verified from this repository.** TLS termination, trusted-proxy ranges, production secrets, database grants, backup restoration, monitoring, and public-edge headers must be checked in the actual hosting environment.
-3. **CSP retains inline style allowance.** Confirm that the frontend receipt/PDF export remains functional and review style-src violations before release.
-4. **Repository branch protection is not verified.** Confirm that the default branch requires the relevant CI checks, reviewed changes, and restricted direct pushes before merging or releasing. The GitHub connection used for this audit could not read the branch-protection settings.
+2. **CSP retains inline style allowance.** Confirm that the frontend receipt/PDF export remains functional and review style-src violations before release.
+3. **Repository branch protection is not verified.** Confirm that the default branch requires the relevant CI checks, reviewed changes, and restricted direct pushes before merging or releasing. The GitHub connection used for this audit could not read the branch-protection settings.
 
 ## CI release gate
 
