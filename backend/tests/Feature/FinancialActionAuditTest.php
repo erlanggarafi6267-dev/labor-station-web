@@ -420,4 +420,56 @@ class FinancialActionAuditTest extends TestCase
         }
     }
 
+
+    public function test_payment_response_excludes_internal_payment_and_user_fields(): void
+    {
+        $transaction = $this->makeTransaction();
+
+        $response = $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payment', [
+                'method' => 'CASH',
+                'reference_number' => 'CASH-REF-01',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.payment.method', 'CASH')
+            ->assertJsonPath('data.user.id', $this->owner->id);
+
+        $response->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.password')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.payment.transaction_id');
+    }
+
+    public function test_grabfood_payout_response_excludes_internal_payment_and_user_fields(): void
+    {
+        $transaction = $this->makeTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $transaction->payment()->create([
+            'verified_by' => $this->owner->id,
+            'method' => 'GRAB_PLATFORM',
+            'amount' => $transaction->total,
+            'reference_number' => 'GRAB-REF-01',
+            'paid_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->owner, 'sanctum')
+            ->postJson('/api/transactions/' . $transaction->id . '/payout', [
+                'platform_deduction' => 2000,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.payout_status', 'PAID_OUT')
+            ->assertJsonPath('data.payment.method', 'GRAB_PLATFORM');
+
+        $response->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.password')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.payment.transaction_id');
+    }
+
 }
