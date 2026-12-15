@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
+use App\Models\Refund;
 use App\Models\Transaction;
 use App\Models\TransactionIngredientRestoration;
 use App\Models\TransactionIngredientUsage;
@@ -517,7 +518,7 @@ class RefundController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function refundPayload(\\App\\Models\\Refund $refund): array
+    private function refundPayload(Refund $refund): array
     {
         return [
             'id' => $refund->id,
