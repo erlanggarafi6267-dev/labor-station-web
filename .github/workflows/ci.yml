@@ -153,44 +153,97 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
 
+          ready=0
           for attempt in {1..30}; do
-            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers.txt" --output "$RUNNER_TEMP/response-body.html" http://127.0.0.1:3100/; then
+            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers-1.txt" --output "$RUNNER_TEMP/response-body-1.html" http://127.0.0.1:3100/; then
+              ready=1
               break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/next-start.log"
+              exit 1
             fi
             sleep 1
           done
 
-          test -s "$RUNNER_TEMP/response-headers.txt"
-          test -s "$RUNNER_TEMP/response-body.html"
-          grep -Fqi "Content-Security-Policy: default-src 'self';" "$RUNNER_TEMP/response-headers.txt"
-          grep -Fqi "connect-src 'self' https://api.example.test" "$RUNNER_TEMP/response-headers.txt"
-          if grep -Eqi "connect-src 'self' https:[[:space:]]" "$RUNNER_TEMP/response-headers.txt"; then
-            echo "CSP must not allow arbitrary HTTPS connection origins."
+          if [[ "$ready" -ne 1 ]]; then
+            cat "$RUNNER_TEMP/next-start.log"
+            echo "Next.js production server did not become ready."
             exit 1
           fi
 
+          curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers-2.txt" --output "$RUNNER_TEMP/response-body-2.html" http://127.0.0.1:3100/
+          test -s "$RUNNER_TEMP/response-headers-1.txt"
+          test -s "$RUNNER_TEMP/response-body-1.html"
+          test -s "$RUNNER_TEMP/response-headers-2.txt"
+          test -s "$RUNNER_TEMP/response-body-2.html"
+
           node <<'NODE'
           const fs = require("node:fs");
-          const headers = fs.readFileSync(process.env.RUNNER_TEMP + "/response-headers.txt", "utf8");
-          const html = fs.readFileSync(process.env.RUNNER_TEMP + "/response-body.html", "utf8");
-          const csp = headers.match(/^content-security-policy:\s*([^\r\n]+)/im)?.[1] ?? "";
-          const scriptSrc = csp.match(/(?:^|;)\s*script-src\s+([^;]+)/i)?.[1] ?? "";
-          const nonce = scriptSrc.match(/'nonce-([^']+)'/)?.[1];
 
-          if (!nonce || !scriptSrc.includes("'strict-dynamic'")) {
-            throw new Error("A per-request nonce and strict-dynamic must be present in script-src.");
+          function loadResponse(index) {
+            const headers = fs.readFileSync(
+              process.env.RUNNER_TEMP + `/response-headers-${index}.txt`,
+              "utf8"
+            );
+            const html = fs.readFileSync(
+              process.env.RUNNER_TEMP + `/response-body-${index}.html`,
+              "utf8"
+            );
+            const header = (name) => headers
+              .split(/\r?\n/)
+              .find((line) => line.toLowerCase().startsWith(name.toLowerCase() + ":"))
+              ?.slice(name.length + 1).trim() ?? "";
+            const csp = header("Content-Security-Policy");
+            const directive = (name) => csp
+              .split(";")
+              .map((part) => part.trim())
+              .find((part) => part.toLowerCase().startsWith(name.toLowerCase() + " "))
+              ?.split(/\s+/)
+              .slice(1) ?? [];
+            const scriptSrc = directive("script-src");
+            const connectSrc = directive("connect-src");
+            const nonce = scriptSrc.find((value) => /^'nonce-.+'$/.test(value))
+              ?.slice(7, -1);
+
+            if (!csp.startsWith("default-src 'self';")) {
+              throw new Error(`Response ${index}: CSP is missing the default-src policy.`);
+            }
+            if (!scriptSrc.includes("'strict-dynamic'") || !nonce) {
+              throw new Error(`Response ${index}: script-src needs a fresh nonce and strict-dynamic.`);
+            }
+            if (scriptSrc.includes("'unsafe-inline'")) {
+              throw new Error(`Response ${index}: script-src must not allow unsafe-inline.`);
+            }
+            if (!connectSrc.includes("https://api.example.test") || connectSrc.includes("https:")) {
+              throw new Error(`Response ${index}: connect-src is not restricted to the configured API origin.`);
+            }
+            if (!html.includes(`nonce="${nonce}"`)) {
+              throw new Error(`Response ${index}: HTML script nonce does not match the CSP nonce.`);
+            }
+            if (!header("Cache-Control").includes("no-store")) {
+              throw new Error(`Response ${index}: nonce-bearing HTML must not be cacheable.`);
+            }
+
+            for (const [name, expected] of [
+              ["X-Content-Type-Options", "nosniff"],
+              ["X-Frame-Options", "DENY"],
+              ["Referrer-Policy", "strict-origin-when-cross-origin"],
+              ["Permissions-Policy", "camera=(), geolocation=(), microphone=()"],
+              ["Strict-Transport-Security", "max-age=31536000"],
+            ]) {
+              if (header(name) !== expected) {
+                throw new Error(`Response ${index}: ${name} header is missing or incorrect.`);
+              }
+            }
+
+            return nonce;
           }
-          if (scriptSrc.includes("'unsafe-inline'")) {
-            throw new Error("Production script-src must not permit unsafe-inline.");
+
+          const firstNonce = loadResponse(1);
+          const secondNonce = loadResponse(2);
+          if (firstNonce === secondNonce) {
+            throw new Error("CSP nonce was reused across document responses.");
           }
-          if (!html.includes(`nonce="${nonce}"`)) {
-            throw new Error("The rendered HTML must carry the same nonce as the response CSP.");
-          }
+          console.log("Production response headers, nonce binding, and per-response nonce rotation passed.");
           NODE
-
-          grep -Fqi "Cache-Control: private, no-store" "$RUNNER_TEMP/response-headers.txt"
-          grep -Fqi "X-Content-Type-Options: nosniff" "$RUNNER_TEMP/response-headers.txt"
-          grep -Fqi "X-Frame-Options: DENY" "$RUNNER_TEMP/response-headers.txt"
-          grep -Fqi "Referrer-Policy: strict-origin-when-cross-origin" "$RUNNER_TEMP/response-headers.txt"
-          grep -Fqi "Permissions-Policy: camera=(), geolocation=(), microphone=()" "$RUNNER_TEMP/response-headers.txt"
-          grep -Fqi "Strict-Transport-Security: max-age=31536000" "$RUNNER_TEMP/response-headers.txt"

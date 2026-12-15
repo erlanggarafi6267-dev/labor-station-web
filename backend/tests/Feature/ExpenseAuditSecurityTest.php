@@ -191,10 +191,11 @@ class ExpenseAuditSecurityTest extends TestCase
         $this->getJson('/api/expenses')
             ->assertOk()
             ->assertJsonPath('data.total', 0);
+        $this->getJson('/api/expenses/' . $expense->id)->assertNotFound();
 
         $this->putJson('/api/expenses/' . $expense->id, [
             'description' => 'Attempt to rewrite voided record',
-        ])->assertStatus(409);
+        ])->assertNotFound();
 
         $this->assertSame('Voided expense', $expense->fresh()->description);
         $this->assertDatabaseCount('audit_logs', 1);
@@ -230,6 +231,10 @@ class ExpenseAuditSecurityTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.description', 'Archived expense')
             ->assertJsonPath('data.data.0.void_reason', 'Replaced by corrected record.');
+
+        $this->getJson('/api/expenses/' . $expense->id)
+            ->assertOk()
+            ->assertJsonPath('data.description', 'Archived expense');
     }
 
     public function test_expense_update_records_before_and_after_audit_snapshots(): void

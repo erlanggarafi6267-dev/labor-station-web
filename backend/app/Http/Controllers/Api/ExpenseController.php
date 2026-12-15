@@ -102,11 +102,15 @@ class ExpenseController extends Controller
         ], 201);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
         $expense = Expense::query()
             ->with(['category:id,name', 'user:id,name'])
             ->findOrFail($id);
+
+        if ($expense->voided_at !== null && $request->user()->role?->slug !== 'owner') {
+            abort(404);
+        }
 
         return response()->json([
             'message' => 'Detail pengeluaran berhasil diambil.',
@@ -141,6 +145,10 @@ class ExpenseController extends Controller
                 ->findOrFail($id);
 
             if ($expense->voided_at !== null) {
+                if ($request->user()->role?->slug !== 'owner') {
+                    abort(404);
+                }
+
                 abort(409, 'Pengeluaran yang sudah dibatalkan tidak dapat diubah.');
             }
 
@@ -190,6 +198,10 @@ class ExpenseController extends Controller
                 ->findOrFail($id);
 
             if ($expense->voided_at !== null) {
+                if ($request->user()->role?->slug !== 'owner') {
+                    abort(404);
+                }
+
                 abort(409, 'Pengeluaran ini sudah pernah dibatalkan.');
             }
 

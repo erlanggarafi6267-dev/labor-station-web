@@ -30,7 +30,9 @@ function getApiOrigin(): string {
 }
 
 export function proxy(request: NextRequest) {
-  // A fresh 128-bit UUID-derived nonce is generated for each document request.
+  // Proxy is invoked for matched document routes; the request header context
+  // is forwarded below so Next.js can nonce its own generated scripts.
+  void request;
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const apiOrigin = getApiOrigin();
   const developmentConnectSources = isDevelopment
