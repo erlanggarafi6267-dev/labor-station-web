@@ -407,6 +407,8 @@ class PurchaseOrderController extends Controller
 
     public function approve(Request $request, int $id): JsonResponse
     {
+        $this->authorizeAccess($request, 'purchase_order.approve');
+
         $actorId = (int) $request->user()->id;
 
         $order = DB::transaction(function () use ($actorId, $id): PurchaseOrder {
@@ -461,6 +463,8 @@ class PurchaseOrderController extends Controller
 
     public function cancel(Request $request, int $id): JsonResponse
     {
+        $this->authorizeAccess($request, 'purchase_order.manage');
+
         $actorId = (int) $request->user()->id;
 
         $order = DB::transaction(function () use ($actorId, $id): PurchaseOrder {
