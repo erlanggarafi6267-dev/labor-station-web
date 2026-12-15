@@ -382,4 +382,23 @@ class PurchaseOrderFeatureTest extends TestCase
             'entity_id' => $orderId,
         ]);
     }
+
+    public function test_approve_and_cancel_reject_unauthorized_actor_before_order_lookup(): void
+    {
+        $staff = $this->createUser('po-action-no-permission@example.com');
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->patchJson('/api/purchase-orders/999999/approve')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->patchJson('/api/purchase-orders/999999/cancel')
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
 }
