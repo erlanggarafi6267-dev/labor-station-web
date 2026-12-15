@@ -107,7 +107,10 @@ class InventoryController extends Controller
                 $this->toMilliUnits($initialStock) > 0 &&
                 !$actor->hasPermission('inventory.stock.manage')
             ) {
-                abort(403, 'Kamu tidak memiliki izin untuk mencatat stok awal.');
+                abort(response()->json([
+                    'message' => 'Kamu tidak memiliki izin untuk mencatat stok awal.',
+                    'required_permission' => 'inventory.stock.manage',
+                ], 403));
             }
 
             $ingredient = Ingredient::create([
