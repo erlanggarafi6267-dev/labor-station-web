@@ -142,6 +142,26 @@ class RefundSecurityTest extends TestCase
             ->assertJsonPath('data.amount', 15000)
             ->assertJsonPath('data.method', 'CASH');
 
+        $this->assertEqualsCanonicalizing(
+            [
+                'id',
+                'amount',
+                'method',
+                'reason',
+                'refunded_at',
+                'created_at',
+                'processor',
+            ],
+            array_keys($response->json('data'))
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name'],
+            array_keys($response->json('data.processor'))
+        );
+        $this->assertArrayNotHasKey('transaction_id', $response->json('data'));
+        $this->assertArrayNotHasKey('processed_by', $response->json('data'));
+        $this->assertArrayNotHasKey('email', $response->json('data.processor'));
+
         $this->assertDatabaseHas('refunds', [
             'transaction_id' => $transaction->id,
             'processed_by' => $cashier->id,
@@ -170,6 +190,21 @@ class RefundSecurityTest extends TestCase
             'entity_type' => 'TRANSACTION',
             'entity_id' => $transaction->id,
         ]);
+    }
+
+    public function test_refund_permission_is_checked_before_reason_validation_and_transaction_lookup(): void
+    {
+        $cashier = $this->createCashier('refund-preflight@example.com', false);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions/99999999/refund', [
+                'reason' => '',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
     public function test_refund_is_rejected_for_grabfood_transaction(): void
