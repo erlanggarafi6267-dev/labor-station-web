@@ -454,4 +454,62 @@ class InventoryStockSecurityTest extends TestCase
             ->assertJsonMissingPath('data.data.0.user_id');
     }
 
+
+    public function test_ingredient_list_create_and_update_responses_use_an_explicit_allowlist(): void
+    {
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.view'],
+            ['name' => 'View Inventory']
+        );
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([
+            $viewPermission->id,
+            $managePermission->id,
+        ]);
+
+        $expectedKeys = [
+            'id',
+            'name',
+            'unit',
+            'current_stock',
+            'minimum_stock',
+            'is_active',
+            'created_at',
+            'updated_at',
+        ];
+
+        $listResponse = $this->actingAs($this->staff, 'sanctum')
+            ->getJson('/api/inventory')
+            ->assertOk();
+        $this->assertEqualsCanonicalizing(
+            $expectedKeys,
+            array_keys($listResponse->json('data.data.0'))
+        );
+
+        $createResponse = $this->postJson('/api/inventory', [
+            'name' => 'Oat Milk',
+            'unit' => 'ml',
+            'current_stock' => '0.000',
+            'minimum_stock' => '25.000',
+        ])->assertCreated();
+        $this->assertEqualsCanonicalizing(
+            $expectedKeys,
+            array_keys($createResponse->json('data'))
+        );
+
+        $updateResponse = $this->putJson('/api/inventory/' . $this->ingredient->id, [
+            'name' => 'Coffee Beans Premium',
+            'unit' => 'gram',
+            'minimum_stock' => '12.000',
+            'is_active' => true,
+        ])->assertOk();
+        $this->assertEqualsCanonicalizing(
+            $expectedKeys,
+            array_keys($updateResponse->json('data'))
+        );
+    }
+
 }
