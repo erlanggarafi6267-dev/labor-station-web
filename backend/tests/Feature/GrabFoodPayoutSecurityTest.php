@@ -427,6 +427,20 @@ class GrabFoodPayoutSecurityTest extends TestCase
         $response->assertForbidden();
     }
 
+    public function test_payout_owner_role_is_checked_before_validation_and_transaction_lookup(): void
+    {
+        $staff = $this->createUser('payout-preflight-staff@example.com', 'staff');
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/transactions/99999999/payout', [
+                'platform_deduction' => -1,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
     public function test_guest_cannot_record_grabfood_payout(): void
     {
         $owner = $this->createUser(
