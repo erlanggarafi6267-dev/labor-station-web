@@ -215,7 +215,10 @@ jobs:
             if (scriptSrc.includes("'unsafe-inline'")) {
               throw new Error(`Response ${index}: script-src must not allow unsafe-inline.`);
             }
-            if (!connectSrc.includes("https://api.example.test") || connectSrc.includes("https:")) {
+            if (
+              !connectSrc.includes("https://api.example.test") ||
+              connectSrc.some((source) => source === "https:")
+            ) {
               throw new Error(`Response ${index}: connect-src is not restricted to the configured API origin.`);
             }
             if (!html.includes(`nonce="${nonce}"`)) {
