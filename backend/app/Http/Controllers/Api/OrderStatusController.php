@@ -98,13 +98,69 @@ class OrderStatusController extends Controller
             return $transaction;
         });
 
+        $transaction->load([
+            'items:id,transaction_id,product_id,item_type,temperature,product_name_snapshot,unit_price,quantity,subtotal',
+            'items.product:id,name,sku,image_path',
+            'payment:id,transaction_id,method,amount,reference_number,paid_at',
+            'user:id,name',
+        ]);
+
         return response()->json([
             'message' => 'Status pesanan berhasil diperbarui.',
-            'data' => $transaction->load([
-                'items',
-                'payment',
-                'user:id,name',
-            ]),
+            'data' => $this->transactionPayload($transaction),
         ]);
+    }
+
+    /**
+     * Keep the status endpoint response aligned with the transaction API allowlist.
+     */
+    private function transactionPayload(Transaction $transaction): array
+    {
+        return [
+            'id' => $transaction->id,
+            'invoice_number' => $transaction->invoice_number,
+            'customer_name' => $transaction->customer_name,
+            'sales_channel' => $transaction->sales_channel,
+            'order_status' => $transaction->order_status,
+            'payment_status' => $transaction->payment_status,
+            'subtotal' => $transaction->subtotal,
+            'discount' => $transaction->discount,
+            'total' => $transaction->total,
+            'notes' => $transaction->notes,
+            'completed_at' => $transaction->completed_at?->toISOString(),
+            'cancelled_at' => $transaction->cancelled_at?->toISOString(),
+            'platform_deduction' => $transaction->platform_deduction,
+            'net_payout' => $transaction->net_payout,
+            'payout_status' => $transaction->payout_status,
+            'payout_date' => $transaction->payout_date?->toISOString(),
+            'created_at' => $transaction->created_at?->toISOString(),
+            'updated_at' => $transaction->updated_at?->toISOString(),
+            'items' => $transaction->items->map(fn ($item) => [
+                'id' => $item->id,
+                'item_type' => $item->item_type,
+                'temperature' => $item->temperature,
+                'product_name_snapshot' => $item->product_name_snapshot,
+                'unit_price' => $item->unit_price,
+                'quantity' => $item->quantity,
+                'subtotal' => $item->subtotal,
+                'product' => $item->product ? [
+                    'id' => $item->product->id,
+                    'name' => $item->product->name,
+                    'sku' => $item->product->sku,
+                    'image_path' => $item->product->image_path,
+                ] : null,
+            ])->values(),
+            'payment' => $transaction->payment ? [
+                'id' => $transaction->payment->id,
+                'method' => $transaction->payment->method,
+                'amount' => $transaction->payment->amount,
+                'reference_number' => $transaction->payment->reference_number,
+                'paid_at' => $transaction->payment->paid_at?->toISOString(),
+            ] : null,
+            'user' => $transaction->user ? [
+                'id' => $transaction->user->id,
+                'name' => $transaction->user->name,
+            ] : null,
+        ];
     }
 }
