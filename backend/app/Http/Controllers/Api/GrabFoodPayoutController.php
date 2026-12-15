@@ -18,6 +18,12 @@ class GrabFoodPayoutController extends Controller
      */
     public function store(Request $request, string $id): JsonResponse
     {
+        // Verify persisted Owner role before payout validation or transaction lookup.
+        $preflightActor = User::query()->with('role')->findOrFail($request->user()->id);
+        if ($preflightActor->role?->slug !== 'owner') {
+            abort(403, 'Hanya Owner yang dapat mencatat pencairan GrabFood.');
+        }
+
         $validated = $request->validate([
             'platform_deduction' => [
                 'required',
