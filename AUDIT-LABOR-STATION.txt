@@ -1,4 +1,9 @@
 ﻿==================================================
+CATATAN SNAPSHOT HISTORIS
+==================================================
+File ini mempertahankan hasil inspeksi dari keadaan source yang lebih lama. Cuplikan di bawah dapat merujuk pada implementasi autentikasi dan route yang sudah berubah, termasuk pola bearer token/localStorage. Jangan gunakan file ini sebagai gambaran keadaan repository saat ini. Status terkini, kontrol yang sudah diterapkan, dan release blocker ada di SECURITY.md serta branch audit/financial-reporting-integrity.
+
+==================================================
 AUDIT FRONTEND - API, AUTH, DAN SESSION
 ==================================================
 

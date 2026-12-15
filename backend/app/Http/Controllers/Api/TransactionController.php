@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
@@ -249,6 +250,33 @@ class TransactionController extends Controller
                             ]);
                         }
 
+                        // The catalogue hides products from inactive categories and
+                        // unavailable channels. Enforce the same rules at checkout;
+                        // clients must not be able to bypass them with a crafted ID.
+                        $category = Category::query()
+                            ->lockForUpdate()
+                            ->find($product->category_id);
+
+                        if (!$category || !$category->is_active) {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.product_id" => [
+                                    'Produk berada pada kategori yang tidak aktif.',
+                                ],
+                            ]);
+                        }
+
+                        $availabilityColumn = $validated['sales_channel'] === 'OFFLINE'
+                            ? 'offline_status'
+                            : 'grabfood_status';
+
+                        if ($product->{$availabilityColumn} !== 'AVAILABLE') {
+                            throw ValidationException::withMessages([
+                                "items.{$index}.product_id" => [
+                                    'Produk tidak tersedia untuk channel penjualan ini.',
+                                ],
+                            ]);
+                        }
+
                         /*
                          * VALIDASI PILIHAN SUHU
                          */
@@ -438,7 +466,7 @@ class TransactionController extends Controller
                     ]);
 
             return $transaction;
-            });
+            }, 3);
         } catch (QueryException $exception) {
             // A unique-key collision means another request may have completed
             // this checkout. Re-read only after the failed transaction rolled back.

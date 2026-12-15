@@ -28,7 +28,7 @@ class PermissionSeeder extends Seeder
             ['name' => 'Melihat Pengeluaran', 'slug' => 'expense.view'],
             ['name' => 'Menambah Pengeluaran', 'slug' => 'expense.create'],
             ['name' => 'Mengubah Pengeluaran', 'slug' => 'expense.update'],
-            ['name' => 'Menghapus Pengeluaran', 'slug' => 'expense.delete'],
+            ['name' => 'Membatalkan Pengeluaran', 'slug' => 'expense.delete'],
 
             ['name' => 'Melihat Audit Log', 'slug' => 'audit.view'],
             ['name' => 'Mengatur Permission Pengguna', 'slug' => 'permission.manage'],

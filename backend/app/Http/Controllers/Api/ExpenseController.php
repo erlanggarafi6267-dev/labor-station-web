@@ -19,9 +19,18 @@ class ExpenseController extends Controller
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
             'search' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:active,voided,all'],
         ]);
 
+        $status = $validated['status'] ?? 'active';
+
+        if ($status !== 'active' && $request->user()->role?->slug !== 'owner') {
+            abort(403, 'Hanya Owner yang dapat melihat pengeluaran yang dibatalkan.');
+        }
+
         $expenses = Expense::query()
+            ->when($status === 'active', fn ($query) => $query->whereNull('voided_at'))
+            ->when($status === 'voided', fn ($query) => $query->whereNotNull('voided_at'))
             ->with(['category:id,name', 'user:id,name'])
             ->when(
                 !empty($validated['category_id']),
@@ -59,7 +68,7 @@ class ExpenseController extends Controller
             'expense_category_id' => ['required', 'integer', 'exists:expense_categories,id'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
-            'expense_date' => ['required', 'date'],
+            'expense_date' => ['required', 'date', 'before_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -93,11 +102,15 @@ class ExpenseController extends Controller
         ], 201);
     }
 
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
         $expense = Expense::query()
             ->with(['category:id,name', 'user:id,name'])
             ->findOrFail($id);
+
+        if ($expense->voided_at !== null && $request->user()->role?->slug !== 'owner') {
+            abort(404);
+        }
 
         return response()->json([
             'message' => 'Detail pengeluaran berhasil diambil.',
@@ -116,7 +129,7 @@ class ExpenseController extends Controller
             ],
             'description' => ['sometimes', 'required', 'string', 'max:255'],
             'amount' => ['sometimes', 'required', 'integer', 'min:1', 'max:' . PHP_INT_MAX],
-            'expense_date' => ['sometimes', 'required', 'date'],
+            'expense_date' => ['sometimes', 'required', 'date', 'before_or_equal:today'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
@@ -130,6 +143,14 @@ class ExpenseController extends Controller
             $expense = Expense::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
+
+            if ($expense->voided_at !== null) {
+                if ($request->user()->role?->slug !== 'owner') {
+                    abort(404);
+                }
+
+                abort(409, 'Pengeluaran yang sudah dibatalkan tidak dapat diubah.');
+            }
 
             $before = $this->auditSnapshot($expense);
 
@@ -167,25 +188,57 @@ class ExpenseController extends Controller
 
     public function destroy(Request $request, string $id): JsonResponse
     {
-        DB::transaction(function () use ($id, $request) {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $expense = DB::transaction(function () use ($id, $request, $validated) {
             $expense = Expense::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
 
+            if ($expense->voided_at !== null) {
+                if ($request->user()->role?->slug !== 'owner') {
+                    abort(404);
+                }
+
+                abort(409, 'Pengeluaran ini sudah pernah dibatalkan.');
+            }
+
             $before = $this->auditSnapshot($expense);
+
+            // Keep the original accounting record intact. Voiding removes it
+            // from active totals without destroying the evidence.
+            $expense->forceFill([
+                'voided_at' => now(),
+                'voided_by' => $request->user()->id,
+                'void_reason' => isset($validated['reason']) && trim($validated['reason']) !== ''
+                    ? trim($validated['reason'])
+                    : null,
+            ])->save();
+
+            $expense->refresh();
 
             $this->writeAuditLog(
                 $request,
-                'DELETE_EXPENSE',
+                'VOID_EXPENSE',
                 $expense,
-                ['before' => $before]
+                [
+                    'before' => $before,
+                    'after' => $this->auditSnapshot($expense),
+                ]
             );
 
-            $expense->delete();
+            return $expense;
         });
 
         return response()->json([
-            'message' => 'Pengeluaran berhasil dihapus.',
+            'message' => 'Pengeluaran dibatalkan. Data asli tetap disimpan untuk audit.',
+            'data' => $expense->only([
+                'id',
+                'voided_at',
+                'void_reason',
+            ]),
         ]);
     }
 
@@ -198,6 +251,9 @@ class ExpenseController extends Controller
             'amount' => $expense->amount,
             'expense_date' => $expense->expense_date?->toDateString(),
             'notes' => $expense->notes,
+            'voided_at' => $expense->voided_at?->toISOString(),
+            'voided_by' => $expense->voided_by,
+            'void_reason' => $expense->void_reason,
         ];
     }
 

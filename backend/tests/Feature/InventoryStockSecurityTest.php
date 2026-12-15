@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\StockMovement;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -155,8 +156,7 @@ class InventoryStockSecurityTest extends TestCase
                 'reason' => 'Waste recorded after stock count',
             ])
             ->assertCreated();
-
-        $movement = \App\Models\StockMovement::query()->firstOrFail();
+        $movement = StockMovement::query()->firstOrFail();
 
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $this->staff->id,
@@ -266,6 +266,163 @@ class InventoryStockSecurityTest extends TestCase
             'stock_before' => '100.000',
             'stock_after' => '100.001',
         ]);
+    }
+
+
+    public function test_stock_idempotency_keys_are_isolated_between_users(): void
+    {
+        $secondUser = User::factory()->create([
+            'role_id' => $this->staff->role_id,
+        ]);
+        $permission = Permission::where('slug', 'inventory.stock.manage')->firstOrFail();
+        $secondUser->permissions()->attach($permission->id);
+
+        $key = '123e4567-e89b-42d3-a456-426614174016';
+        $payload = [
+            'type' => 'IN',
+            'quantity' => '2.000',
+            'reason' => 'User-scoped idempotency test',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->actingAs($secondUser, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->assertSame('104.000', $this->ingredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 2);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 2);
+        $this->assertDatabaseCount('audit_logs', 2);
+    }
+
+    public function test_stock_idempotency_key_is_bound_to_the_target_ingredient(): void
+    {
+        $secondIngredient = Ingredient::create([
+            'name' => 'Milk',
+            'unit' => 'ml',
+            'current_stock' => '50.000',
+            'minimum_stock' => '5.000',
+            'is_active' => true,
+        ]);
+
+        $key = '123e4567-e89b-42d3-a456-426614174017';
+        $payload = [
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'reason' => 'Ingredient-bound idempotency test',
+        ];
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', $payload)
+            ->assertCreated();
+
+        $this->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/inventory/' . $secondIngredient->id . '/movements', $payload)
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH');
+
+        $this->assertSame('101.000', $this->ingredient->fresh()->current_stock);
+        $this->assertSame('50.000', $secondIngredient->fresh()->current_stock);
+        $this->assertDatabaseCount('stock_movements', 1);
+        $this->assertDatabaseCount('stock_movement_idempotency_keys', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+
+    public function test_stock_adjustment_can_correct_inventory_to_zero(): void
+    {
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174018')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'ADJUSTMENT',
+                'quantity' => '0.000',
+                'reason' => 'Physical stock count confirms zero remaining.',
+            ])
+            ->assertCreated()
+            ->assertHeader('Idempotency-Replayed', 'false');
+
+        $this->assertSame('0.000', $this->ingredient->fresh()->current_stock);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $this->ingredient->id,
+            'user_id' => $this->staff->id,
+            'type' => 'ADJUSTMENT',
+            'quantity' => '0.000',
+            'stock_before' => '100.000',
+            'stock_after' => '0.000',
+        ]);
+
+        $movement = StockMovement::query()->firstOrFail();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $this->staff->id,
+            'action' => 'RECORD_STOCK_MOVEMENT',
+            'entity_id' => $movement->id,
+        ]);
+    }
+
+
+    public function test_master_inventory_permission_cannot_set_positive_opening_stock_without_stock_permission(): void
+    {
+        $stockPermission = Permission::where('slug', 'inventory.stock.manage')->firstOrFail();
+        $this->staff->permissions()->detach($stockPermission->id);
+
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->attach($managePermission->id);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => 'Milk Opening Stock',
+                'unit' => 'ml',
+                'current_stock' => '250.000',
+                'minimum_stock' => '50.000',
+            ])
+            ->assertForbidden()
+            ->assertJsonPath('required_permission', 'inventory.stock.manage');
+
+        $this->assertDatabaseCount('ingredients', 1);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_master_inventory_permission_can_create_ingredient_with_zero_opening_stock(): void
+    {
+        $stockPermission = Permission::where('slug', 'inventory.stock.manage')->firstOrFail();
+        $this->staff->permissions()->detach($stockPermission->id);
+
+        $managePermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.manage'],
+            ['name' => 'Manage Inventory']
+        );
+        $this->staff->permissions()->attach($managePermission->id);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->postJson('/api/inventory', [
+                'name' => 'Empty Milk',
+                'unit' => 'ml',
+                'current_stock' => '0.000',
+                'minimum_stock' => '50.000',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.current_stock', '0.000');
+
+        $this->assertDatabaseHas('ingredients', [
+            'name' => 'Empty Milk',
+            'current_stock' => '0.000',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 1);
     }
 
 }

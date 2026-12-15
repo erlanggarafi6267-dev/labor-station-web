@@ -100,10 +100,8 @@ async function getCsrfToken(): Promise<string> {
     const navigation = [
     { label: "Dashboard", icon: "▦", href: "/dashboard" },
     { label: "Transaksi", icon: "▤", href: "/dashboard/transactions" },
-    { label: "Produk", icon: "◈", href: "/dashboard/products" },
+    { label: "Riwayat Transaksi", icon: "◷", href: "/dashboard/history" },
     { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
-    { label: "Pengeluaran", icon: "◉", href: "/dashboard/expenses" },
-    { label: "Laporan", icon: "▥", href: "/dashboard/reports" },
     { label: "Audit Log", icon: "◷", href: "/dashboard/activity" },
     ];
 
