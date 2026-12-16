@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -110,6 +112,7 @@ class FinancialAuditTrailTest extends TestCase
             'metadata->net_payout' => 8500,
         ]);
     }
+
     private function createExpenseCategory(): ExpenseCategory
     {
         return ExpenseCategory::create([
