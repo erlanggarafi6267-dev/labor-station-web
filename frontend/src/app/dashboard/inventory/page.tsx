@@ -302,9 +302,16 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    if (token()) {
-      refreshData();
-    }
+    if (!token()) return;
+
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void refreshData();
+    });
+
+    return () => {
+      active = false;
+    };
   }, [refreshData]);
 
   // =====================================================
