@@ -30,6 +30,9 @@ jobs:
 
       - name: Update affected Symfony components within project constraints
         run: composer update symfony/error-handler symfony/http-foundation symfony/http-kernel symfony/mailer symfony/mime symfony/routing --with-all-dependencies --no-interaction --prefer-dist
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 
       - name: Validate dependency manifest and lock
         run: composer validate --strict
