@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
+use App\Models\AuditLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class OrderStatusController extends Controller
             ],
         ]);
 
-        $transaction = DB::transaction(function () use ($validated, $id) {
+        $transaction = DB::transaction(function () use ($validated, $id, $request) {
 
             $transaction = Transaction::query()
                 ->lockForUpdate()
@@ -81,6 +82,19 @@ class OrderStatusController extends Controller
             }
 
             $transaction->update($updates);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'ORDER_STATUS_CHANGED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'from' => $currentStatus,
+                    'to' => $newStatus,
+                ],
+                'created_at' => now(),
+            ]);
 
             return $transaction;
         });
