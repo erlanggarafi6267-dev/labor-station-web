@@ -3,6 +3,20 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+// Production PostgreSQL must authenticate the server certificate and hostname.
+// Do not permit an environment override to silently downgrade to encryption-only
+// (require), opportunistic TLS (prefer), or plaintext (disable).
+$pgsqlSslMode = env(
+    'DB_SSLMODE',
+    env('APP_ENV') === 'production' ? 'verify-full' : 'prefer'
+);
+
+if (env('APP_ENV') === 'production' && $pgsqlSslMode !== 'verify-full') {
+    throw new \RuntimeException(
+        'Production PostgreSQL requires DB_SSLMODE=verify-full and a trusted provider CA.'
+    );
+}
+
 return [
 
     /*
@@ -98,10 +112,7 @@ return [
             'search_path' => 'public',
             // Verify both TLS encryption and the database server identity in production.
             // The provider CA must be trusted by libpq for verify-full to succeed.
-            'sslmode' => env(
-                'DB_SSLMODE',
-                env('APP_ENV') === 'production' ? 'verify-full' : 'prefer'
-            ),
+            'sslmode' => $pgsqlSslMode,
         ],
 
         'sqlsrv' => [
