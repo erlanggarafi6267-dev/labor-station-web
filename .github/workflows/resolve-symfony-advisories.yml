@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   update-symfony-security-patches:
@@ -19,7 +19,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: false
+          persist-credentials: true
 
       - name: Setup PHP
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
@@ -29,10 +29,22 @@ jobs:
           coverage: none
 
       - name: Update affected Symfony components within project constraints
-        run: composer update symfony/error-handler symfony/http-foundation symfony/http-kernel symfony/mailer symfony/mime symfony/routing --with-all-dependencies --no-interaction --prefer-dist
+        run: composer update symfony/error-handler symfony/http-foundation symfony/http-kernel symfony/mailer symfony/mime symfony/routing --with-all-dependencies --no-interaction --prefer-dist --no-scripts --no-plugins
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+      - name: Commit reviewed dependency lock update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/composer.lock
+          if git diff --cached --quiet; then
+            echo "No dependency lock changes."
+          else
+            git commit -m "fix(deps): patch Symfony security advisories"
+            git push origin HEAD:refs/heads/fix/resolve-symfony-advisories
+          fi
 
       - name: Validate dependency manifest and lock
         run: composer validate --strict
