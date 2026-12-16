@@ -731,4 +731,19 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
+    public function test_product_catalog_enforces_persisted_permission_without_route_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-catalog-preflight@example.com'
+        );
+
+        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson('/api/products?sales_channel=INVALID')
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
