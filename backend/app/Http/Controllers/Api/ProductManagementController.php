@@ -26,6 +26,8 @@ class ProductManagementController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeProductAccess($request, ['product.view']);
+
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
             'category_id' => [
@@ -96,8 +98,10 @@ class ProductManagementController extends Controller
     /**
      * Detail produk, termasuk produk yang diarsipkan.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
+        $this->authorizeProductAccess($request, ['product.view']);
+
         $product = Product::withTrashed()
             ->with([
                 'category',
@@ -116,6 +120,8 @@ class ProductManagementController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeProductAccess($request, ['product.create']);
+
         $validated = $request->validate([
             'category_id' => [
                 'required',
@@ -285,6 +291,10 @@ class ProductManagementController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
         $allowedFields = [
             'category_id',
             'name',
@@ -311,15 +321,6 @@ class ProductManagementController extends Controller
             $allowedFields
         );
 
-        if (!empty($unknownFields)) {
-            return response()->json([
-                'message' => 'Request mengandung field yang tidak diizinkan.',
-                'errors' => [
-                    'fields' => array_values($unknownFields),
-                ],
-            ], 422);
-        }
-
         $permissionChecks = [];
 
         if ($request->hasAny([
@@ -345,13 +346,31 @@ class ProductManagementController extends Controller
             $permissionChecks[] = 'product.status.update';
         }
 
-        foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
-                return response()->json([
-                    'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
-                    'required_permission' => $permission,
-                ], 403);
+        if (empty($permissionChecks)) {
+            $hasAnyProductPermission = collect([
+                'product.update',
+                'product.price.update',
+                'product.status.update',
+            ])->contains(fn (string $permission): bool => $preflightActor->hasPermission($permission));
+
+            if (!$hasAnyProductPermission) {
+                abort(403, 'Kamu tidak memiliki izin untuk melakukan perubahan produk.');
             }
+        }
+
+        foreach (array_unique($permissionChecks) as $permission) {
+            if (!$preflightActor->hasPermission($permission)) {
+                abort(403, 'Kamu tidak memiliki izin untuk melakukan perubahan ini.');
+            }
+        }
+
+        if (!empty($unknownFields)) {
+            return response()->json([
+                'message' => 'Request mengandung field yang tidak diizinkan.',
+                'errors' => [
+                    'fields' => array_values($unknownFields),
+                ],
+            ], 422);
         }
 
         if (empty($permissionChecks)) {
@@ -661,6 +680,26 @@ class ProductManagementController extends Controller
         return response()->json([
             'message' => 'Produk berhasil diarsipkan.',
         ]);
+    }
+
+    /**
+     * Verify persisted permissions before validation or resource lookup.
+     *
+     * @param array<int, string> $permissions
+     */
+    private function authorizeProductAccess(Request $request, array $permissions): User
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        foreach ($permissions as $permission) {
+            if (!$actor->hasPermission($permission)) {
+                abort(403, 'Kamu tidak memiliki izin untuk melakukan tindakan ini.');
+            }
+        }
+
+        return $actor;
     }
 
     /**
