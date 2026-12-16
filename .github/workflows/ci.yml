@@ -1,0 +1,407 @@
+name: LABOR_STATION CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - security/rbac-permission-management
+      - fix/email-validator-dependency-clean
+      - integration/supplier-stock-receiving
+      - integration/purchase-orders
+
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'fix/**'
+      - 'security/**'
+      - 'integration/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: labor-station-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests (PHPUnit / SQLite, PHP ${{ matrix.php-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.4', '8.5']
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
+          coverage: none
+
+      - name: Validate Composer configuration
+        run: composer validate --strict
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+      - name: Verify production PostgreSQL TLS cannot be downgraded
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=disable SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=https://app.example.com php artisan config:cache > /tmp/production-db-tls-reject.log 2>&1; then
+            echo "Production config unexpectedly accepted DB_SSLMODE=disable."
+            exit 1
+          fi
+
+          grep -q "Production PostgreSQL requires DB_SSLMODE=verify-full" /tmp/production-db-tls-reject.log
+
+          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=https://app.example.com php artisan config:cache
+          php artisan config:clear
+
+      - name: Audit PHP dependencies
+        run: composer audit --locked
+
+      - name: Run backend test suite
+        run: vendor/bin/phpunit --display-warnings
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+  backend-postgresql:
+    name: Backend migrations and audit ledger (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: labor_station_ci
+          POSTGRES_USER: labor_station_ci
+          POSTGRES_PASSWORD: ci-only-postgres-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labor_station_ci -d labor_station_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_pgsql, pgsql, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
+          coverage: none
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+      - name: Run migrations against PostgreSQL
+        run: php artisan migrate --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify purchase order migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --step=1 --force
+          php artisan migrate --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify supplier invoice identity migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_02_000006_add_supplier_invoice_identity_constraint.php --force
+          php artisan migrate --path=database/migrations/2026_12_02_000006_add_supplier_invoice_identity_constraint.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify payment channel trigger migration rollback and reapply
+        run: |
+          php artisan migrate:rollback --path=database/migrations/2026_12_02_000001_enforce_payment_channel_consistency.php --force
+          php artisan migrate --path=database/migrations/2026_12_02_000001_enforce_payment_channel_consistency.php --force
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_DEBUG: 'false'
+          APP_URL: http://localhost
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: labor_station_ci
+          DB_USERNAME: labor_station_ci
+          DB_PASSWORD: ci-only-postgres-password
+          DB_SSLMODE: disable
+          SESSION_DRIVER: array
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: log
+
+      - name: Verify PostgreSQL audit log append-only trigger
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata, created_at) VALUES (NULL, 'CI_APPEND_ONLY_VERIFY', 'CI', NULL, '{}'::jsonb, NOW());"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE audit_logs SET action = 'ALTERED' WHERE action = 'CI_APPEND_ONLY_VERIFY';" > /tmp/audit-update-check.log 2>&1; then
+            echo "Audit log UPDATE unexpectedly succeeded."
+            exit 1
+          fi
+
+          grep -q "Audit logs are immutable" /tmp/audit-update-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "DELETE FROM audit_logs WHERE action = 'CI_APPEND_ONLY_VERIFY';" > /tmp/audit-delete-check.log 2>&1; then
+            echo "Audit log DELETE unexpectedly succeeded."
+            exit 1
+          fi
+
+          grep -q "Audit logs are immutable" /tmp/audit-delete-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "TRUNCATE TABLE audit_logs;" > /tmp/audit-truncate-check.log 2>&1; then
+            echo "Audit log TRUNCATE unexpectedly succeeded."
+            exit 1
+          fi
+
+          grep -q "Audit logs are immutable" /tmp/audit-truncate-check.log
+
+      - name: Verify PostgreSQL financial and stock check constraints
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+        run: |
+          set -euo pipefail
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO ingredients (name, unit, current_stock, minimum_stock, is_active, created_at, updated_at) VALUES ('CI_NEGATIVE_STOCK_VERIFY', 'unit', -1, 0, true, NOW(), NOW());" > /tmp/stock-check.log 2>&1; then
+            echo "Negative ingredient stock unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "ingredients_stock_non_negative_check" /tmp/stock-check.log
+
+          USER_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO users (name, email, password, created_at, updated_at) VALUES ('CI Payout Integrity', 'ci-payout-integrity@example.test', 'ci-only-password', NOW(), NOW()) RETURNING id;")
+
+          TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, payout_status, created_at, updated_at) VALUES ('CI-PAYOUT-INTEGRITY', ${USER_ID}, 'GRABFOOD', 'COMPLETED', 'PAID', 50000, 0, 50000, 'PENDING', NOW(), NOW()) RETURNING id;")
+
+          CASH_TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-CASH-INTEGRITY', ${USER_ID}, 'OFFLINE', 'NEW', 'UNPAID', 50000, 0, 50000, NOW(), NOW()) RETURNING id;")
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 5000, net_payout = 45000, payout_status = 'PAID_OUT' WHERE id = ${TRANSACTION_ID};"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET platform_deduction = 50001, net_payout = -1 WHERE id = ${TRANSACTION_ID};" > /tmp/payout-check.log 2>&1; then
+            echo "Inconsistent payout amounts unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_payout_amounts_consistent_check" /tmp/payout-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${CASH_TRANSACTION_ID}, 'CASH', 50000, 60000, 999, NOW(), NOW(), NOW());" > /tmp/cash-change-check.log 2>&1; then
+            echo "CASH payment with an inconsistent change amount unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "payments_amount_and_cash_consistent_check" /tmp/cash-change-check.log
+
+          psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${CASH_TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());"
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, NULL, 'INVALID', NULL, 'CI invalid item type', 1000, 1, 1000, NOW(), NOW());" > /tmp/item-type-check.log 2>&1; then
+            echo "Invalid transaction item type unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transaction_items_item_type_check" /tmp/item-type-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO transaction_items (transaction_id, product_id, item_type, temperature, product_name_snapshot, unit_price, quantity, subtotal, created_at, updated_at) VALUES (${TRANSACTION_ID}, NULL, 'MANUAL', 'WARM', 'CI invalid item temperature', 1000, 1, 1000, NOW(), NOW());" > /tmp/item-temperature-check.log 2>&1; then
+            echo "Invalid transaction item temperature unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transaction_items_temperature_check" /tmp/item-temperature-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET order_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/order-status-check.log 2>&1; then
+            echo "Invalid order status unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_order_status_check" /tmp/order-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET sales_channel = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/sales-channel-check.log 2>&1; then
+            echo "Invalid sales channel unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_sales_channel_check" /tmp/sales-channel-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET payment_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/payment-status-check.log 2>&1; then
+            echo "Invalid payment status unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_payment_status_check" /tmp/payment-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET payout_status = 'INVALID' WHERE id = ${TRANSACTION_ID};" > /tmp/payout-status-check.log 2>&1; then
+            echo "Invalid payout status unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "transactions_payout_status_check" /tmp/payout-status-check.log
+
+          CATEGORY_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO categories (name, slug, is_active, created_at, updated_at) VALUES ('CI State Integrity', 'ci-state-integrity', true, NOW(), NOW()) RETURNING id;")
+
+          PRODUCT_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO products (category_id, name, slug, sku, is_active, offline_status, grabfood_status, created_at, updated_at) VALUES (${CATEGORY_ID}, 'CI State Product', 'ci-state-product', 'CI-STATE-001', true, 'AVAILABLE', 'AVAILABLE', NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE products SET offline_status = 'INVALID' WHERE id = ${PRODUCT_ID};" > /tmp/product-status-check.log 2>&1; then
+            echo "Invalid product availability unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "products_offline_status_check" /tmp/product-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE products SET grabfood_status = 'INVALID' WHERE id = ${PRODUCT_ID};" > /tmp/product-grabfood-status-check.log 2>&1; then
+            echo "Invalid GrabFood product availability unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "products_grabfood_status_check" /tmp/product-grabfood-status-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO product_prices (product_id, sales_channel, price, is_active, created_at, updated_at) VALUES (${PRODUCT_ID}, 'INVALID', 1000, true, NOW(), NOW());" > /tmp/product-price-channel-check.log 2>&1; then
+            echo "Invalid product price channel unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "product_prices_sales_channel_check" /tmp/product-price-channel-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, cash_received, change_amount, paid_at, created_at, updated_at) VALUES (${TRANSACTION_ID}, 'CASH', 50000, 60000, 10000, NOW(), NOW(), NOW());" > /tmp/grabfood-cash-method-check.log 2>&1; then
+            echo "Offline CASH payment for GrabFood transaction unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "Payment method is incompatible with transaction sales channel" /tmp/grabfood-cash-method-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, paid_at, created_at, updated_at) VALUES (${CASH_TRANSACTION_ID}, 'GRAB_PLATFORM', 50000, NOW(), NOW(), NOW());" > /tmp/offline-grab-platform-method-check.log 2>&1; then
+            echo "GRAB_PLATFORM payment for OFFLINE transaction unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "Payment method is incompatible with transaction sales channel" /tmp/offline-grab-platform-method-check.log
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "UPDATE transactions SET sales_channel = 'GRABFOOD' WHERE id = ${CASH_TRANSACTION_ID};" > /tmp/transaction-channel-payment-check.log 2>&1; then
+            echo "Transaction sales channel changed to conflict with its existing CASH payment."
+            exit 1
+          fi
+
+          grep -q "Transaction sales channel is incompatible with existing payment method" /tmp/transaction-channel-payment-check.log
+
+          PAYMENT_TRANSACTION_ID=$(psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -Atq -v ON_ERROR_STOP=1 -c "INSERT INTO transactions (invoice_number, user_id, sales_channel, order_status, payment_status, subtotal, discount, total, created_at, updated_at) VALUES ('CI-PAYMENT-METHOD-INTEGRITY', ${USER_ID}, 'OFFLINE', 'NEW', 'UNPAID', 1000, 0, 1000, NOW(), NOW()) RETURNING id;")
+
+          if psql -h 127.0.0.1 -p 5432 -U labor_station_ci -d labor_station_ci -v ON_ERROR_STOP=1 -c "INSERT INTO payments (transaction_id, method, amount, paid_at, created_at, updated_at) VALUES (${PAYMENT_TRANSACTION_ID}, 'INVALID', 1000, NOW(), NOW(), NOW());" > /tmp/payment-method-check.log 2>&1; then
+            echo "Invalid payment method unexpectedly persisted."
+            exit 1
+          fi
+
+          grep -q "payments_method_check" /tmp/payment-method-check.log
+
+  frontend:
+    name: Frontend lint, typecheck and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript checks
+        run: npx tsc --noEmit
+
+      - name: Build frontend
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: https://api.example.com/api
