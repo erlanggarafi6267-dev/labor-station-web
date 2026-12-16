@@ -290,7 +290,16 @@ async function getCsrfToken(): Promise<string> {
     }, [page, search, dateFrom, dateTo, action]);
 
     useEffect(() => {
-        if (user) fetchLogs();
+        if (!user) return;
+
+        let active = true;
+        queueMicrotask(() => {
+            if (active) void fetchLogs();
+        });
+
+        return () => {
+            active = false;
+        };
     }, [user, fetchLogs]);
 
     function handleSearch(event: FormEvent<HTMLFormElement>) {
