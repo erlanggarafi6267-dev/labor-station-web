@@ -110,4 +110,85 @@ class FinancialAuditTrailTest extends TestCase
             'metadata->net_payout' => 8500,
         ]);
     }
+    private function createExpenseCategory(): ExpenseCategory
+    {
+        return ExpenseCategory::create([
+            'name' => 'Operational',
+            'slug' => 'operational',
+            'description' => 'Operational costs',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_expense_creation_writes_audit_record_atomically(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+
+        $response = $this->postJson('/api/expenses', [
+            'expense_category_id' => $category->id,
+            'description' => 'Electricity',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ])->assertCreated();
+
+        $expenseId = $response->json('data.id');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'EXPENSE_CREATED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expenseId,
+            'metadata->amount' => 250000,
+        ]);
+    }
+
+    public function test_expense_update_writes_before_and_after_values(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => User::query()->firstOrFail()->id,
+            'description' => 'Electricity',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ]);
+
+        $this->putJson("/api/expenses/{$expense->id}", [
+            'amount' => 275000,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'EXPENSE_UPDATED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expense->id,
+            'metadata->before->amount' => 250000,
+            'metadata->after->amount' => 275000,
+        ]);
+    }
+
+    public function test_expense_deletion_keeps_audit_record_after_record_is_removed(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => User::query()->firstOrFail()->id,
+            'description' => 'Electricity',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ]);
+
+        $this->deleteJson("/api/expenses/{$expense->id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('expenses', ['id' => $expense->id]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'EXPENSE_DELETED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expense->id,
+            'metadata->amount' => 250000,
+        ]);
+    }
+
 }
