@@ -113,6 +113,47 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+
+    public function test_transaction_creation_writes_audit_record_within_the_creation_flow(): void
+    {
+        $this->authenticateOwner();
+
+        $response = $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'customer_name' => 'Audit Test Customer',
+            'items' => [
+                [
+                    'item_type' => 'MANUAL',
+                    'name' => 'Manual Test Item',
+                    'unit_price' => 5000,
+                    'quantity' => 2,
+                ],
+            ],
+        ])->assertCreated();
+
+        $transactionId = $response->json('data.id');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transactionId,
+            'total' => 10000,
+        ]);
+
+        $this->assertDatabaseHas('transaction_items', [
+            'transaction_id' => $transactionId,
+            'item_type' => 'MANUAL',
+            'quantity' => 2,
+            'subtotal' => 10000,
+        ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transactionId,
+            'metadata->item_count' => 1,
+            'metadata->total' => 10000,
+        ]);
+    }
+
     private function createExpenseCategory(): ExpenseCategory
     {
         return ExpenseCategory::create([
