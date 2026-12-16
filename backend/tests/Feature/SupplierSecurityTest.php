@@ -373,4 +373,46 @@ class SupplierSecurityTest extends TestCase
 
         $this->assertDatabaseCount('suppliers', 0);
     }
+
+    public function test_supplier_mutations_deny_before_validation_and_lookup_when_route_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser('supplier-preflight-denied@example.com');
+        $supplier = Supplier::create([
+            'name' => 'Existing Supplier',
+            'is_active' => true,
+            'created_by' => $staff->id,
+        ]);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/suppliers', [
+                'name' => '',
+                'email' => 'not-an-email',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson('/api/suppliers/999999', [
+                'name' => '',
+                'email' => 'not-an-email',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->patchJson('/api/suppliers/999999/status', [
+                'is_active' => 'not-a-boolean',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('suppliers', 1);
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $supplier->id,
+            'name' => 'Existing Supplier',
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
