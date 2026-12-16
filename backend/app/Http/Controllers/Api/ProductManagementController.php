@@ -360,7 +360,10 @@ class ProductManagementController extends Controller
 
         foreach (array_unique($permissionChecks) as $permission) {
             if (!$preflightActor->hasPermission($permission)) {
-                abort(403, 'Kamu tidak memiliki izin untuk melakukan perubahan ini.');
+                return response()->json([
+                    'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
+                    'required_permission' => $permission,
+                ], 403);
             }
         }
 
