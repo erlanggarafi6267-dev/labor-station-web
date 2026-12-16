@@ -96,9 +96,11 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
+            // Verify both TLS encryption and the database server identity in production.
+            // The provider CA must be trusted by libpq for verify-full to succeed.
             'sslmode' => env(
                 'DB_SSLMODE',
-                env('APP_ENV') === 'production' ? 'require' : 'prefer'
+                env('APP_ENV') === 'production' ? 'verify-full' : 'prefer'
             ),
         ],
 
