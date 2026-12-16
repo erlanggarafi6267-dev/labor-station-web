@@ -226,6 +226,7 @@ class ProductManagementAuthorizationTest extends TestCase
             'staff',
             'staff-unknown@example.com'
         );
+        $this->grantPermission($user, 'product.update');
 
         $product = $this->createProduct();
 
