@@ -56,3 +56,32 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+
+## Secure production Owner bootstrap
+
+The generic `DatabaseSeeder` creates only canonical roles and permissions. It does not create demo accounts or a default Owner.
+
+For a first production deployment, perform the bootstrap in a restricted deployment job **before starting application workers**:
+
+1. Inject `OWNER_SEED_NAME`, `OWNER_SEED_EMAIL`, and `OWNER_SEED_PASSWORD` from the deployment secret manager into that job only. Never put real values in Git, `.env.example`, build arguments, or logs.
+2. Clear any previously cached configuration, then seed canonical reference data:
+   ```bash
+   php artisan config:clear
+   php artisan db:seed --class=DatabaseSeeder --force
+   ```
+3. Run the Owner seeder with the three secret variables available only to this command:
+   ```bash
+   OWNER_SEED_NAME="$OWNER_SEED_NAME" \
+   OWNER_SEED_EMAIL="$OWNER_SEED_EMAIL" \
+   OWNER_SEED_PASSWORD="$OWNER_SEED_PASSWORD" \
+   php artisan db:seed --class=OwnerSeeder --force
+   ```
+4. Remove the bootstrap variables from the deployment job environment and secret injection scope. Only then build the normal runtime configuration cache:
+   ```bash
+   unset OWNER_SEED_NAME OWNER_SEED_EMAIL OWNER_SEED_PASSWORD
+   php artisan config:cache
+   ```
+5. Confirm the Owner can sign in through the normal authentication flow, then revoke/remove the one-time bootstrap secret from the deployment secret manager.
+
+Do not run the Owner seeder as part of routine deployments. It intentionally refuses missing/invalid bootstrap values, never resets an existing Owner password, and never promotes an existing non-Owner account. The password must be 16–72 bytes because the configured password has to fit the bcrypt input limit.
