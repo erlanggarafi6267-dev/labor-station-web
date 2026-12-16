@@ -294,7 +294,7 @@ export default function InventoryPage() {
         return;
       }
 
-      setUserName(user.name || "Owner");
+      queueMicrotask(() => setUserName(user.name || "Owner"));
     } catch {
       localStorage.removeItem("labor_station_user");
       window.location.replace("/");
