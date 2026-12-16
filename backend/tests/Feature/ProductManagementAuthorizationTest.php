@@ -704,7 +704,7 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         );
         $product = $this->createProduct();
 
-        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($user, 'sanctum')
             ->getJson('/api/owner/products?status=not-a-valid-status')
             ->assertForbidden();
@@ -739,7 +739,7 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
             'staff-product-catalog-preflight@example.com'
         );
 
-        $this->withoutMiddleware(\\App\\Http\\Middleware\\EnsureUserHasPermission::class)
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
             ->actingAs($user, 'sanctum')
             ->getJson('/api/products?sales_channel=INVALID')
             ->assertForbidden();
