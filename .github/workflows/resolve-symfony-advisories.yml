@@ -1,0 +1,47 @@
+name: Resolve Symfony security advisories
+
+on:
+  push:
+    branches:
+      - fix/resolve-symfony-advisories
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-symfony-security-patches:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, ctype, fileinfo, json, openssl, tokenizer, xml
+          coverage: none
+
+      - name: Update affected Symfony components within project constraints
+        run: composer update symfony/error-handler symfony/http-foundation symfony/http-kernel symfony/mailer symfony/mime symfony/routing --with-all-dependencies --no-interaction --prefer-dist
+
+      - name: Validate dependency manifest and lock
+        run: composer validate --strict
+
+      - name: Audit updated dependency lock
+        run: composer audit --locked
+
+      - name: Upload generated lock file for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: composer-lock-symfony-security-update
+          path: backend/composer.lock
+          if-no-files-found: error
+          retention-days: 3
