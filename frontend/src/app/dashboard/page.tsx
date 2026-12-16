@@ -245,9 +245,16 @@ const fetchDashboard = useCallback(async () => {
 }, [period]);
 
     useEffect(() => {
-        if (user) {
-        fetchDashboard();
-        }
+        if (!user) return;
+
+        let active = true;
+        queueMicrotask(() => {
+          if (active) void fetchDashboard();
+        });
+
+        return () => {
+          active = false;
+        };
     }, [user, fetchDashboard]);
 
 async function handleLogout() {

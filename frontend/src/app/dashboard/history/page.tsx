@@ -273,7 +273,14 @@ export default function TransactionHistoryPage() {
   ]);
 
   useEffect(() => {
-    void fetchTransactions();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchTransactions();
+    });
+
+    return () => {
+      active = false;
+    };
   }, [fetchTransactions]);
 
   const paidCount = useMemo(
