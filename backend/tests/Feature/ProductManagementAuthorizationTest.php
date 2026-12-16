@@ -226,6 +226,7 @@ class ProductManagementAuthorizationTest extends TestCase
             'staff',
             'staff-unknown@example.com'
         );
+        $this->grantPermission($user, 'product.update');
 
         $product = $this->createProduct();
 
@@ -694,5 +695,56 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         ]);
     }
 
+
+    public function test_product_endpoints_enforce_persisted_permissions_without_route_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-controller-preflight@example.com'
+        );
+        $product = $this->createProduct();
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products?status=not-a-valid-status')
+            ->assertForbidden();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}")
+            ->assertForbidden();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [
+                'category_id' => 999999,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'is_owner' => true,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'name' => 'Es Teh',
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_product_catalog_enforces_persisted_permission_without_route_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-catalog-preflight@example.com'
+        );
+
+        $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson('/api/products?sales_channel=INVALID')
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
 
 }
