@@ -165,7 +165,14 @@ export default function TransactionsPage() {
   }, [channel]);
 
   useEffect(() => {
-    loadProducts();
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadProducts();
+    });
+
+    return () => {
+      active = false;
+    };
   }, [loadProducts]);
 
   const getPrice = (product: Product) => {
