@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ExpenseController extends Controller
 {
@@ -65,20 +67,35 @@ class ExpenseController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        $category = ExpenseCategory::findOrFail(
-            $validated['expense_category_id']
-        );
+        $expense = DB::transaction(function () use ($validated, $request) {
+            $category = ExpenseCategory::query()
+                ->lockForUpdate()
+                ->findOrFail($validated['expense_category_id']);
 
-        if (!$category->is_active) {
-            return response()->json([
-                'message' => 'Kategori pengeluaran tidak aktif.',
-            ], 422);
-        }
+            if (!$category->is_active) {
+                abort(422, 'Kategori pengeluaran tidak aktif.');
+            }
 
-        $expense = Expense::create([
-            ...$validated,
-            'user_id' => $request->user()->id,
-        ]);
+            $expense = Expense::create([
+                ...$validated,
+                'user_id' => $request->user()->id,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'EXPENSE_CREATED',
+                'entity_type' => 'EXPENSE',
+                'entity_id' => $expense->id,
+                'metadata' => [
+                    'expense_category_id' => $expense->expense_category_id,
+                    'amount' => (int) $expense->amount,
+                    'expense_date' => $expense->expense_date->toDateString(),
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $expense;
+        });
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
@@ -98,8 +115,6 @@ class ExpenseController extends Controller
 
     public function update(Request $request, string $id): JsonResponse
     {
-        $expense = Expense::findOrFail($id);
-
         $validated = $request->validate([
             'expense_category_id' => [
                 'sometimes',
@@ -113,31 +128,77 @@ class ExpenseController extends Controller
             'notes' => ['sometimes', 'nullable', 'string'],
         ]);
 
-        if (isset($validated['expense_category_id'])) {
-            $category = ExpenseCategory::findOrFail(
-                $validated['expense_category_id']
-            );
+        $expense = DB::transaction(function () use ($validated, $id, $request) {
+            $expense = Expense::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-            if (!$category->is_active) {
-                return response()->json([
-                    'message' => 'Kategori pengeluaran tidak aktif.',
-                ], 422);
+            if (isset($validated['expense_category_id'])) {
+                $category = ExpenseCategory::query()
+                    ->lockForUpdate()
+                    ->findOrFail($validated['expense_category_id']);
+
+                if (!$category->is_active) {
+                    abort(422, 'Kategori pengeluaran tidak aktif.');
+                }
             }
-        }
 
-        $expense->update($validated);
+            $before = [
+                'expense_category_id' => $expense->expense_category_id,
+                'amount' => (int) $expense->amount,
+                'expense_date' => $expense->expense_date->toDateString(),
+            ];
+
+            $expense->update($validated);
+            $expense->refresh();
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'EXPENSE_UPDATED',
+                'entity_type' => 'EXPENSE',
+                'entity_id' => $expense->id,
+                'metadata' => [
+                    'before' => $before,
+                    'after' => [
+                        'expense_category_id' => $expense->expense_category_id,
+                        'amount' => (int) $expense->amount,
+                        'expense_date' => $expense->expense_date->toDateString(),
+                    ],
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $expense;
+        });
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->fresh()->load(['category', 'user']),
+            'data' => $expense->load(['category', 'user']),
         ]);
     }
 
-    public function destroy(string $id): JsonResponse
+    public function destroy(Request $request, string $id): JsonResponse
     {
-        $expense = Expense::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $expense = Expense::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $expense->delete();
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'EXPENSE_DELETED',
+                'entity_type' => 'EXPENSE',
+                'entity_id' => $expense->id,
+                'metadata' => [
+                    'expense_category_id' => $expense->expense_category_id,
+                    'amount' => (int) $expense->amount,
+                    'expense_date' => $expense->expense_date->toDateString(),
+                ],
+                'created_at' => now(),
+            ]);
+
+            $expense->delete();
+        });
 
         return response()->json([
             'message' => 'Pengeluaran berhasil dihapus.',
