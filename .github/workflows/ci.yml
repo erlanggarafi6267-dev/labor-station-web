@@ -4,8 +4,8 @@ on:
   pull_request:
     branches:
       - main
-      - security/rbac-permission-management
-      - fix/email-validator-dependency-clean
+      - 'fix/**'
+      - 'security/**'
       - integration/supplier-stock-receiving
       - integration/purchase-orders
 
