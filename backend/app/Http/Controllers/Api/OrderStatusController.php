@@ -103,7 +103,7 @@ class OrderStatusController extends Controller
             'message' => 'Status pesanan berhasil diperbarui.',
             'data' => $transaction->load([
                 'items',
-                'payment',
+                'payment:id,transaction_id,method,reference_number,paid_at',
                 'user:id,name',
             ]),
         ]);
