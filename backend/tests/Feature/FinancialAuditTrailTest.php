@@ -1,0 +1,286 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use App\Models\Role;
+use App\Models\Transaction;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class FinancialAuditTrailTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function authenticateOwner(): User
+    {
+        $role = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $user = User::create([
+            'name' => 'Audit Test Owner',
+            'email' => 'audit-owner@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        return $user;
+    }
+
+    private function createTransaction(array $overrides = []): Transaction
+    {
+        return Transaction::create(array_merge([
+            'invoice_number' => 'LS-AUDIT-' . uniqid(),
+            'user_id' => User::query()->firstOrFail()->id,
+            'customer_name' => 'Audit Test',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 10000,
+            'discount' => 0,
+            'total' => 10000,
+            'notes' => null,
+        ], $overrides));
+    }
+
+    public function test_payment_and_its_audit_record_are_created_together(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction();
+
+        $this->postJson("/api/transactions/{$transaction->id}/payment", [
+            'method' => 'CASH',
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('payments', [
+            'transaction_id' => $transaction->id,
+            'method' => 'CASH',
+            'amount' => 10000,
+        ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'PAYMENT_RECORDED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_order_status_change_writes_audit_record(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction();
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'PREPARING',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+            'metadata->from' => 'NEW',
+            'metadata->to' => 'PREPARING',
+        ]);
+    }
+
+    public function test_grabfood_payout_writes_audit_record_with_amount_breakdown(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $this->postJson("/api/transactions/{$transaction->id}/payout", [
+            'platform_deduction' => 1500,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'GRABFOOD_PAYOUT_RECORDED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+            'metadata->gross_amount' => 10000,
+            'metadata->platform_deduction' => 1500,
+            'metadata->net_payout' => 8500,
+        ]);
+    }
+
+
+    public function test_transaction_creation_writes_audit_record_within_the_creation_flow(): void
+    {
+        $this->authenticateOwner();
+
+        $response = $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'customer_name' => 'Audit Test Customer',
+            'items' => [
+                [
+                    'item_type' => 'MANUAL',
+                    'name' => 'Manual Test Item',
+                    'unit_price' => 5000,
+                    'quantity' => 2,
+                ],
+            ],
+        ])->assertCreated();
+
+        $transactionId = $response->json('data.id');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transactionId,
+            'total' => 10000,
+        ]);
+
+        $this->assertDatabaseHas('transaction_items', [
+            'transaction_id' => $transactionId,
+            'item_type' => 'MANUAL',
+            'quantity' => 2,
+            'subtotal' => 10000,
+        ]);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transactionId,
+            'metadata->item_count' => 1,
+            'metadata->total' => 10000,
+        ]);
+    }
+
+    private function createExpenseCategory(): ExpenseCategory
+    {
+        return ExpenseCategory::create([
+            'name' => 'Operational',
+            'slug' => 'operational',
+            'description' => 'Operational costs',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_expense_creation_writes_audit_record_atomically(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+
+        $response = $this->postJson('/api/expenses', [
+            'expense_category_id' => $category->id,
+            'description' => 'Electricity',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ])->assertCreated();
+
+        $expenseId = $response->json('data.id');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'EXPENSE_CREATED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expenseId,
+            'metadata->amount' => 250000,
+        ]);
+    }
+
+    public function test_expense_update_writes_before_and_after_values(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => User::query()->firstOrFail()->id,
+            'description' => 'Electricity',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ]);
+
+        $this->putJson("/api/expenses/{$expense->id}", [
+            'amount' => 275000,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'EXPENSE_UPDATED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expense->id,
+            'metadata->before->amount' => 250000,
+            'metadata->after->amount' => 275000,
+        ]);
+    }
+
+    public function test_expense_deletion_keeps_audit_record_after_record_is_removed(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => User::query()->firstOrFail()->id,
+            'description' => 'Electricity',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ]);
+
+        $this->deleteJson("/api/expenses/{$expense->id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('expenses', ['id' => $expense->id]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'EXPENSE_DELETED',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expense->id,
+            'metadata->amount' => 250000,
+        ]);
+    }
+
+    public function test_transaction_responses_expose_only_minimal_cashier_identity(): void
+    {
+        $user = $this->authenticateOwner();
+        $transaction = $this->createTransaction();
+
+        $this->getJson("/api/transactions/{$transaction->id}")
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.user.name', $user->name)
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id')
+            ->assertJsonMissingPath('data.user.created_at');
+
+        $this->getJson('/api/transactions')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.user.id', $user->id)
+            ->assertJsonPath('data.data.0.user.name', $user->name)
+            ->assertJsonMissingPath('data.data.0.user.email')
+            ->assertJsonMissingPath('data.data.0.user.role_id');
+    }
+
+    public function test_expense_responses_expose_only_minimal_cashier_identity(): void
+    {
+        $user = $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $user->id,
+            'description' => 'Payload privacy test',
+            'amount' => 125000,
+            'expense_date' => '2026-12-17',
+        ]);
+
+        $this->getJson('/api/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.user.id', $user->id)
+            ->assertJsonPath('data.data.0.user.name', $user->name)
+            ->assertJsonMissingPath('data.data.0.user.email')
+            ->assertJsonMissingPath('data.data.0.user.role_id');
+
+        $this->getJson("/api/expenses/{$expense->id}")
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.user.name', $user->name)
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id');
+    }
+
+}

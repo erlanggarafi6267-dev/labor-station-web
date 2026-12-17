@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
+use App\Models\AuditLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,8 @@ class GrabFoodPayoutController extends Controller
 
         $transaction = DB::transaction(function () use (
             $id,
-            $validated
+            $validated,
+            $request
         ) {
             $transaction = Transaction::query()
                 ->lockForUpdate()
@@ -86,6 +88,21 @@ class GrabFoodPayoutController extends Controller
                     $validated['payout_date'] ?? now(),
             ]);
 
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'GRABFOOD_PAYOUT_RECORDED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'gross_amount' => (int) $transaction->total,
+                    'platform_deduction' => (int) $validated['platform_deduction'],
+                    'net_payout' => (int) $netPayout,
+                    'payout_status' => 'PAID_OUT',
+                ],
+                'created_at' => now(),
+            ]);
+
             return $transaction;
         });
 
@@ -93,8 +110,8 @@ class GrabFoodPayoutController extends Controller
             'message' => 'Pencairan GrabFood berhasil dicatat.',
             'data' => $transaction->load([
                 'items',
-                'payment',
-                'user',
+                'payment:id,transaction_id,method,reference_number,paid_at',
+                'user:id,name',
             ]),
         ]);
     }
