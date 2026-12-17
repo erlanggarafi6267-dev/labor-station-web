@@ -48,7 +48,7 @@ class GrabFoodPayoutController extends Controller
 
             if ($transaction->payment_status !== 'PAID') {
                 throw ValidationException::withMessages([
-                    'payment' => [
+                    'payment:id,transaction_id,method,reference_number,paid_at' => [
                         'Pembayaran pelanggan GrabFood belum dikonfirmasi.',
                     ],
                 ]);
@@ -110,7 +110,7 @@ class GrabFoodPayoutController extends Controller
             'message' => 'Pencairan GrabFood berhasil dicatat.',
             'data' => $transaction->load([
                 'items',
-                'payment',
+                'payment:id,transaction_id,method,reference_number,paid_at',
                 'user:id,name',
             ]),
         ]);
