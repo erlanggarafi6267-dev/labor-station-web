@@ -255,4 +255,32 @@ class FinancialAuditTrailTest extends TestCase
             ->assertJsonMissingPath('data.data.0.user.email')
             ->assertJsonMissingPath('data.data.0.user.role_id');
     }
+
+    public function test_expense_responses_expose_only_minimal_cashier_identity(): void
+    {
+        $user = $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $user->id,
+            'description' => 'Payload privacy test',
+            'amount' => 125000,
+            'expense_date' => '2026-12-17',
+        ]);
+
+        $this->getJson('/api/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.user.id', $user->id)
+            ->assertJsonPath('data.data.0.user.name', $user->name)
+            ->assertJsonMissingPath('data.data.0.user.email')
+            ->assertJsonMissingPath('data.data.0.user.role_id');
+
+        $this->getJson("/api/expenses/{$expense->id}")
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.user.name', $user->name)
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id');
+    }
+
 }
