@@ -70,7 +70,7 @@ class PaymentController extends Controller
             // Validasi status pembayaran
             if ($transaction->payment_status === 'PAID') {
                 throw ValidationException::withMessages([
-                    'payment:id,transaction_id,method,reference_number,paid_at' => [
+                    'payment' => [
                         'Transaksi ini sudah dibayar.',
                     ],
                 ]);
@@ -78,7 +78,7 @@ class PaymentController extends Controller
 
             if ($transaction->payment_status !== 'UNPAID') {
                 throw ValidationException::withMessages([
-                    'payment:id,transaction_id,method,reference_number,paid_at' => [
+                    'payment' => [
                         'Status pembayaran transaksi tidak valid.',
                     ],
                 ]);
@@ -86,7 +86,7 @@ class PaymentController extends Controller
 
             if ($transaction->total <= 0) {
                 throw ValidationException::withMessages([
-                    'payment:id,transaction_id,method,reference_number,paid_at' => [
+                    'payment' => [
                         'Total transaksi harus lebih dari nol.',
                     ],
                 ]);
@@ -94,7 +94,7 @@ class PaymentController extends Controller
 
             if ($transaction->payment()->exists()) {
                 throw ValidationException::withMessages([
-                    'payment:id,transaction_id,method,reference_number,paid_at' => [
+                    'payment' => [
                         'Catatan pembayaran untuk transaksi ini sudah ada.',
                     ],
                 ]);
