@@ -235,4 +235,24 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+    public function test_transaction_responses_expose_only_minimal_cashier_identity(): void
+    {
+        $user = $this->authenticateOwner();
+        $transaction = $this->createTransaction();
+
+        $this->getJson("/api/transactions/{$transaction->id}")
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonPath('data.user.name', $user->name)
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.role_id')
+            ->assertJsonMissingPath('data.user.created_at');
+
+        $this->getJson('/api/transactions')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.user.id', $user->id)
+            ->assertJsonPath('data.data.0.user.name', $user->name)
+            ->assertJsonMissingPath('data.data.0.user.email')
+            ->assertJsonMissingPath('data.data.0.user.role_id');
+    }
 }
