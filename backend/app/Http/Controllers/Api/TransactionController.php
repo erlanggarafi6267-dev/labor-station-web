@@ -74,7 +74,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
     public function index(Request $request): JsonResponse
     {
         $transactions = Transaction::query()
-            ->with(['items', 'payment', 'user:id,name'])
+            ->with(['items', 'payment:id,transaction_id,method,reference_number,paid_at', 'user:id,name'])
             ->when(
                 $request->filled('sales_channel'),
                 fn ($query) => $query->where(
@@ -123,8 +123,8 @@ public function updateStatus(Request $request, string $id): JsonResponse
     public function show(string $id): JsonResponse
     {
         $transaction = Transaction::with([
-            'items.product',
-            'payment',
+            'items.product:id,name',
+            'payment:id,transaction_id,method,reference_number,paid_at',
             'user:id,name',
         ])->findOrFail($id);
 
@@ -423,8 +423,8 @@ public function updateStatus(Request $request, string $id): JsonResponse
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
             'data' => $transaction->load([
-                'items.product',
-                'payment',
+                'items.product:id,name',
+                'payment:id,transaction_id,method,reference_number,paid_at',
             ]),
         ], 201);
     }
