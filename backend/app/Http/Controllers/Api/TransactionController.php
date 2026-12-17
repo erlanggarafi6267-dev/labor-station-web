@@ -74,7 +74,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
     public function index(Request $request): JsonResponse
     {
         $transactions = Transaction::query()
-            ->with(['items', 'payment'])
+            ->with(['items', 'payment', 'user:id,name'])
             ->when(
                 $request->filled('sales_channel'),
                 fn ($query) => $query->where(
@@ -125,7 +125,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
         $transaction = Transaction::with([
             'items.product',
             'payment',
-            'user',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
