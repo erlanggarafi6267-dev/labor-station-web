@@ -22,7 +22,7 @@ class ExpenseController extends Controller
         ]);
 
         $expenses = Expense::query()
-            ->with(['category', 'user'])
+            ->with(['category', 'user:id,name'])
             ->when(
                 !empty($validated['category_id']),
                 fn ($query) => $query->where('expense_category_id', $validated['category_id'])
@@ -99,13 +99,13 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load(['category', 'user']),
+            'data' => $expense->load(['category', 'user:id,name']),
         ], 201);
     }
 
     public function show(string $id): JsonResponse
     {
-        $expense = Expense::with(['category', 'user'])->findOrFail($id);
+        $expense = Expense::with(['category', 'user:id,name'])->findOrFail($id);
 
         return response()->json([
             'message' => 'Detail pengeluaran berhasil diambil.',
@@ -173,7 +173,7 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->load(['category', 'user']),
+            'data' => $expense->load(['category', 'user:id,name']),
         ]);
     }
 
