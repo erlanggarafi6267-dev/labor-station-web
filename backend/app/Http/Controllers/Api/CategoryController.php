@@ -151,6 +151,11 @@ class CategoryController extends Controller
 
         $updatedCategory = DB::transaction(
             function () use ($category, $validated, $request) {
+                // Serialize category edits and prevent stale before/after audit snapshots.
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($category->id);
+
                 $before = $category->toArray();
 
                 $categoryData = $validated;
@@ -191,21 +196,20 @@ class CategoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $category = Category::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        // Produk yang sudah soft delete tetap memiliki relasi
-        // dengan kategori dan harus diperhitungkan.
-        $hasProducts = $category->products()
-            ->withTrashed()
-            ->exists();
+            // Include soft-deleted products: historical references must remain valid.
+            $hasProducts = $category->products()
+                ->withTrashed()
+                ->exists();
 
-        if ($hasProducts) {
-            return response()->json([
-                'message' => 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.',
-            ], 422);
-        }
+            if ($hasProducts) {
+                abort(422, 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.');
+            }
 
-        DB::transaction(function () use ($category, $request) {
             $categoryData = [
                 'id' => $category->id,
                 'name' => $category->name,
