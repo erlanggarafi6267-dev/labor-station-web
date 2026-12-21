@@ -249,4 +249,29 @@ class AuthSessionLifecycleTest extends TestCase
         $this->assertGuest('web');
     }
 
+
+    public function test_authentication_audit_truncates_untrusted_user_agent_metadata(): void
+    {
+        [$user] = $this->createUserWithRole();
+
+        $this->withHeader('User-Agent', str_repeat('ua-', 400))
+            ->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'Incorrect-Password-2026!',
+            ])
+            ->assertUnprocessable();
+
+        $audit = \App\Models\AuditLog::query()
+            ->where('action', 'LOGIN_FAILED')
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        $this->assertSame(512, mb_strlen($audit->metadata['user_agent']));
+        $this->assertSame(
+            str_repeat('ua-', 400),
+            mb_substr($audit->metadata['user_agent'], 0, 1200)
+        );
+    }
+
 }
