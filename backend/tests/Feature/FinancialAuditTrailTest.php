@@ -154,6 +154,30 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+    public function test_transaction_rejects_line_subtotal_overflow_before_persistence(): void
+    {
+        $this->authenticateOwner();
+
+        $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'items' => [
+                [
+                    'item_type' => 'MANUAL',
+                    'name' => 'Overflow Probe',
+                    'unit_price' => 3000000000,
+                    'quantity' => 4000000000,
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+        ]);
+    }
+
     private function createExpenseCategory(): ExpenseCategory
     {
         return ExpenseCategory::create([
