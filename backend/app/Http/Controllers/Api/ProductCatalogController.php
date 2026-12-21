@@ -35,6 +35,7 @@ class ProductCatalogController extends Controller
                 'min:1',
                 'max:100',
             ],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $channel = $validated['sales_channel'];
