@@ -1,5 +1,14 @@
 <?php
 
+$appEnvironment = env('APP_ENV', 'production');
+$appDebug = (bool) env('APP_DEBUG', false);
+
+if ($appEnvironment === 'production' && $appDebug) {
+    throw new \\RuntimeException(
+        'Production APP_DEBUG must be false to prevent sensitive error disclosure.'
+    );
+}
+
 return [
 
     /*
@@ -39,7 +48,7 @@ return [
     |
     */
 
-    'debug' => (bool) env('APP_DEBUG', false),
+    'debug' => $appDebug,
 
     /*
     |--------------------------------------------------------------------------
