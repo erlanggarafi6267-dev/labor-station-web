@@ -106,4 +106,38 @@ class OwnerRouteAuthorizationTest extends TestCase
             'entity_id' => $otherOwner->id,
         ]);
     }
+
+    public function test_stale_owner_role_cache_cannot_access_owner_routes_after_role_downgrade(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+        $staffRole = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $user = User::create([
+            'name' => 'Stale Owner Session',
+            'email' => 'stale-owner-session@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $user->load('role');
+
+        \Illuminate\Support\Facades\DB::table('users')
+            ->where('id', $user->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/owner/users')
+            ->assertForbidden();
+
+        $this->getJson('/api/owner/audit-logs')
+            ->assertForbidden();
+    }
+
 }
