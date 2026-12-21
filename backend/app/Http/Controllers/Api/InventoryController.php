@@ -55,7 +55,8 @@ class InventoryController extends Controller
                     'minimum_stock'
                 )
             )
-            ->orderBy('name');
+            ->orderBy('name')
+            ->orderBy('id');
 
         $ingredients = $query
             ->paginate($validated['per_page'] ?? 15)
