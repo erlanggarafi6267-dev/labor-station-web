@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\/$/, "");
 type Period = "today" | "week" | "month";
 type Dashboard = {
+  message?: string;
   period: { filter: Period; start_date: string; end_date: string };
   sales: { offline: number; grabfood: number; gross_total: number };
   customer_payment_confirmations: { offline: number; grabfood_platform: number; total: number };
@@ -13,7 +14,7 @@ type Dashboard = {
   transactions: { total: number; unpaid: number; order_statuses: Record<string, number> };
   best_sellers: { product_name_snapshot: string; total_quantity: number; total_sales: number }[];
 };
-type Result<T> = { data?: T; user?: { role: string }; message?: string };
+type Result<T> = T & { user?: { role: string } };
 
 function money(value: number) {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value || 0);
@@ -35,12 +36,12 @@ export default function ReportsPage() {
       const response = await fetch(API_URL + "/owner/dashboard?period=" + period, {
         credentials: "include", cache: "no-store", headers: { Accept: "application/json" },
       });
-      const result = await response.json().catch(() => ({})) as Result<Dashboard>;
+      const result = await response.json().catch(() => ({})) as Dashboard;
       if (response.status === 401 || response.status === 403) {
         window.location.replace("/"); return;
       }
       if (!response.ok) throw new Error(result.message || "Gagal mengambil laporan.");
-      setReport(result as Dashboard);
+      setReport(result);
     } catch (err) { setError(err instanceof Error ? err.message : "Tidak dapat memuat laporan."); }
     finally { setLoading(false); }
   }, [period]);
