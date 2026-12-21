@@ -198,4 +198,77 @@ class CheckoutCatalogAvailabilityTest extends TestCase
             ->assertJsonValidationErrors('per_page');
     }
 
+
+    public function test_catalog_search_and_category_filters_are_applied_before_pagination(): void
+    {
+        $this->authenticateOwner();
+
+        $targetCategory = Category::create([
+            'name' => 'Catalog Search Target',
+            'slug' => 'catalog-search-target',
+            'is_active' => true,
+        ]);
+        $otherCategory = Category::create([
+            'name' => 'Catalog Search Other',
+            'slug' => 'catalog-search-other',
+            'is_active' => true,
+        ]);
+
+        $targetProduct = Product::create([
+            'category_id' => $targetCategory->id,
+            'name' => 'Oat Latte',
+            'slug' => 'oat-latte-search-target',
+            'sku' => 'LATTE-SEARCH-001',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+        ProductPrice::create([
+            'product_id' => $targetProduct->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 22000,
+            'is_active' => true,
+        ]);
+
+        $sameNameOtherCategory = Product::create([
+            'category_id' => $otherCategory->id,
+            'name' => 'Oat Latte',
+            'slug' => 'oat-latte-other-category',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+        ProductPrice::create([
+            'product_id' => $sameNameOtherCategory->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 22000,
+            'is_active' => true,
+        ]);
+
+        $otherNameSameCategory = Product::create([
+            'category_id' => $targetCategory->id,
+            'name' => 'Espresso',
+            'slug' => 'espresso-search-other',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+        ProductPrice::create([
+            'product_id' => $otherNameSameCategory->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 16000,
+            'is_active' => true,
+        ]);
+
+        $this->getJson(
+            '/api/products?sales_channel=OFFLINE&search=latte&category_id='
+            . $targetCategory->id . '&per_page=1'
+        )
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.pagination.last_page', 1)
+            ->assertJsonPath('data.products.0.id', $targetProduct->id)
+            ->assertJsonPath('data.products.0.name', 'Oat Latte');
+    }
+
 }
