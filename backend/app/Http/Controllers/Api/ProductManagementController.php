@@ -113,7 +113,7 @@ class ProductManagementController extends Controller
             'description' => ['nullable', 'string', 'max:5000'],
             'image_path' => ['nullable', 'string', 'max:255'],
 
-            'temperature_options' => ['nullable', 'array'],
+            'temperature_options' => ['nullable', 'array', 'max:2'],
             'temperature_options.*' => [
                 'string',
                 'distinct',
@@ -335,7 +335,7 @@ class ProductManagementController extends Controller
             'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
 
-            'temperature_options' => ['sometimes', 'nullable', 'array'],
+            'temperature_options' => ['sometimes', 'nullable', 'array', 'max:2'],
             'temperature_options.*' => [
                 'string',
                 'distinct',
