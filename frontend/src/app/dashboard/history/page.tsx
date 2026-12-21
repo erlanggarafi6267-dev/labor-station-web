@@ -213,7 +213,7 @@ export default function TransactionHistoryPage() {
     };
     }, []);
 
-  const fetchTransactions = useCallback(async () => {
+  const fetchTransactions = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
 
@@ -241,10 +241,12 @@ export default function TransactionHistoryPage() {
           credentials: "include",
           headers: getHeaders(),
           cache: "no-store",
+          signal,
         }
       );
 
       const result = await readResponse(response);
+      if (signal?.aborted) return;
       const payload = result.data;
 
       setTransactions(
@@ -258,14 +260,16 @@ export default function TransactionHistoryPage() {
         per_page: Number(payload?.per_page || 15),
       });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal mengambil data transaksi."
-      );
-      setTransactions([]);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Gagal mengambil data transaksi."
+        );
+        setTransactions([]);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [
     channelFilter,
@@ -319,11 +323,11 @@ export default function TransactionHistoryPage() {
 
   useEffect(() => {
     if (!sessionReady) return;
-    let active = true;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      if (active) void fetchTransactions();
+      if (!controller.signal.aborted) void fetchTransactions(controller.signal);
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [sessionReady, fetchTransactions]);
 
   const paidCount = useMemo(
