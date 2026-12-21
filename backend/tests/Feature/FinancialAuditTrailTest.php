@@ -307,4 +307,58 @@ class FinancialAuditTrailTest extends TestCase
             ->assertJsonMissingPath('data.user.role_id');
     }
 
+    public function test_payment_cannot_be_recorded_twice_for_the_same_transaction(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction();
+
+        $this->postJson("/api/transactions/{$transaction->id}/payment", [
+            'method' => 'CASH',
+        ])->assertCreated();
+
+        $this->postJson("/api/transactions/{$transaction->id}/payment", [
+            'method' => 'CASH',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('audit_logs', 2);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'PAYMENT_RECORDED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_grabfood_payout_rejects_deduction_above_php_integer_limit(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $tooLarge = (string) PHP_INT_MAX . '0';
+
+        $this->postJson("/api/transactions/{$transaction->id}/payout", [
+            'platform_deduction' => $tooLarge,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('platform_deduction');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'GRABFOOD_PAYOUT_RECORDED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
 }
