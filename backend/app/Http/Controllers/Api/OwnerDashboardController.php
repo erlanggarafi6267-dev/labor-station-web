@@ -112,10 +112,8 @@ class OwnerDashboardController extends Controller
          * Berdasarkan tanggal pengeluaran.
          */
         $totalExpenses = Expense::query()
-            ->whereBetween('expense_date', [
-                $startDate,
-                $endDate,
-            ])
+            ->whereDate('expense_date', '>=', $startDate)
+            ->whereDate('expense_date', '<=', $endDate)
             ->sum('amount');
 
         /*
