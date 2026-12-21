@@ -211,11 +211,13 @@ class OwnerDashboardPeriodSemanticsTest extends TestCase
                 'updated_at' => '2026-12-22 08:00:00',
             ]);
 
-        $this->assertDatabaseHas('expenses', [
-            'id' => $backfilledExpense->id,
-            'expense_date' => '2026-12-22',
-            'amount' => 12000,
-        ]);
+        $this->assertTrue(
+            DB::table('expenses')
+                ->where('id', $backfilledExpense->id)
+                ->whereDate('expense_date', '2026-12-22')
+                ->where('amount', 12000)
+                ->exists()
+        );
 
         $this->getJson('/api/owner/dashboard?period=today')
             ->assertOk()
