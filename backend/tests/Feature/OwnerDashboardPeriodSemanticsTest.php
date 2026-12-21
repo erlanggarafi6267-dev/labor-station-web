@@ -9,6 +9,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -57,7 +58,7 @@ class OwnerDashboardPeriodSemanticsTest extends TestCase
         int $amount,
         string $orderStatus = 'COMPLETED'
     ): Transaction {
-        return Transaction::create([
+        $transaction = Transaction::create([
             'invoice_number' => $invoice,
             'user_id' => $owner->id,
             'customer_name' => 'Period Test',
@@ -67,9 +68,17 @@ class OwnerDashboardPeriodSemanticsTest extends TestCase
             'subtotal' => $amount,
             'discount' => 0,
             'total' => $amount,
-            'created_at' => $createdAt,
-            'updated_at' => $createdAt,
         ]);
+
+        // created_at is Eloquent-managed and is not mass assignable.
+        DB::table('transactions')
+            ->where('id', $transaction->id)
+            ->update([
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
+            ]);
+
+        return $transaction->fresh();
     }
 
     public function test_payment_confirmations_are_grouped_by_paid_at_not_order_creation_time(): void
@@ -174,25 +183,33 @@ class OwnerDashboardPeriodSemanticsTest extends TestCase
             'is_active' => true,
         ]);
 
-        Expense::create([
+        $backfilledExpense = Expense::create([
             'expense_category_id' => $category->id,
             'user_id' => $owner->id,
             'description' => 'Expense date today, record backfilled',
             'amount' => 12000,
             'expense_date' => '2026-12-22',
-            'created_at' => '2026-12-20 08:00:00',
-            'updated_at' => '2026-12-20 08:00:00',
         ]);
+        DB::table('expenses')
+            ->where('id', $backfilledExpense->id)
+            ->update([
+                'created_at' => '2026-12-20 08:00:00',
+                'updated_at' => '2026-12-20 08:00:00',
+            ]);
 
-        Expense::create([
+        $olderExpense = Expense::create([
             'expense_category_id' => $category->id,
             'user_id' => $owner->id,
             'description' => 'Expense date yesterday, record created today',
             'amount' => 7000,
             'expense_date' => '2026-12-21',
-            'created_at' => '2026-12-22 08:00:00',
-            'updated_at' => '2026-12-22 08:00:00',
         ]);
+        DB::table('expenses')
+            ->where('id', $olderExpense->id)
+            ->update([
+                'created_at' => '2026-12-22 08:00:00',
+                'updated_at' => '2026-12-22 08:00:00',
+            ]);
 
         $this->getJson('/api/owner/dashboard?period=today')
             ->assertOk()
