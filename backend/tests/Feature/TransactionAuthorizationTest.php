@@ -275,8 +275,9 @@ class TransactionAuthorizationTest extends TestCase
             ->assertJsonPath('data.data.0.platform_deduction', 5000)
             ->assertJsonPath('data.data.0.net_payout', 45000)
             ->assertJsonPath('data.data.0.payout_status', 'PAID_OUT')
-            ->assertJsonPath('data.data.0.payment.cash_received', 60000)
-            ->assertJsonPath('data.data.0.payment.change_amount', 10000)
+            ->assertJsonPath('data.data.0.payment.method', 'GRAB_PLATFORM')
+            ->assertJsonPath('data.data.0.payment.cash_received', null)
+            ->assertJsonPath('data.data.0.payment.change_amount', null)
             ->assertJsonPath('data.data.0.payment.verified_by', $owner->id);
 
         $this->actingAs($owner, 'sanctum')
