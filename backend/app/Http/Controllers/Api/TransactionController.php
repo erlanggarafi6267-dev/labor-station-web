@@ -125,7 +125,8 @@ public function updateStatus(Request $request, string $id): JsonResponse
                     });
                 }
             )
-            ->latest()
+            ->latest('created_at')
+            ->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
