@@ -16,10 +16,10 @@ class OwnerRouteAuthorizationTest extends TestCase
 
     private function createUser(string $roleSlug, string $email): User
     {
-        $role = Role::create([
-            'name' => ucfirst($roleSlug),
-            'slug' => $roleSlug,
-        ]);
+        $role = Role::firstOrCreate(
+            ['slug' => $roleSlug],
+            ['name' => ucfirst($roleSlug)]
+        );
 
         return User::create([
             'name' => ucfirst($roleSlug) . ' Test',
