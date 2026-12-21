@@ -243,7 +243,7 @@ export default function InventoryPage() {
   // FETCH DATA INVENTARIS
   // =====================================================
 
-  const fetchIngredients = useCallback(async () => {
+  const fetchIngredients = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({
       search,
       status: statusFilter,
@@ -253,8 +253,10 @@ export default function InventoryPage() {
     });
 
     const result = await request(
-      `/inventory?${params.toString()}`
+      `/inventory?${params.toString()}`,
+      { signal }
     );
+    if (signal?.aborted) return;
 
     setIngredients(result.data.data);
     setIngredientPagination(result.data);
@@ -267,37 +269,41 @@ export default function InventoryPage() {
     ingredientPage,
   ]);
 
-  const fetchMovements = useCallback(async () => {
+  const fetchMovements = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({
       per_page: "10",
       page: String(movementPage),
     });
 
     const result = await request(
-      `/inventory/movements?${params.toString()}`
+      `/inventory/movements?${params.toString()}`,
+      { signal }
     );
+    if (signal?.aborted) return;
 
     setMovements(result.data.data);
     setMovementPagination(result.data);
   }, [request, movementPage]);
 
-  const refreshData = useCallback(async () => {
+  const refreshData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
 
     try {
       await Promise.all([
-        fetchIngredients(),
-        fetchMovements(),
+        fetchIngredients(signal),
+        fetchMovements(signal),
       ]);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memuat data inventaris."
-      );
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Gagal memuat data inventaris."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [fetchIngredients, fetchMovements]);
 
@@ -359,14 +365,12 @@ export default function InventoryPage() {
   useEffect(() => {
     if (!sessionReady) return;
 
-    let active = true;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      if (active) void refreshData();
+      if (!controller.signal.aborted) void refreshData(controller.signal);
     });
 
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [sessionReady, refreshData]);
 
   // =====================================================
