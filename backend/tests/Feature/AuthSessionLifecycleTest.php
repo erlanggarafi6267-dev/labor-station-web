@@ -293,7 +293,10 @@ class AuthSessionLifecycleTest extends TestCase
             'REMOTE_ADDR' => '198.51.100.80',
         ])->actAsSpa()
             ->getJson('/api/me')
-            ->assertTooManyRequests();
+            ->assertTooManyRequests()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'DENY');
 
         $role = Role::query()
             ->where('slug', 'staff')
@@ -359,7 +362,10 @@ class AuthSessionLifecycleTest extends TestCase
             'REMOTE_ADDR' => '198.51.100.81',
         ])->actAsSpa()
             ->getJson('/api/me')
-            ->assertTooManyRequests();
+            ->assertTooManyRequests()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'DENY');
     }
 
 }
