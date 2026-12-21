@@ -269,8 +269,8 @@ class AuthSessionLifecycleTest extends TestCase
 
         $this->assertSame(512, mb_strlen($audit->metadata['user_agent']));
         $this->assertSame(
-            str_repeat('ua-', 400),
-            mb_substr($audit->metadata['user_agent'], 0, 1200)
+            mb_substr(str_repeat('ua-', 400), 0, 512),
+            $audit->metadata['user_agent']
         );
     }
 
