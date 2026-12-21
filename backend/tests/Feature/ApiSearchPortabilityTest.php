@@ -115,4 +115,21 @@ class ApiSearchPortabilityTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.customer_name', 'Rafi Customer');
     }
+    public function test_transaction_filters_reject_unknown_values_and_unbounded_pagination(): void
+    {
+        $this->authenticateWithPermission('transaction.view');
+
+        $this->getJson('/api/transactions?order_status=ROOT')
+            ->assertUnprocessable();
+
+        $this->getJson('/api/transactions?payment_status=REFUNDED')
+            ->assertUnprocessable();
+
+        $this->getJson('/api/transactions?per_page=101')
+            ->assertUnprocessable();
+
+        $this->getJson('/api/transactions?search=' . str_repeat('x', 101))
+            ->assertUnprocessable();
+    }
+
 }
