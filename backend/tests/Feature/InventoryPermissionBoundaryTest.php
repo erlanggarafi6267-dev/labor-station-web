@@ -196,4 +196,40 @@ class InventoryPermissionBoundaryTest extends TestCase
         ])->assertCreated();
     }
 
+
+    public function test_stale_owner_role_cache_cannot_bypass_persisted_permission_middleware(): void
+    {
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $staffRole = Role::create(['name' => 'Staff', 'slug' => 'staff']);
+
+        $user = User::create([
+            'name' => 'Stale Inventory Owner',
+            'email' => 'stale-inventory-owner@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        // Retain an Owner relationship on the in-memory authenticated instance.
+        $user->load('role');
+
+        // Persist a downgrade independently of that stale model instance.
+        \Illuminate\Support\Facades\DB::table('users')
+            ->where('id', $user->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/inventory')
+            ->assertForbidden();
+
+        $this->postJson('/api/inventory', [
+            'name' => 'Unauthorized Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '0.000',
+        ])->assertForbidden();
+
+        $this->assertDatabaseCount('ingredients', 0);
+    }
+
 }
