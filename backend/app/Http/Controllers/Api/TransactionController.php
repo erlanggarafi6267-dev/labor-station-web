@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
@@ -73,37 +74,50 @@ public function updateStatus(Request $request, string $id): JsonResponse
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'sales_channel' => ['nullable', Rule::in(['OFFLINE', 'GRABFOOD'])],
+            'order_status' => [
+                'nullable',
+                Rule::in(['NEW', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']),
+            ],
+            'payment_status' => ['nullable', Rule::in(['UNPAID', 'PAID'])],
+            'search' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $transactions = Transaction::query()
-            ->with(['items', 'payment:id,transaction_id,method,reference_number,paid_at', 'user:id,name'])
+            ->with([
+                'items',
+                'payment:id,transaction_id,method,reference_number,paid_at',
+                'user:id,name',
+            ])
             ->when(
-                $request->filled('sales_channel'),
+                !empty($validated['sales_channel']),
                 fn ($query) => $query->where(
                     'sales_channel',
-                    $request->input('sales_channel')
+                    $validated['sales_channel']
                 )
             )
             ->when(
-                $request->filled('order_status'),
+                !empty($validated['order_status']),
                 fn ($query) => $query->where(
                     'order_status',
-                    $request->input('order_status')
+                    $validated['order_status']
                 )
             )
             ->when(
-                $request->filled('payment_status'),
+                !empty($validated['payment_status']),
                 fn ($query) => $query->where(
                     'payment_status',
-                    $request->input('payment_status')
+                    $validated['payment_status']
                 )
             )
             ->when(
-                $request->filled('search'),
-                function ($query) use ($request) {
-                    $search = $request->input('search');
+                !empty($validated['search']),
+                function ($query) use ($validated) {
+                    $pattern = '%' . mb_strtolower($validated['search']) . '%';
 
-                    $query->where(function ($subQuery) use ($search) {
-                        $pattern = '%' . mb_strtolower($search) . '%';
-
+                    $query->where(function ($subQuery) use ($pattern) {
                         $subQuery
                             ->whereRaw('LOWER(invoice_number) LIKE ?', [$pattern])
                             ->orWhereRaw('LOWER(customer_name) LIKE ?', [$pattern]);
@@ -111,7 +125,8 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 }
             )
             ->latest()
-            ->paginate(15);
+            ->paginate($validated['per_page'] ?? 15)
+            ->withQueryString();
 
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
