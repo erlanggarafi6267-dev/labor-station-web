@@ -136,4 +136,14 @@ class ProductGranularAuthorizationTest extends TestCase
             'price' => 18000,
         ]);
     }
+
+
+    public function test_unauthorized_update_does_not_reveal_whether_product_exists(): void
+    {
+        $this->createStaffWithPermissions([]);
+
+        $this->putJson('/api/owner/products/999999', [
+            'name' => 'Unauthorized probe',
+        ])->assertForbidden();
+    }
 }
