@@ -352,6 +352,7 @@ class InventoryController extends Controller
                 )
             )
             ->latest('movement_at')
+            ->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
