@@ -62,6 +62,41 @@ class UserPermissionAuditTest extends TestCase
         ]);
     }
 
+    public function test_permission_set_can_be_cleared_to_revoke_all_permissions(): void
+    {
+        $owner = $this->createUser('owner', 'owner-revoke-all@example.test');
+        $staff = $this->createUser('staff', 'staff-revoke-all@example.test');
+        $permission = Permission::create([
+            'name' => 'View transactions',
+            'slug' => 'transaction.view',
+        ]);
+
+        $staff->permissions()->attach($permission->id, [
+            'granted_by' => $owner->id,
+        ]);
+
+        Sanctum::actingAs($owner);
+
+        $this->putJson("/api/owner/users/{$staff->id}/permissions", [
+            'permissions' => [],
+        ])->assertOk()
+            ->assertJsonCount(0, 'data.permissions');
+
+        $this->assertDatabaseMissing('user_permissions', [
+            'user_id' => $staff->id,
+            'permission_id' => $permission->id,
+        ]);
+
+        $audit = AuditLog::query()
+            ->where('user_id', $owner->id)
+            ->where('action', 'USER_PERMISSIONS_UPDATED')
+            ->where('entity_id', $staff->id)
+            ->firstOrFail();
+
+        $this->assertSame(['transaction.view'], $audit->metadata['before']);
+        $this->assertSame([], $audit->metadata['after']);
+    }
+
     public function test_permission_management_rejects_roles_outside_admin_and_staff(): void
     {
         $owner = $this->createUser('owner', 'owner-role-guard@example.test');
