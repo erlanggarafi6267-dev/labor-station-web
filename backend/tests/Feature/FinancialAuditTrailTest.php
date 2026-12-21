@@ -164,8 +164,8 @@ class FinancialAuditTrailTest extends TestCase
                 [
                     'item_type' => 'MANUAL',
                     'name' => 'Overflow Probe',
-                    'unit_price' => 3000000000,
-                    'quantity' => 4000000000,
+                    'unit_price' => 5000000000,
+                    'quantity' => 2000000000,
                 ],
             ],
         ])->assertUnprocessable()
