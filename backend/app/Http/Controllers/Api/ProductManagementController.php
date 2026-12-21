@@ -64,6 +64,7 @@ class ProductManagementController extends Controller
                 }
             )
             ->orderBy('name')
+            ->orderBy('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
