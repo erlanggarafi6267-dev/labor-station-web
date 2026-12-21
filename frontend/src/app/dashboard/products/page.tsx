@@ -179,6 +179,9 @@ export default function ProductsPage() {
             (form.grabfood_status === "AVAILABLE" && !form.grabfood_price)) {
           throw new Error("Harga wajib diisi untuk setiap kanal yang tersedia.");
         }
+        if (!form.offline_price && !form.grabfood_price) {
+          throw new Error("Minimal satu harga kanal penjualan wajib diisi.");
+        }
         const prices = [
           ...(form.offline_price ? [{ sales_channel: "OFFLINE", price: Number(form.offline_price) }] : []),
           ...(form.grabfood_price ? [{ sales_channel: "GRABFOOD", price: Number(form.grabfood_price) }] : []),
@@ -206,9 +209,12 @@ export default function ProductsPage() {
           }) }));
         }
         const priceChanges = [
-          { sales_channel: "OFFLINE" as const, old: editing.prices.find((p) => p.sales_channel === "OFFLINE")?.price, next: form.offline_price },
-          { sales_channel: "GRABFOOD" as const, old: editing.prices.find((p) => p.sales_channel === "GRABFOOD")?.price, next: form.grabfood_price },
-        ].filter((item) => item.next !== "" && Number(item.old) !== Number(item.next));
+          { sales_channel: "OFFLINE" as const, old: editing.prices.find((p) => p.sales_channel === "OFFLINE"), next: form.offline_price, status: form.offline_status },
+          { sales_channel: "GRABFOOD" as const, old: editing.prices.find((p) => p.sales_channel === "GRABFOOD"), next: form.grabfood_price, status: form.grabfood_status },
+        ].filter((item) => item.next !== "" && (
+          Number(item.old?.price) !== Number(item.next) ||
+          (item.status === "AVAILABLE" && !item.old?.is_active)
+        ));
         if (priceChanges.length) {
           if (!canUpdatePrice) throw new Error("Perubahan harga memerlukan izin product.price.update.");
           // A single API update avoids overlapping writes to the same product.
