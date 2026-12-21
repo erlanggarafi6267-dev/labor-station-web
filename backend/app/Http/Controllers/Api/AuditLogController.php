@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 
 class AuditLogController extends Controller
@@ -25,7 +26,7 @@ class AuditLogController extends Controller
             'date_to' => [
                 'nullable',
                 'date_format:Y-m-d',
-                'after_or_equal:date_from',
+                Rule::when($request->filled('date_from'), ['after_or_equal:date_from']),
             ],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
@@ -40,13 +41,15 @@ class AuditLogController extends Controller
                 $search = $filters['search'];
 
                 $query->where(function ($subQuery) use ($search) {
+                    $pattern = '%' . mb_strtolower($search) . '%';
+
                     $subQuery
-                        ->where('action', 'ILIKE', "%{$search}%")
-                        ->orWhere('entity_type', 'ILIKE', "%{$search}%")
-                        ->orWhereHas('user', function ($userQuery) use ($search) {
+                        ->whereRaw('LOWER(action) LIKE ?', [$pattern])
+                        ->orWhereRaw('LOWER(entity_type) LIKE ?', [$pattern])
+                        ->orWhereHas('user', function ($userQuery) use ($pattern) {
                             $userQuery
-                                ->where('name', 'ILIKE', "%{$search}%")
-                                ->orWhere('email', 'ILIKE', "%{$search}%");
+                                ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                                ->orWhereRaw('LOWER(email) LIKE ?', [$pattern]);
                         });
                 });
             })
