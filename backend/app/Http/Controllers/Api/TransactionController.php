@@ -239,8 +239,11 @@ public function updateStatus(Request $request, string $id): JsonResponse
                  * ITEM KATALOG
                  */
                 if ($item['item_type'] === 'CATALOG') {
+                    // Serialize checkout against concurrent product deactivation
+                    // or channel-availability edits.
                     $product = Product::query()
                         ->where('is_active', true)
+                        ->lockForUpdate()
                         ->find($item['product_id']);
 
                     if (!$product) {
