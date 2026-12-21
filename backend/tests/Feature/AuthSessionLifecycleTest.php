@@ -193,4 +193,60 @@ class AuthSessionLifecycleTest extends TestCase
         $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
+
+    public function test_login_account_limit_cannot_be_bypassed_by_rotating_source_ips(): void
+    {
+        [$user] = $this->createUserWithRole();
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->withServerVariables([
+                'REMOTE_ADDR' => '198.51.100.' . $attempt,
+            ])->actAsSpa()
+                ->postJson('/api/login', [
+                    'email' => $user->email,
+                    'password' => 'Incorrect-Password-2026!',
+                ])
+                ->assertUnprocessable();
+        }
+
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '203.0.113.99',
+        ])->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'Incorrect-Password-2026!',
+            ])
+            ->assertTooManyRequests();
+
+        // The rejected sixth request must not reach the controller/audit log.
+        $this->assertDatabaseCount('audit_logs', 5);
+        $this->assertGuest('web');
+    }
+
+    public function test_login_ip_limit_still_applies_across_different_accounts(): void
+    {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->withServerVariables([
+                'REMOTE_ADDR' => '192.0.2.45',
+            ])->actAsSpa()
+                ->postJson('/api/login', [
+                    'email' => "unknown-{$attempt}@example.test",
+                    'password' => 'Incorrect-Password-2026!',
+                ])
+                ->assertUnprocessable();
+        }
+
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '192.0.2.45',
+        ])->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => 'another-unknown@example.test',
+                'password' => 'Incorrect-Password-2026!',
+            ])
+            ->assertTooManyRequests();
+
+        $this->assertDatabaseCount('audit_logs', 5);
+        $this->assertGuest('web');
+    }
+
 }
