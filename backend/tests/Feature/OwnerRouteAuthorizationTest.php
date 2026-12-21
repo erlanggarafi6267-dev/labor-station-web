@@ -140,4 +140,50 @@ class OwnerRouteAuthorizationTest extends TestCase
             ->assertForbidden();
     }
 
+
+    public function test_owner_user_list_is_paginated_without_changing_data_array_shape(): void
+    {
+        $owner = $this->createUser('owner', 'owner-pagination@example.test');
+        $this->createUser('staff', 'staff-pagination@example.test');
+        $this->createUser('admin', 'admin-pagination@example.test');
+        $this->createUser('cashier', 'cashier-pagination@example.test');
+
+        Sanctum::actingAs($owner);
+
+        $firstPage = $this->getJson('/api/owner/users?per_page=1')
+            ->assertOk()
+            ->assertJsonStructure([
+                'data' => [
+                    ['id', 'name', 'email', 'role', 'permissions'],
+                ],
+                'pagination' => [
+                    'current_page',
+                    'per_page',
+                    'total',
+                    'last_page',
+                ],
+            ])
+            ->assertJsonPath('pagination.current_page', 1)
+            ->assertJsonPath('pagination.per_page', 1)
+            ->assertJsonPath('pagination.total', 2)
+            ->assertJsonPath('pagination.last_page', 2)
+            ->assertJsonPath('data.0.role', 'admin');
+
+        $this->getJson('/api/owner/users?per_page=1&page=2')
+            ->assertOk()
+            ->assertJsonPath('pagination.current_page', 2)
+            ->assertJsonPath('data.0.role', 'staff');
+    }
+
+    public function test_owner_user_list_rejects_page_sizes_above_hard_limit(): void
+    {
+        $owner = $this->createUser('owner', 'owner-pagination-limit@example.test');
+
+        Sanctum::actingAs($owner);
+
+        $this->getJson('/api/owner/users?per_page=101')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('per_page');
+    }
+
 }
