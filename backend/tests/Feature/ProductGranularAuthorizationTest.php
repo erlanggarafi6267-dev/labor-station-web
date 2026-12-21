@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Permission;
+use App\Models\Product;
+use App\Models\ProductPrice;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class ProductGranularAuthorizationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createStaffWithPermissions(array $slugs): User
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $user = User::create([
+            'name' => 'Product Test Staff',
+            'email' => 'product-staff@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+
+        foreach ($slugs as $slug) {
+            $permission = Permission::create([
+                'name' => $slug,
+                'slug' => $slug,
+            ]);
+
+            $user->permissions()->attach($permission->id, [
+                'granted_by' => $user->id,
+            ]);
+        }
+
+        Sanctum::actingAs($user);
+
+        return $user;
+    }
+
+    private function createProduct(): Product
+    {
+        $category = Category::create([
+            'name' => 'Coffee',
+            'slug' => 'coffee',
+            'is_active' => true,
+        ]);
+
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Americano',
+            'slug' => 'americano',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+
+        ProductPrice::create([
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+            'is_active' => true,
+        ]);
+
+        return $product;
+    }
+
+    public function test_price_only_permission_can_update_price_without_general_product_permission(): void
+    {
+        $this->createStaffWithPermissions(['product.price.update']);
+        $product = $this->createProduct();
+
+        $this->putJson("/api/owner/products/{$product->id}", [
+            'prices' => [
+                [
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 20000,
+                ],
+            ],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 20000,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_price_update_is_forbidden_without_price_permission(): void
+    {
+        $this->createStaffWithPermissions([]);
+        $product = $this->createProduct();
+
+        $this->putJson("/api/owner/products/{$product->id}", [
+            'prices' => [
+                [
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 20000,
+                ],
+            ],
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+        ]);
+    }
+
+    public function test_general_product_permission_does_not_grant_price_update_permission(): void
+    {
+        $this->createStaffWithPermissions(['product.update']);
+        $product = $this->createProduct();
+
+        $this->putJson("/api/owner/products/{$product->id}", [
+            'prices' => [
+                [
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 20000,
+                ],
+            ],
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+        ]);
+    }
+}
