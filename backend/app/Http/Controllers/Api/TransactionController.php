@@ -84,6 +84,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
             'payment_status' => ['nullable', Rule::in(['UNPAID', 'PAID'])],
             'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $transactions = Transaction::query()
