@@ -29,6 +29,7 @@ class AuditLogController extends Controller
                 Rule::when($request->filled('date_from'), ['after_or_equal:date_from']),
             ],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $logs = AuditLog::query()
