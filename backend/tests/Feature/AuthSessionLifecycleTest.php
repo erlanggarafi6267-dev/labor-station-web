@@ -317,4 +317,49 @@ class AuthSessionLifecycleTest extends TestCase
             ->assertOk();
     }
 
+
+    public function test_authenticated_api_ip_limit_applies_across_multiple_accounts(): void
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        for ($account = 1; $account <= 6; $account++) {
+            $user = User::create([
+                'name' => 'API IP Limit User ' . $account,
+                'email' => 'api-ip-limit-' . $account . '@example.test',
+                'password' => 'Strong-Session-Password-2026!',
+                'role_id' => $role->id,
+            ]);
+
+            Sanctum::actingAs($user);
+
+            for ($request = 1; $request <= 100; $request++) {
+                $this->withServerVariables([
+                    'REMOTE_ADDR' => '198.51.100.81',
+                ])->actAsSpa()
+                    ->getJson('/api/me')
+                    ->assertOk();
+            }
+        }
+
+        $seventhUser = User::create([
+            'name' => 'Seventh API IP Limit User',
+            'email' => 'api-ip-limit-7@example.test',
+            'password' => 'Strong-Session-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+
+        Sanctum::actingAs($seventhUser);
+
+        // All six account buckets remain below 120 requests; the shared IP
+        // bucket is the limit that must reject this additional request.
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '198.51.100.81',
+        ])->actAsSpa()
+            ->getJson('/api/me')
+            ->assertTooManyRequests();
+    }
+
 }
