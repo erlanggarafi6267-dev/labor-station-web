@@ -115,4 +115,29 @@ class UserPermissionAuditTest extends TestCase
             'permissions' => ['transaction.view'],
         ])->assertUnprocessable();
     }
+
+    public function test_permission_replacement_rejects_oversized_permission_arrays(): void
+    {
+        $owner = $this->createUser('owner', 'owner-permission-array-bound@example.test');
+        $staff = $this->createUser('staff', 'staff-permission-array-bound@example.test');
+        Permission::create([
+            'name' => 'View transactions',
+            'slug' => 'transaction.view',
+        ]);
+
+        Sanctum::actingAs($owner);
+
+        $this->putJson("/api/owner/users/{$staff->id}/permissions", [
+            'permissions' => array_fill(0, 101, 'transaction.view'),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('permissions');
+
+        $this->assertDatabaseCount('user_permissions', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'USER_PERMISSIONS_UPDATED',
+            'entity_id' => $staff->id,
+        ]);
+    }
+
 }
