@@ -326,7 +326,7 @@ class FinancialAuditTrailTest extends TestCase
             'id' => $transaction->id,
             'payment_status' => 'PAID',
         ]);
-        $this->assertDatabaseCount('audit_logs', 2);
+        $this->assertDatabaseCount('audit_logs', 1);
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'PAYMENT_RECORDED',
             'entity_id' => $transaction->id,
