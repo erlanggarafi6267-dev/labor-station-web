@@ -274,4 +274,46 @@ class AuthSessionLifecycleTest extends TestCase
         );
     }
 
+
+    public function test_authenticated_api_rate_limit_is_per_account_and_not_shared_with_another_user(): void
+    {
+        [$user] = $this->createUserWithRole();
+        Sanctum::actingAs($user);
+
+        for ($attempt = 1; $attempt <= 120; $attempt++) {
+            $this->withServerVariables([
+                'REMOTE_ADDR' => '198.51.100.80',
+            ])->actAsSpa()
+                ->getJson('/api/me')
+                ->assertOk();
+        }
+
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '198.51.100.80',
+        ])->actAsSpa()
+            ->getJson('/api/me')
+            ->assertTooManyRequests();
+
+        $role = Role::query()
+            ->where('slug', 'staff')
+            ->firstOrFail();
+
+        $otherUser = User::create([
+            'name' => 'Second API Rate Limit User',
+            'email' => 'second-api-rate-limit@example.test',
+            'password' => 'Strong-Session-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+
+        // Same source IP, different account: the first account's bucket must
+        // not block this user while the wider IP bucket remains below its cap.
+        Sanctum::actingAs($otherUser);
+
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '198.51.100.80',
+        ])->actAsSpa()
+            ->getJson('/api/me')
+            ->assertOk();
+    }
+
 }
