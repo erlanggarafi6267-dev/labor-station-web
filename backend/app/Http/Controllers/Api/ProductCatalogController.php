@@ -44,6 +44,13 @@ class ProductCatalogController extends Controller
             : 'grabfood_status';
 
         $products = Product::query()
+            ->select([
+                'id',
+                'category_id',
+                'name',
+                'sku',
+                'temperature_options',
+            ])
             ->where('is_active', true)
             ->where($availabilityColumn, 'AVAILABLE')
             ->whereHas('category', function ($query) {
