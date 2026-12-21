@@ -27,10 +27,9 @@ class InventoryController extends Controller
         $query = Ingredient::query()
             ->when(
                 !empty($validated['search']),
-                fn ($builder) => $builder->where(
-                    'name',
-                    'ILIKE',
-                    '%' . $validated['search'] . '%'
+                fn ($builder) => $builder->whereRaw(
+                    'LOWER(name) LIKE ?',
+                    ['%' . mb_strtolower($validated['search']) . '%']
                 )
             )
             ->when(
@@ -206,7 +205,7 @@ class InventoryController extends Controller
             'quantity' => [
                 'required',
                 'numeric',
-                'gt:0',
+                $request->input('type') === 'ADJUSTMENT' ? 'min:0' : 'gt:0',
                 'decimal:0,3',
                 'max:99999999999.999',
             ],
@@ -267,7 +266,7 @@ class InventoryController extends Controller
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
             'data' => $movement->load([
-                'ingredient',
+                'ingredient:id,name,unit',
                 'user:id,name',
             ]),
         ], 201);
@@ -283,7 +282,11 @@ class InventoryController extends Controller
             'type' => ['nullable', Rule::in(['IN', 'OUT', 'ADJUSTMENT'])],
             'search' => ['nullable', 'string', 'max:150'],
             'from' => ['nullable', 'date'],
-            'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'to' => [
+                'nullable',
+                'date',
+                Rule::when($request->filled('from'), ['after_or_equal:from']),
+            ],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -310,10 +313,9 @@ class InventoryController extends Controller
 
                     $query->whereHas(
                         'ingredient',
-                        fn ($ingredientQuery) => $ingredientQuery->where(
-                            'name',
-                            'ILIKE',
-                            '%' . $search . '%'
+                        fn ($ingredientQuery) => $ingredientQuery->whereRaw(
+                            'LOWER(name) LIKE ?',
+                            ['%' . mb_strtolower($search) . '%']
                         )
                     );
                 }
