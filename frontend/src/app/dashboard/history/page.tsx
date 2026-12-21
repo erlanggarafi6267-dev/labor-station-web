@@ -202,6 +202,9 @@ export default function TransactionHistoryPage() {
     const [paymentLoading, setPaymentLoading] = useState(false);
     const [actionMessage, setActionMessage] = useState("");
     const [orderStatusLoading, setOrderStatusLoading] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [canConfirmPayment, setCanConfirmPayment] = useState(false);
+  const [canUpdateOrderStatus, setCanUpdateOrderStatus] = useState(false);
 
     const getHeaders = useCallback(() => {
     return {
@@ -274,14 +277,54 @@ export default function TransactionHistoryPage() {
 
   useEffect(() => {
     let active = true;
+
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json();
+        const user = result.user;
+        const permissions = Array.isArray(user?.permissions)
+          ? user.permissions.filter((permission: unknown): permission is string => typeof permission === "string")
+          : [];
+        const isOwner = user?.role === "owner";
+
+        if (!user?.id || (!isOwner && !permissions.includes("transaction.view"))) {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setCanConfirmPayment(isOwner || permissions.includes("transaction.payment"));
+          setCanUpdateOrderStatus(isOwner || permissions.includes("transaction.status.update"));
+          setSessionReady(true);
+        }
+      } catch {
+        if (active) window.location.replace("/");
+      }
+    }
+
+    void verifySession();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    let active = true;
     queueMicrotask(() => {
       if (active) void fetchTransactions();
     });
-
-    return () => {
-      active = false;
-    };
-  }, [fetchTransactions]);
+    return () => { active = false; };
+  }, [sessionReady, fetchTransactions]);
 
   const paidCount = useMemo(
     () =>
@@ -336,7 +379,7 @@ export default function TransactionHistoryPage() {
   }
 
 async function submitPayment() {
-    if (!selectedTransaction) return;
+    if (!canConfirmPayment || !selectedTransaction) return;
 
     if (
         selectedTransaction.payment_status === "PAID" ||
@@ -420,7 +463,7 @@ async function submitPayment() {
 async function updateOrderStatus(
     newStatus: "PREPARING" | "READY" | "COMPLETED" | "CANCELLED"
 ) {
-    if (!selectedTransaction || orderStatusLoading) return;
+    if (!canUpdateOrderStatus || !selectedTransaction || orderStatusLoading) return;
 
     if (
         newStatus === "CANCELLED" &&
@@ -896,7 +939,7 @@ function closeDetail() {
                     </span>
                     </div>
 
-                    {selectedTransaction.order_status === "NEW" && (
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "NEW" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -907,7 +950,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "NEW" &&
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "NEW" &&
                     selectedTransaction.payment_status !== "PAID" && (
                         <button
                         type="button"
@@ -921,7 +964,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "PREPARING" && (
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "PREPARING" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -932,7 +975,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "READY" && (
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "READY" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -1116,7 +1159,7 @@ function closeDetail() {
                     </div>
                   )}
 
-                  {selectedTransaction.payment_status !== "PAID" &&
+                  {canConfirmPayment && selectedTransaction.payment_status !== "PAID" &&
                     selectedTransaction.order_status !== "CANCELLED" && (
                       <button
                         type="button"
@@ -1143,7 +1186,7 @@ function closeDetail() {
       )}
 
       {/* MODAL KONFIRMASI PEMBAYARAN */}
-      {paymentOpen && selectedTransaction && (
+      {canConfirmPayment && paymentOpen && selectedTransaction && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-3">
           <section className="w-full max-w-md rounded-2xl bg-[#fffaf4] p-5 shadow-2xl">
             <h2 className="text-xl font-bold">
