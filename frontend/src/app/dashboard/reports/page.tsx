@@ -94,7 +94,9 @@ export default function ReportsPage() {
       ...report.best_sellers.map((item) => [item.product_name_snapshot, item.total_quantity, item.total_sales]),
     ];
     const csv = rows.map((row) => row.map((cell) => {
-      const value = String(cell ?? "");
+      let value = String(cell ?? "");
+      // Prevent spreadsheet formula injection from user-controlled labels.
+      if (/^[\\s]*[=+\\-@]/.test(value)) value = "'" + value;
       return '"' + value.replace(/"/g, '""') + '"';
     }).join(",")).join("\r\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
