@@ -210,4 +210,82 @@ class ProductGranularAuthorizationTest extends TestCase
         ])->assertForbidden();
     }
 
+
+    public function test_product_creation_rejects_description_above_server_limit(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Product Description Owner',
+            'email' => 'product-description-create@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $category = Category::create([
+            'name' => 'Bounded Description Category',
+            'slug' => 'bounded-description-category',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($owner);
+
+        $this->postJson('/api/owner/products', [
+            'category_id' => $category->id,
+            'name' => 'Bounded Description Product',
+            'description' => str_repeat('d', 5001),
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+            'prices' => [
+                [
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 18000,
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('description');
+
+        $this->assertDatabaseCount('products', 0);
+        $this->assertDatabaseCount('product_prices', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'CREATE_PRODUCT',
+        ]);
+    }
+
+    public function test_product_update_rejects_description_above_server_limit_without_mutation(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Product Description Update Owner',
+            'email' => 'product-description-update@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $product = $this->createProduct();
+
+        Sanctum::actingAs($owner);
+
+        $this->putJson("/api/owner/products/{$product->id}", [
+            'description' => str_repeat('d', 5001),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('description');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'description' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_PRODUCT',
+            'entity_id' => $product->id,
+        ]);
+    }
+
 }
