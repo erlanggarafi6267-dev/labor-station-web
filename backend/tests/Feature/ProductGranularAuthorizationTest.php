@@ -288,4 +288,81 @@ class ProductGranularAuthorizationTest extends TestCase
         ]);
     }
 
+
+    public function test_product_creation_rejects_more_temperature_options_than_supported(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Temperature Bounds Owner',
+            'email' => 'temperature-bounds-create@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $category = Category::create([
+            'name' => 'Temperature Bounds Category',
+            'slug' => 'temperature-bounds-category',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($owner);
+
+        $this->postJson('/api/owner/products', [
+            'category_id' => $category->id,
+            'name' => 'Too Many Temperature Options',
+            'temperature_options' => ['HOT', 'ICED', 'HOT'],
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+            'prices' => [
+                [
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 18000,
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('temperature_options');
+
+        $this->assertDatabaseCount('products', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'CREATE_PRODUCT',
+        ]);
+    }
+
+    public function test_product_update_rejects_more_temperature_options_than_supported(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Temperature Update Owner',
+            'email' => 'temperature-bounds-update@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $product = $this->createProduct();
+
+        Sanctum::actingAs($owner);
+
+        $this->putJson("/api/owner/products/{$product->id}", [
+            'temperature_options' => ['HOT', 'ICED', 'HOT'],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('temperature_options');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'temperature_options' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_PRODUCT',
+            'entity_id' => $product->id,
+        ]);
+    }
+
 }
