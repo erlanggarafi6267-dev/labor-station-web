@@ -184,7 +184,10 @@ export default function InventoryPage() {
   const [movementPagination, setMovementPagination] =
     useState<Paginated<Movement> | null>(null);
 
-  const [userName, setUserName] = useState("Owner");
+  const [userName, setUserName] = useState("User");
+  const [accountRole, setAccountRole] = useState("user");
+  const [canManageIngredients, setCanManageIngredients] = useState(false);
+  const [canManageStock, setCanManageStock] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
 
   const [movementError, setMovementError] = useState("");
@@ -321,13 +324,24 @@ export default function InventoryPage() {
         const result = await response.json();
         const user = result.user;
 
-        if (!user?.id || user.role !== "owner") {
+        const permissions = Array.isArray(user?.permissions)
+          ? user.permissions.filter((permission: unknown): permission is string =>
+              typeof permission === "string"
+            )
+          : [];
+        const isOwner = user?.role === "owner";
+        const canViewInventory = isOwner || permissions.includes("inventory.view");
+
+        if (!user?.id || !canViewInventory) {
           window.location.replace("/");
           return;
         }
 
         if (active) {
-          setUserName(user.name || "Owner");
+          setUserName(user.name || "User");
+          setAccountRole(isOwner ? "owner" : user.role || "user");
+          setCanManageIngredients(isOwner || permissions.includes("inventory.manage"));
+          setCanManageStock(isOwner || permissions.includes("inventory.stock.manage"));
           setSessionReady(true);
         }
       } catch {
@@ -640,7 +654,7 @@ export default function InventoryPage() {
           </p>
 
           <p className="mt-1 text-xs text-[#d8bfa5]">
-            Owner Account
+            {accountRole === "owner" ? "Owner Account" : "Staff Account"}
           </p>
 
           <button
@@ -697,12 +711,14 @@ export default function InventoryPage() {
               </p>
             </div>
 
-            <button
-              onClick={openCreateIngredient}
-              className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
-            >
-              + Tambah Bahan
-            </button>
+            {canManageIngredients && (
+              <button
+                onClick={openCreateIngredient}
+                className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
+              >
+                + Tambah Bahan
+              </button>
+            )}
           </section>
 
           {/* PESAN ERROR UMUM */}
@@ -965,32 +981,30 @@ export default function InventoryPage() {
                               <div className="flex justify-end gap-2">
                                 {ingredient.is_active && (
                                   <>
-                                    <button
-                                      onClick={() =>
-                                        openMovement(ingredient)
-                                      }
-                                      className="rounded-lg bg-[#efe1d2] px-3 py-2 text-xs font-bold text-[#543923] hover:bg-[#e6d2bd]"
-                                    >
-                                      Atur Stok
-                                    </button>
-
-                                    <button
-                                      onClick={() =>
-                                        openEditIngredient(ingredient)
-                                      }
-                                      className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-bold hover:bg-[#f5eee6]"
-                                    >
-                                      Edit
-                                    </button>
-
-                                    <button
-                                      onClick={() =>
-                                        deactivateIngredient(ingredient)
-                                      }
-                                      className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                                    >
-                                      Nonaktifkan
-                                    </button>
+                                    {canManageStock && (
+                                      <button
+                                        onClick={() => openMovement(ingredient)}
+                                        className="rounded-lg bg-[#efe1d2] px-3 py-2 text-xs font-bold text-[#543923] hover:bg-[#e6d2bd]"
+                                      >
+                                        Atur Stok
+                                      </button>
+                                    )}
+                                    {canManageIngredients && (
+                                      <>
+                                        <button
+                                          onClick={() => openEditIngredient(ingredient)}
+                                          className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-bold hover:bg-[#f5eee6]"
+                                        >
+                                          Edit
+                                        </button>
+                                        <button
+                                          onClick={() => deactivateIngredient(ingredient)}
+                                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                                        >
+                                          Nonaktifkan
+                                        </button>
+                                      </>
+                                    )}
                                   </>
                                 )}
                               </div>
