@@ -211,8 +211,15 @@ class OwnerDashboardPeriodSemanticsTest extends TestCase
                 'updated_at' => '2026-12-22 08:00:00',
             ]);
 
+        $this->assertDatabaseHas('expenses', [
+            'id' => $backfilledExpense->id,
+            'expense_date' => '2026-12-22',
+            'amount' => 12000,
+        ]);
+
         $this->getJson('/api/owner/dashboard?period=today')
             ->assertOk()
+            ->assertJsonPath('period.start_date', '2026-12-22')
             ->assertJsonPath('grabfood_payout.total_transactions', 1)
             ->assertJsonPath('grabfood_payout.platform_deduction', 5000)
             ->assertJsonPath('grabfood_payout.net_payout_received', 45000)
