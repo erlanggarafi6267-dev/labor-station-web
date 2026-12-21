@@ -104,26 +104,33 @@ export default function ProductsPage() {
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [permissionsReady, setPermissionsReady] = useState(false);
 
-  const load = useCallback(async (requestedPage = 1) => {
+  const load = useCallback(async (requestedPage = 1, signal?: AbortSignal) => {
     setLoading(true); setError("");
     try {
       const params = new URLSearchParams({ page: String(requestedPage), per_page: "15", status });
       if (search.trim()) params.set("search", search.trim());
       if (categoryId) params.set("category_id", categoryId);
-      const productResult = await api<Page<Product>>("/owner/products?" + params.toString());
+      const productResult = await api<Page<Product>>("/owner/products?" + params.toString(), { signal });
+      if (signal?.aborted) return;
       let categoryList: Category[] = [];
       try {
-        const categoryResult = await api<Page<Category>>("/product-categories?status=all&per_page=100");
+        const categoryResult = await api<Page<Category>>("/product-categories?status=all&per_page=100", { signal });
         categoryList = categoryResult.data.data || [];
-      } catch {
+      } catch (err) {
+        if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) return;
         // A user can still browse products without category-management access.
       }
+      if (signal?.aborted) return;
       setPage(productResult.data);
       setProducts(productResult.data.data || []);
       setCategories(categoryList);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat produk.");
-    } finally { setLoading(false); }
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err instanceof Error ? err.message : "Gagal memuat produk.");
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, [search, status, categoryId]);
 
   useEffect(() => {
@@ -147,9 +154,11 @@ export default function ProductsPage() {
 
   useEffect(() => {
     if (!permissionsReady) return;
-    let active = true;
-    queueMicrotask(() => { if (active) void load(1); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load(1, controller.signal);
+    });
+    return () => controller.abort();
   }, [permissionsReady, load]);
 
   const canCreate = permissions.has("product.create");
