@@ -125,6 +125,8 @@ export default function TransactionsPage() {
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [receipt, setReceipt] = useState<ReceiptTransaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [canCreateTransaction, setCanCreateTransaction] = useState(false);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -193,14 +195,53 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     let active = true;
+
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json();
+        const user = result.user ?? result;
+        const permissions = Array.isArray(user?.permissions)
+          ? user.permissions.filter((permission: unknown): permission is string => typeof permission === "string")
+          : [];
+        const isOwner = user?.role === "owner";
+
+        if (!user?.id || (!isOwner && (!permissions.includes("product.view") || !permissions.includes("transaction.create")))) {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setCanCreateTransaction(isOwner || permissions.includes("transaction.create"));
+          setSessionReady(true);
+        }
+      } catch {
+        if (active) window.location.replace("/");
+      }
+    }
+
+    void verifySession();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    let active = true;
     queueMicrotask(() => {
       if (active) void loadProducts();
     });
-
-    return () => {
-      active = false;
-    };
-  }, [loadProducts]);
+    return () => { active = false; };
+  }, [sessionReady, loadProducts]);
 
   const getPrice = (product: Product) => {
     const price = product.prices?.find(
@@ -322,6 +363,7 @@ export default function TransactionsPage() {
   );
 
   const saveTransaction = async () => {
+    if (!canCreateTransaction || !sessionReady || saving) return;
     if (cart.length === 0) {
       setError("Keranjang masih kosong.");
       return;
@@ -845,8 +887,8 @@ export default function TransactionsPage() {
             </div>
 
             <button
-              onClick={loadProducts}
-              disabled={loading}
+              onClick={() => { if (sessionReady) void loadProducts(); }}
+              disabled={!sessionReady || loading}
               className="rounded-xl border border-[#dfc7b0] bg-white px-5 py-3 text-sm font-semibold hover:bg-[#f8eee4] disabled:opacity-50"
             >
               ↻ Refresh Katalog
@@ -1166,7 +1208,7 @@ export default function TransactionsPage() {
 
                 <button
                   onClick={saveTransaction}
-                  disabled={saving || loading || cart.length === 0}
+                  disabled={!canCreateTransaction || !sessionReady || saving || loading || cart.length === 0}
                   className="mt-5 w-full rounded-xl bg-[#4b2d1c] px-4 py-4 text-sm font-bold text-white shadow-md transition hover:bg-[#67432b] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {saving ? "Menyimpan Pesanan..." : "Simpan Pesanan"}
