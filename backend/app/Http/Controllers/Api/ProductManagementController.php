@@ -282,26 +282,40 @@ class ProductManagementController extends Controller
             ], 422);
         }
 
-        // Resolve the actor and role from persisted state before looking
-        // up the target product. The request's authenticated model may have
-        // cached a role that has since been downgraded.
+        // Hold the actor row lock across authorization and target lookup.
+        // This prevents a concurrent role/permission revocation from racing
+        // the resource-existence check for this granular update.
         $actorId = (int) $request->user()->getAuthIdentifier();
-        $actor = User::query()
-            ->with('role')
-            ->findOrFail($actorId);
+        $lookup = DB::transaction(function () use (
+            $actorId,
+            $permissionChecks,
+            $id
+        ) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
 
-        foreach (array_unique($permissionChecks) as $permission) {
-            if (!$actor->hasPermission($permission)) {
-                return response()->json([
-                    'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
-                    'required_permission' => $permission,
-                ], 403);
+            foreach (array_unique($permissionChecks) as $permission) {
+                if (!$actor->hasPermission($permission)) {
+                    return ['denied_permission' => $permission];
+                }
             }
+
+            // Resolve the target only after persisted authorization succeeds.
+            return [
+                'product' => Product::with('prices')->findOrFail($id),
+            ];
+        });
+
+        if (isset($lookup['denied_permission'])) {
+            return response()->json([
+                'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
+                'required_permission' => $lookup['denied_permission'],
+            ], 403);
         }
 
-        // Authorize before resolving the target resource to avoid exposing
-        // resource existence to callers who lack every update permission.
-        $product = Product::with('prices')->findOrFail($id);
+        $product = $lookup['product'];
 
         $validated = $request->validate([
             'category_id' => [
