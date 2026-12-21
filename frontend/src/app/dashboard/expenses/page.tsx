@@ -56,6 +56,7 @@ export default function ExpensesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [page, setPage] = useState<Page<Expense> | null>(null);
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
+  const [permissionsReady, setPermissionsReady] = useState(false);
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -91,26 +92,35 @@ export default function ExpensesPage() {
       .then((result) => {
         if (!active) return;
         const user = result.data.user;
-        if (user.role === "owner") setPermissions(new Set(["expense.view", "expense.create", "expense.update", "expense.delete"]));
-        else setPermissions(new Set(user.permissions || []));
+        const granted = user.role === "owner"
+          ? new Set(["expense.view", "expense.create", "expense.update", "expense.delete"])
+          : new Set(user.permissions || []);
+        if (!granted.has("expense.view")) {
+          window.location.replace("/");
+          return;
+        }
+        setPermissions(granted);
+        setPermissionsReady(true);
       })
       .catch(() => { if (active) window.location.replace("/"); });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
+    if (!permissionsReady) return;
     let active = true;
     request<Category[]>("/expense-categories")
       .then((result) => { if (active) setCategories(result.data || []); })
       .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Gagal memuat kategori pengeluaran."); });
     return () => { active = false; };
-  }, []);
+  }, [permissionsReady]);
 
   useEffect(() => {
+    if (!permissionsReady) return;
     let active = true;
     queueMicrotask(() => { if (active) void load(1); });
     return () => { active = false; };
-  }, [load]);
+  }, [permissionsReady, load]);
 
   const totalAmount = useMemo(() => expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0), [expenses]);
 
