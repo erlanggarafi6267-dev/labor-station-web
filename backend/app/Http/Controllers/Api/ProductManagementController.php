@@ -274,6 +274,12 @@ class ProductManagementController extends Controller
             $permissionChecks[] = 'product.status.update';
         }
 
+        if ($permissionChecks === []) {
+            return response()->json([
+                'message' => 'Tidak ada perubahan produk yang valid.',
+            ], 422);
+        }
+
         // Pastikan seluruh permission terpenuhi.
         foreach (array_unique($permissionChecks) as $permission) {
             if (!$request->user()->hasPermission($permission)) {
@@ -411,7 +417,7 @@ class ProductManagementController extends Controller
             );
 
             if (!empty($priceErrors)) {
-                throw \\Illuminate\\Validation\\ValidationException::withMessages($priceErrors);
+                throw \Illuminate\Validation\ValidationException::withMessages($priceErrors);
             }
 
             $before = $product->load('prices')->toArray();
