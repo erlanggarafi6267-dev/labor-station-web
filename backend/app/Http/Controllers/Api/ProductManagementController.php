@@ -240,8 +240,6 @@ class ProductManagementController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $product = Product::with('prices')->findOrFail($id);
-
         // ==================================================
         // PERMISSION CHECK
         // ==================================================
@@ -290,6 +288,9 @@ class ProductManagementController extends Controller
             }
         }
 
+        // Authorize before resolving the target resource to avoid exposing
+        // resource existence to callers who lack every update permission.
+        $product = Product::with('prices')->findOrFail($id);
 
         $validated = $request->validate([
             'category_id' => [
