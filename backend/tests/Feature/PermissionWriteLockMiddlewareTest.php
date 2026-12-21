@@ -76,7 +76,7 @@ class PermissionWriteLockMiddlewareTest extends TestCase
 
         $response = (new EnsureUserHasPermission())->handle(
             $request,
-            function (Request $request) use (&$wasInsideTransaction) {
+            function (Request $request) use (&$wasInsideTransaction, $baselineTransactionLevel) {
                 $wasInsideTransaction = DB::transactionLevel() > $baselineTransactionLevel;
 
                 return response()->json(['ok' => true]);
