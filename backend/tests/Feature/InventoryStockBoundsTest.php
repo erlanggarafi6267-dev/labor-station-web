@@ -294,4 +294,65 @@ class InventoryStockBoundsTest extends TestCase
         ]);
     }
 
+
+    public function test_stock_movement_pages_use_a_stable_id_tiebreaker_for_equal_timestamps(): void
+    {
+        $user = $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Stable Movement Ordering Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '3.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $movementTime = now();
+
+        $first = StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '0.000',
+            'stock_after' => '1.000',
+            'reason' => 'Stable ordering one',
+            'movement_at' => $movementTime,
+        ]);
+
+        $second = StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '1.000',
+            'stock_after' => '2.000',
+            'reason' => 'Stable ordering two',
+            'movement_at' => $movementTime,
+        ]);
+
+        $third = StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '2.000',
+            'stock_after' => '3.000',
+            'reason' => 'Stable ordering three',
+            'movement_at' => $movementTime,
+        ]);
+
+        $this->getJson('/api/inventory/movements?per_page=1&page=1')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $third->id);
+
+        $this->getJson('/api/inventory/movements?per_page=1&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $second->id);
+
+        $this->getJson('/api/inventory/movements?per_page=1&page=3')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $first->id);
+    }
+
 }
