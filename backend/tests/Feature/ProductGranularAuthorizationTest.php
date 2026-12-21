@@ -181,6 +181,12 @@ class ProductGranularAuthorizationTest extends TestCase
             'offline_status' => 'AVAILABLE',
             'grabfood_status' => 'UNAVAILABLE',
         ]);
+        ProductPrice::create([
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 18000,
+            'is_active' => true,
+        ]);
 
         // Simulate a role downgrade made by another committed database write.
         \Illuminate\Support\Facades\DB::table('users')
