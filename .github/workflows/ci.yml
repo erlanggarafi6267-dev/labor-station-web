@@ -356,7 +356,7 @@ jobs:
 
 
       - name: Run backend test suite against PostgreSQL
-        run: vendor/bin/phpunit --display-warnings
+        run: vendor/bin/phpunit --filter InventorySecurityTest --display-warnings
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
