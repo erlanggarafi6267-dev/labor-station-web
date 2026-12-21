@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const API_URL = (
     process.env.NEXT_PUBLIC_API_URL ||
@@ -202,6 +202,9 @@ export default function TransactionHistoryPage() {
     const [paymentLoading, setPaymentLoading] = useState(false);
     const [actionMessage, setActionMessage] = useState("");
     const [orderStatusLoading, setOrderStatusLoading] = useState(false);
+  const detailRequestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => detailRequestRef.current?.abort(), []);
   const [sessionReady, setSessionReady] = useState(false);
   const [canConfirmPayment, setCanConfirmPayment] = useState(false);
   const [canUpdateOrderStatus, setCanUpdateOrderStatus] = useState(false);
@@ -354,31 +357,40 @@ export default function TransactionHistoryPage() {
   );
 
   async function openDetail(transaction: Transaction) {
+    detailRequestRef.current?.abort();
+    const controller = new AbortController();
+    detailRequestRef.current = controller;
     setSelectedTransaction(transaction);
     setActionMessage("");
     setDetailLoading(true);
 
     try {
       const response = await fetch(
-        `${API_URL}/transactions/${transaction.id}`,
+        API_URL + "/transactions/" + transaction.id,
         {
           method: "GET",
           headers: getHeaders(),
           credentials: "include",
           cache: "no-store",
+          signal: controller.signal,
         }
       );
 
       const result = await readResponse(response);
-      setSelectedTransaction(result.data);
+      if (!controller.signal.aborted) setSelectedTransaction(result.data);
     } catch (err) {
-      setActionMessage(
-        err instanceof Error
-          ? err.message
-          : "Gagal mengambil detail transaksi."
-      );
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setActionMessage(
+          err instanceof Error
+            ? err.message
+            : "Gagal mengambil detail transaksi."
+        );
+      }
     } finally {
-      setDetailLoading(false);
+      if (detailRequestRef.current === controller) {
+        detailRequestRef.current = null;
+        setDetailLoading(false);
+      }
     }
   }
 
