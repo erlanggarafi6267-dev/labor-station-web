@@ -27,12 +27,26 @@ class AppServiceProvider extends ServiceProvider
             $emailKey = hash('sha256', $email);
             $ipKey = hash('sha256', (string) ($request->ip() ?? 'unknown'));
 
-            // Keep the previous per-IP protection and add a separate
-            // account bucket so rotating source IPs cannot bypass login limits.
-            // Hash identifiers to avoid storing raw emails or IPs in cache keys.
+            // Hash identifiers so raw emails and IPs are not embedded in cache keys.
             return [
                 Limit::perMinute(5)->by('login:email:' . $emailKey),
                 Limit::perMinute(5)->by('login:ip:' . $ipKey),
+            ];
+        });
+
+        RateLimiter::for('authenticated-api', function (Request $request) {
+            $userIdentifier = $request->user()
+                ? (string) $request->user()->getAuthIdentifier()
+                : (string) ($request->ip() ?? 'unknown');
+            $userKey = hash('sha256', $userIdentifier);
+            $ipKey = hash('sha256', (string) ($request->ip() ?? 'unknown'));
+
+            // A generous account bucket protects authenticated endpoints from
+            // one noisy client; a wider IP bucket also limits account rotation
+            // behind the same source address.
+            return [
+                Limit::perMinute(120)->by('api:user:' . $userKey),
+                Limit::perMinute(600)->by('api:ip:' . $ipKey),
             ];
         });
     }
