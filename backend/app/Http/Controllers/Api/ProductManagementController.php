@@ -282,9 +282,16 @@ class ProductManagementController extends Controller
             ], 422);
         }
 
-        // Pastikan seluruh permission terpenuhi.
+        // Resolve the actor and role from persisted state before looking
+        // up the target product. The request's authenticated model may have
+        // cached a role that has since been downgraded.
+        $actorId = (int) $request->user()->getAuthIdentifier();
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($actorId);
+
         foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
+            if (!$actor->hasPermission($permission)) {
                 return response()->json([
                     'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
                     'required_permission' => $permission,
@@ -384,8 +391,6 @@ class ProductManagementController extends Controller
                 'errors' => $priceErrors,
             ], 422);
         }
-
-        $actorId = (int) $request->user()->getAuthIdentifier();
 
         $updatedProduct = DB::transaction(function () use (
             $product,
