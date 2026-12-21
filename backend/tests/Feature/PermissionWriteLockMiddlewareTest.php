@@ -47,12 +47,13 @@ class PermissionWriteLockMiddlewareTest extends TestCase
         $request = Request::create('/api/expenses', 'POST');
         $request->setUserResolver(fn () => $user);
 
+        $baselineTransactionLevel = DB::transactionLevel();
         $wasInsideTransaction = false;
 
         $response = (new EnsureUserHasPermission())->handle(
             $request,
             function (Request $request) use (&$wasInsideTransaction) {
-                $wasInsideTransaction = DB::transactionLevel() > 0;
+                $wasInsideTransaction = DB::transactionLevel() > $baselineTransactionLevel;
 
                 return response()->json(['ok' => true]);
             },
@@ -60,7 +61,7 @@ class PermissionWriteLockMiddlewareTest extends TestCase
         );
 
         $this->assertTrue($wasInsideTransaction);
-        $this->assertSame(0, DB::transactionLevel());
+        $this->assertSame($baselineTransactionLevel, DB::transactionLevel());
         $this->assertSame(200, $response->getStatusCode());
     }
 
@@ -70,12 +71,13 @@ class PermissionWriteLockMiddlewareTest extends TestCase
         $request = Request::create('/api/expenses', 'GET');
         $request->setUserResolver(fn () => $user);
 
+        $baselineTransactionLevel = DB::transactionLevel();
         $wasInsideTransaction = true;
 
         $response = (new EnsureUserHasPermission())->handle(
             $request,
             function (Request $request) use (&$wasInsideTransaction) {
-                $wasInsideTransaction = DB::transactionLevel() > 0;
+                $wasInsideTransaction = DB::transactionLevel() > $baselineTransactionLevel;
 
                 return response()->json(['ok' => true]);
             },
@@ -83,7 +85,7 @@ class PermissionWriteLockMiddlewareTest extends TestCase
         );
 
         $this->assertFalse($wasInsideTransaction);
-        $this->assertSame(0, DB::transactionLevel());
+        $this->assertSame($baselineTransactionLevel, DB::transactionLevel());
         $this->assertSame(200, $response->getStatusCode());
     }
 
@@ -95,6 +97,7 @@ class PermissionWriteLockMiddlewareTest extends TestCase
         $request = Request::create('/api/expenses', 'POST');
         $request->setUserResolver(fn () => $user);
 
+        $baselineTransactionLevel = DB::transactionLevel();
         $actionRan = false;
 
         $response = (new EnsureUserHasPermission())->handle(
@@ -109,6 +112,6 @@ class PermissionWriteLockMiddlewareTest extends TestCase
 
         $this->assertFalse($actionRan);
         $this->assertSame(403, $response->getStatusCode());
-        $this->assertSame(0, DB::transactionLevel());
+        $this->assertSame($baselineTransactionLevel, DB::transactionLevel());
     }
 }
