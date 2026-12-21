@@ -31,11 +31,12 @@ export default function ReportsPage() {
   const [userName, setUserName] = useState("");
   const [ownerReady, setOwnerReady] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError("");
     try {
       const response = await fetch(API_URL + "/owner/dashboard?period=" + period, {
-        credentials: "include", cache: "no-store", headers: { Accept: "application/json" },
+        credentials: "include", cache: "no-store", signal,
+        headers: { Accept: "application/json" },
       });
       const result = await response.json().catch(() => ({})) as Dashboard;
       if (response.status === 401 || response.status === 403) {
@@ -43,8 +44,13 @@ export default function ReportsPage() {
       }
       if (!response.ok) throw new Error(result.message || "Gagal mengambil laporan.");
       setReport(result);
-    } catch (err) { setError(err instanceof Error ? err.message : "Tidak dapat memuat laporan."); }
-    finally { setLoading(false); }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err instanceof Error ? err.message : "Tidak dapat memuat laporan.");
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, [period]);
 
   useEffect(() => {
@@ -66,9 +72,11 @@ export default function ReportsPage() {
 
   useEffect(() => {
     if (!ownerReady) return;
-    let active = true;
-    queueMicrotask(() => { if (active) void load(); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load(controller.signal);
+    });
+    return () => controller.abort();
   }, [load, ownerReady]);
 
   const maxSales = Math.max(report?.sales.offline || 0, report?.sales.grabfood || 0, 1);
