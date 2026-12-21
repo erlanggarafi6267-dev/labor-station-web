@@ -504,4 +504,28 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+
+    public function test_cancellation_persists_timestamp_and_audit_values(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'CANCELLED',
+        ])->assertOk()
+            ->assertJsonPath('data.order_status', 'CANCELLED');
+
+        $this->assertNotNull($transaction->fresh()->cancelled_at);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+            'metadata->from' => 'NEW',
+            'metadata->to' => 'CANCELLED',
+        ]);
+    }
+
 }
