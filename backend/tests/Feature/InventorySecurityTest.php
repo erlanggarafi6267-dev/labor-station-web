@@ -753,7 +753,7 @@ class InventorySecurityTest extends TestCase
 
         AuditLog::creating(function (AuditLog $audit): void {
             if ($audit->action === 'MANUAL_STOCK_MOVEMENT') {
-                throw new \\RuntimeException('Simulated audit ledger failure.');
+                throw new \RuntimeException('Simulated audit ledger failure.');
             }
         });
 
@@ -768,7 +768,7 @@ class InventorySecurityTest extends TestCase
                 ]);
 
             $this->fail('Expected the simulated audit failure to abort the request.');
-        } catch (\\RuntimeException $exception) {
+        } catch (\RuntimeException $exception) {
             $this->assertSame(
                 'Simulated audit ledger failure.',
                 $exception->getMessage()
