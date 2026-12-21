@@ -178,4 +178,19 @@ class AuthSessionLifecycleTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_login_rejects_oversized_email_and_password_before_authentication(): void
+    {
+        $this->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => str_repeat('a', 250) . '@example.com',
+                'password' => str_repeat('x', 256),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email', 'password']);
+
+        $this->assertGuest('web');
+        $this->assertDatabaseCount('audit_logs', 0);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
 }
