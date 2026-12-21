@@ -80,6 +80,10 @@ class AuthSessionLifecycleTest extends TestCase
 
         $this->assertGuest('web');
 
+        // Force a fresh guard instance so the next request cannot pass
+        // because of a user cached by the previous test request.
+        Auth::forgetGuards();
+
         $this->actAsSpa()
             ->getJson('/api/me')
             ->assertUnauthorized();
