@@ -166,4 +166,34 @@ class InventoryPermissionBoundaryTest extends TestCase
             'current_stock' => '10.000',
         ]);
     }
+
+    public function test_owner_retains_full_inventory_access_without_explicit_permission_rows(): void
+    {
+        $role = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::create([
+            'name' => 'Inventory Owner',
+            'email' => 'inventory-owner@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+        Sanctum::actingAs($owner);
+
+        $ingredient = $this->ingredient();
+
+        $this->getJson('/api/inventory')->assertOk();
+
+        $this->postJson('/api/inventory', [
+            'name' => 'Owner Created Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '0.000',
+        ])->assertCreated();
+
+        $this->postJson("/api/inventory/{$ingredient->id}/movements", [
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'reason' => 'Owner stock receipt',
+        ])->assertCreated();
+    }
+
 }
