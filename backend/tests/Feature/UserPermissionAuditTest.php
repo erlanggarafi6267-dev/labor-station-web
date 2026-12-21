@@ -140,4 +140,25 @@ class UserPermissionAuditTest extends TestCase
         ]);
     }
 
+
+    public function test_permission_replacement_rejects_overlong_permission_slugs(): void
+    {
+        $owner = $this->createUser('owner', 'owner-permission-slug-bound@example.test');
+        $staff = $this->createUser('staff', 'staff-permission-slug-bound@example.test');
+
+        Sanctum::actingAs($owner);
+
+        $this->putJson("/api/owner/users/{$staff->id}/permissions", [
+            'permissions' => [str_repeat('x', 101)],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('permissions.0');
+
+        $this->assertDatabaseCount('user_permissions', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'user_id' => $owner->id,
+            'action' => 'USER_PERMISSIONS_UPDATED',
+            'entity_id' => $staff->id,
+        ]);
+    }
+
 }
