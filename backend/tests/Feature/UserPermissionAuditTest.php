@@ -45,14 +45,15 @@ class UserPermissionAuditTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.permissions.0.slug', 'transaction.view');
 
-        $this->assertDatabaseHas('audit_logs', [
-            'user_id' => $owner->id,
-            'action' => 'USER_PERMISSIONS_UPDATED',
-            'entity_type' => 'USER',
-            'entity_id' => $staff->id,
-            'metadata->before' => json_encode([]),
-            'metadata->after' => json_encode(['transaction.view']),
-        ]);
+        $audit = AuditLog::query()
+            ->where('user_id', $owner->id)
+            ->where('action', 'USER_PERMISSIONS_UPDATED')
+            ->where('entity_type', 'USER')
+            ->where('entity_id', $staff->id)
+            ->firstOrFail();
+
+        $this->assertSame([], $audit->metadata['before']);
+        $this->assertSame(['transaction.view'], $audit->metadata['after']);
 
         $this->assertDatabaseHas('user_permissions', [
             'user_id' => $staff->id,
