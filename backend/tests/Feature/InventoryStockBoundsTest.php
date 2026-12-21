@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Ingredient;
 use App\Models\Permission;
+use App\Models\StockMovement;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,7 +29,7 @@ class InventoryStockBoundsTest extends TestCase
             'role_id' => $role->id,
         ]);
 
-        foreach (['inventory.manage', 'inventory.stock.manage'] as $slug) {
+        foreach (['inventory.manage', 'inventory.stock.manage', 'inventory.view'] as $slug) {
             $permission = Permission::create([
                 'name' => $slug,
                 'slug' => $slug,
@@ -120,4 +121,33 @@ class InventoryStockBoundsTest extends TestCase
             'minimum_stock' => '2.000',
         ]);
     }
+    public function test_stock_movement_responses_do_not_expose_staff_email(): void
+    {
+        $user = $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Privacy Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '5.000',
+            'stock_before' => '0.000',
+            'stock_after' => '5.000',
+            'reason' => 'Initial privacy test movement',
+            'movement_at' => now(),
+        ]);
+
+        $this->getJson('/api/inventory/movements')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.user.name', 'Inventory Test Staff')
+            ->assertJsonMissingPath('data.data.0.user.email');
+    }
+
 }
