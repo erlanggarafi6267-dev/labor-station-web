@@ -122,7 +122,12 @@ class OwnerDashboardController extends Controller
         * 5. STATUS PESANAN
         * Menghitung status transaksi pada periode terpilih.
         */
-        $orderStatusCounts = (clone $transactions)
+        // Status distribution must include CANCELLED rows; sales metrics above
+        // intentionally exclude them, but operational status counts must not.
+        $statusTransactions = Transaction::query()
+            ->whereBetween('created_at', [$start, $end]);
+
+        $orderStatusCounts = (clone $statusTransactions)
             ->select(
                 'order_status',
                 DB::raw('COUNT(*) as total')
