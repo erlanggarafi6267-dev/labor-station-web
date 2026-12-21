@@ -216,7 +216,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 'required',
                 'integer',
                 'min:1',
-                'max:4294967295',
+                'max:2147483647',
             ],
 
             'items.*.temperature' => [
