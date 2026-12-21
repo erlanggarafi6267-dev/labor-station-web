@@ -112,7 +112,7 @@ export default function ProductsPage() {
       const productResult = await api<Page<Product>>("/owner/products?" + params.toString());
       let categoryList: Category[] = [];
       try {
-        const categoryResult = await api<Page<Category>>("/owner/categories?status=all&per_page=100");
+        const categoryResult = await api<Page<Category>>("/product-categories?status=all&per_page=100");
         categoryList = categoryResult.data.data || [];
       } catch {
         // A user can still browse products without category-management access.
