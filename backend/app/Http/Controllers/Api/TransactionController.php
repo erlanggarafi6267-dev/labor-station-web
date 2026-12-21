@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\AuditLog;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
 use Illuminate\Support\Facades\DB;
@@ -273,6 +274,33 @@ public function updateStatus(Request $request, string $id): JsonResponse
                         throw ValidationException::withMessages([
                             "items.{$index}.product_id" => [
                                 'Produk tidak ditemukan atau sedang tidak aktif.',
+                            ],
+                        ]);
+                    }
+
+                    // Re-check category activation on the server. The catalog UI
+                    // is not an authorization boundary and a client can submit
+                    // product IDs directly even when a category is hidden.
+                    $category = Category::query()
+                        ->lockForUpdate()
+                        ->find($product->category_id);
+
+                    if (!$category || !$category->is_active) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_id" => [
+                                'Kategori produk tidak aktif.',
+                            ],
+                        ]);
+                    }
+
+                    $availabilityColumn = $validated['sales_channel'] === 'OFFLINE'
+                        ? 'offline_status'
+                        : 'grabfood_status';
+
+                    if ($product->{$availabilityColumn} !== 'AVAILABLE') {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_id" => [
+                                'Produk tidak tersedia untuk channel penjualan ini.',
                             ],
                         ]);
                     }
