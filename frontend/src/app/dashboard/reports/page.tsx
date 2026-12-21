@@ -96,7 +96,7 @@ export default function ReportsPage() {
     const csv = rows.map((row) => row.map((cell) => {
       let value = String(cell ?? "");
       // Prevent spreadsheet formula injection from user-controlled labels.
-      if (/^[\\s]*[=+\\-@]/.test(value)) value = "'" + value;
+      if (/^[\s]*[=+\-@]/.test(value)) value = "'" + value;
       return '"' + value.replace(/"/g, '""') + '"';
     }).join(",")).join("\r\n");
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
