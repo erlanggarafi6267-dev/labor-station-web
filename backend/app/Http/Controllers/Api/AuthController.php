@@ -28,8 +28,13 @@ class AuthController extends Controller
             'entity_type' => 'AUTH',
             'entity_id' => null,
             'metadata' => array_merge($metadata, [
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
+                // Bound client-controlled headers before persisting audit metadata.
+                'ip_address' => $request->ip() === null
+                    ? null
+                    : mb_substr((string) $request->ip(), 0, 45),
+                'user_agent' => $request->userAgent() === null
+                    ? null
+                    : mb_substr((string) $request->userAgent(), 0, 512),
             ]),
             'created_at' => now(),
         ]);
