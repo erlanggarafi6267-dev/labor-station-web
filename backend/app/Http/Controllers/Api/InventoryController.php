@@ -22,6 +22,7 @@ class InventoryController extends Controller
             'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])],
             'stock' => ['nullable', Rule::in(['low', 'normal', 'all'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $query = Ingredient::query()
@@ -301,6 +302,7 @@ class InventoryController extends Controller
                 Rule::when($request->filled('from'), ['after_or_equal:from']),
             ],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $movements = StockMovement::query()
