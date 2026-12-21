@@ -115,7 +115,7 @@ export default function ProductsPage() {
       ]);
       setPage(productResult.data);
       setProducts(productResult.data.data || []);
-      setCategories(categoryResult.data.data || []);
+      setCategories(categoryList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat produk.");
     } finally { setLoading(false); }
@@ -207,11 +207,10 @@ export default function ProductsPage() {
         ].filter((item) => item.next !== "" && Number(item.old) !== Number(item.next));
         if (priceChanges.length) {
           if (!canUpdatePrice) throw new Error("Perubahan harga memerlukan izin product.price.update.");
-          for (const price of priceChanges) {
-            tasks.push(api<Product>("/owner/products/" + editing.id, { method: "PUT", body: JSON.stringify({
-              prices: [{ sales_channel: price.sales_channel, price: Number(price.next) }],
-            }) }));
-          }
+          // A single API update avoids overlapping writes to the same product.
+          tasks.push(api<Product>("/owner/products/" + editing.id, { method: "PUT", body: JSON.stringify({
+            prices: priceChanges.map((price) => ({ sales_channel: price.sales_channel, price: Number(price.next) })),
+          }) }));
         }
         const statusChanged = form.offline_status !== editing.offline_status || form.grabfood_status !== editing.grabfood_status;
         if (statusChanged) {
@@ -221,7 +220,7 @@ export default function ProductsPage() {
           }) }));
         }
         if (tasks.length === 0) throw new Error("Tidak ada perubahan yang perlu disimpan.");
-        await Promise.all(tasks);
+        for (const task of tasks) await task;
         setNotice("Perubahan produk berhasil disimpan.");
       }
       setFormOpen(false); await load(page?.current_page || 1);
