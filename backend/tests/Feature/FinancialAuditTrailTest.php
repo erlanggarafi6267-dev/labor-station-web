@@ -361,4 +361,28 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+    public function test_transaction_rejects_oversized_item_array_before_processing_items(): void
+    {
+        $this->authenticateOwner();
+
+        $items = array_fill(0, 101, [
+            'item_type' => 'MANUAL',
+            'name' => 'Oversized Request Item',
+            'unit_price' => 1000,
+            'quantity' => 1,
+        ]);
+
+        $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'items' => $items,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+        ]);
+    }
+
 }
