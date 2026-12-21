@@ -60,7 +60,7 @@ class OwnerDashboardController extends Controller
 
         /*
          * 2. KONFIRMASI PEMBAYARAN PELANGGAN
-         * Berdasarkan tanggal transaksi dibuat.
+         * Berdasarkan waktu pembayaran dikonfirmasi (payments.paid_at).
          *
          * Pembayaran GrabFood berarti dikonfirmasi platform,
          * bukan berarti uang sudah masuk ke rekening Owner.
@@ -72,7 +72,7 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('payments.paid_at', [$start, $end])
             ->where('transactions.sales_channel', 'OFFLINE')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('payments.amount');
@@ -84,7 +84,7 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('payments.paid_at', [$start, $end])
             ->where('transactions.sales_channel', 'GRABFOOD')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('payments.amount');
