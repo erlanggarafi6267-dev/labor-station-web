@@ -253,8 +253,16 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     if (!sessionReady) return;
-    void loadProducts();
-    return () => catalogRequestRef.current?.abort();
+
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadProducts();
+    });
+
+    return () => {
+      active = false;
+      catalogRequestRef.current?.abort();
+    };
   }, [sessionReady, loadProducts]);
 
   useEffect(() => {
@@ -297,18 +305,20 @@ export default function TransactionsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    setCart([]);
-    setPendingProduct(null);
-    setPage(1);
-  }, [channel]);
-
   const getPrice = (product: Product) => {
     const price = product.prices?.find(
       (item) => item.sales_channel === channel
     );
 
     return Number(price?.price || 0);
+  };
+
+  const changeChannel = (nextChannel: SalesChannel) => {
+    if (nextChannel === channel) return;
+    setChannel(nextChannel);
+    setCart([]);
+    setPendingProduct(null);
+    setPage(1);
   };
 
   // Search and category filters are applied by the API before pagination.
@@ -951,7 +961,7 @@ export default function TransactionsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={() => setChannel("OFFLINE")}
+                onClick={() => changeChannel("OFFLINE")}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "OFFLINE"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
@@ -972,7 +982,7 @@ export default function TransactionsPage() {
               </button>
 
               <button
-                onClick={() => setChannel("GRABFOOD")}
+                onClick={() => changeChannel("GRABFOOD")}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "GRABFOOD"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
@@ -1011,6 +1021,7 @@ export default function TransactionsPage() {
               <div className="mb-4 flex flex-col gap-3 sm:flex-row">
                 <input
                   value={search}
+                  maxLength={150}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Cari nama produk..."
                   className="min-w-0 flex-1 rounded-xl border border-[#e4d1bd] bg-white px-4 py-3 text-sm outline-none focus:border-[#8c6040]"
