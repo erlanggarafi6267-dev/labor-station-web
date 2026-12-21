@@ -430,4 +430,78 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+
+    public function test_completing_order_persists_completion_timestamp_and_audit_atomically(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'order_status' => 'READY',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'COMPLETED',
+        ])->assertOk()
+            ->assertJsonPath('data.order_status', 'COMPLETED');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'COMPLETED',
+        ]);
+        $this->assertNotNull($transaction->fresh()->completed_at);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+            'metadata->from' => 'READY',
+            'metadata->to' => 'COMPLETED',
+        ]);
+    }
+
+    public function test_paid_transaction_cannot_be_cancelled_and_does_not_create_status_audit(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'payment_status' => 'PAID',
+            'order_status' => 'NEW',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'CANCELLED',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+            'order_status' => 'NEW',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_terminal_order_status_cannot_be_reopened(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'order_status' => 'COMPLETED',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'PREPARING',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'COMPLETED',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
 }
