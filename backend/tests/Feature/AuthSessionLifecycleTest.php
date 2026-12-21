@@ -1,0 +1,141 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class AuthSessionLifecycleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createUserWithRole(): array
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $user = User::create([
+            'name' => 'Session Test User',
+            'email' => 'session-user@example.test',
+            'password' => 'Strong-Session-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+
+        return [$user, 'Strong-Session-Password-2026!'];
+    }
+
+    private function actAsSpa(): static
+    {
+        return $this->withHeader('Origin', 'http://localhost:3000')
+            ->withHeader('Accept', 'application/json');
+    }
+
+    public function test_login_establishes_a_session_without_issuing_a_personal_access_token(): void
+    {
+        [$user, $password] = $this->createUserWithRole();
+
+        $this->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => $password,
+            ])
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id)
+            ->assertJsonPath('user.role', 'staff')
+            ->assertJsonMissingPath('token');
+
+        $this->assertAuthenticatedAs($user, 'web');
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'LOGIN_SUCCESS',
+            'entity_type' => 'AUTH',
+        ]);
+
+        $this->actAsSpa()
+            ->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id)
+            ->assertJsonMissingPath('user.password');
+    }
+
+    public function test_logout_invalidates_the_authenticated_session(): void
+    {
+        [$user, $password] = $this->createUserWithRole();
+
+        $this->actAsSpa()->postJson('/api/login', [
+            'email' => $user->email,
+            'password' => $password,
+        ])->assertOk();
+
+        $this->assertAuthenticatedAs($user, 'web');
+
+        $this->actAsSpa()
+            ->postJson('/api/logout')
+            ->assertOk();
+
+        $this->assertGuest('web');
+
+        $this->actAsSpa()
+            ->getJson('/api/me')
+            ->assertUnauthorized();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'LOGOUT',
+            'entity_type' => 'AUTH',
+        ]);
+    }
+
+    public function test_invalid_credentials_do_not_authenticate_and_are_audited_without_password(): void
+    {
+        [$user] = $this->createUserWithRole();
+
+        $this->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'Wrong-Password-2026!',
+            ])
+            ->assertUnprocessable();
+
+        $this->assertGuest('web');
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        $audit = \App\Models\AuditLog::query()
+            ->where('action', 'LOGIN_FAILED')
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        $this->assertSame($user->email, $audit->metadata['email']);
+        $this->assertArrayNotHasKey('password', $audit->metadata);
+    }
+
+    public function test_account_without_a_role_cannot_establish_a_session(): void
+    {
+        $user = User::create([
+            'name' => 'Unassigned User',
+            'email' => 'unassigned@example.test',
+            'password' => 'Strong-Session-Password-2026!',
+            'role_id' => null,
+        ]);
+
+        $this->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'Strong-Session-Password-2026!',
+            ])
+            ->assertForbidden();
+
+        $this->assertGuest('web');
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'LOGIN_BLOCKED',
+            'entity_type' => 'AUTH',
+        ]);
+    }
+}
