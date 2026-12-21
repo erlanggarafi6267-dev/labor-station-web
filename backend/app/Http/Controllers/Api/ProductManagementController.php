@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -384,14 +385,31 @@ class ProductManagementController extends Controller
             ], 422);
         }
 
+        $actorId = (int) $request->user()->getAuthIdentifier();
+
         $updatedProduct = DB::transaction(function () use (
             $product,
             $validated,
             $submittedPrices,
             $offlineStatus,
             $grabfoodStatus,
-            $request
+            $request,
+            $actorId,
+            $permissionChecks
         ) {
+            // Lock the actor before checking permissions so concurrent
+            // permission revocation cannot race this protected mutation.
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            foreach (array_unique($permissionChecks) as $permission) {
+                if (!$actor->hasPermission($permission)) {
+                    abort(403, 'Kamu tidak memiliki izin untuk melakukan perubahan ini.');
+                }
+            }
+
             // Serialize concurrent edits to the same product and its channel prices.
             $product = Product::query()
                 ->with('prices')
