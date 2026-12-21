@@ -385,4 +385,49 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+    public function test_transaction_rejects_order_notes_longer_than_the_api_limit(): void
+    {
+        $this->authenticateOwner();
+
+        $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'notes' => str_repeat('n', 2001),
+            'items' => [
+                [
+                    'item_type' => 'MANUAL',
+                    'name' => 'Notes Bound Item',
+                    'unit_price' => 1000,
+                    'quantity' => 1,
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('notes');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+        ]);
+    }
+
+    public function test_expense_rejects_notes_longer_than_the_api_limit(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+
+        $this->postJson('/api/expenses', [
+            'expense_category_id' => $category->id,
+            'description' => 'Notes bound expense',
+            'amount' => 25000,
+            'expense_date' => '2026-12-21',
+            'notes' => str_repeat('n', 2001),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('notes');
+
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'EXPENSE_CREATED',
+        ]);
+    }
+
 }
