@@ -142,4 +142,40 @@ class AuthSessionLifecycleTest extends TestCase
             'entity_type' => 'AUTH',
         ]);
     }
+    public function test_owner_access_is_revoked_when_database_role_changes_during_session(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $staffRole = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $user = User::create([
+            'name' => 'Role Change User',
+            'email' => 'role-change@example.test',
+            'password' => 'Strong-Session-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $this->actAsSpa()
+            ->postJson('/api/login', [
+                'email' => $user->email,
+                'password' => 'Strong-Session-Password-2026!',
+            ])
+            ->assertOk();
+
+        // The browser session remains valid, but authorization must use
+        // the persisted role rather than the role captured at login time.
+        $user->update(['role_id' => $staffRole->id]);
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+
+        $this->actAsSpa()
+            ->getJson('/api/owner/dashboard')
+            ->assertForbidden();
+    }
+
 }
