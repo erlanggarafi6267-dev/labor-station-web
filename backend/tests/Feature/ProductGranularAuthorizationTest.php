@@ -203,6 +203,11 @@ class ProductGranularAuthorizationTest extends TestCase
             'id' => $product->id,
             'name' => 'Protected Product',
         ]);
+
+        // A stale Owner role must not turn a missing-resource probe into 404.
+        $this->putJson('/api/owner/products/999999', [
+            'name' => 'Unauthorized Existence Probe',
+        ])->assertForbidden();
     }
 
 }
