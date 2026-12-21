@@ -24,7 +24,7 @@ use App\Http\Controllers\Api\InventoryController;
 */
 
 Route::post('/login', [AuthController::class, 'login'])
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:login');
 
 
 /*
