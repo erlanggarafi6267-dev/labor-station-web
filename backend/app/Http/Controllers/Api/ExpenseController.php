@@ -17,7 +17,7 @@ class ExpenseController extends Controller
         $validated = $request->validate([
             'category_id' => ['nullable', 'integer', 'exists:expense_categories,id'],
             'date_from' => ['nullable', 'date'],
-            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+            'date_to' => ['nullable', 'date', Rule::when($request->filled('date_from'), ['after_or_equal:date_from'])],
             'search' => ['nullable', 'string', 'max:100'],
         ]);
 
@@ -39,8 +39,10 @@ class ExpenseController extends Controller
                 $search = $validated['search'];
 
                 $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('description', 'ILIKE', "%{$search}%")
-                        ->orWhere('notes', 'ILIKE', "%{$search}%");
+                    $pattern = '%' . mb_strtolower($search) . '%';
+
+                    $subQuery->whereRaw('LOWER(description) LIKE ?', [$pattern])
+                        ->orWhereRaw('LOWER(notes) LIKE ?', [$pattern]);
                 });
             })
             ->orderByDesc('expense_date')
