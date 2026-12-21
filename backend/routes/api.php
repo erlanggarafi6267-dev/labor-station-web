@@ -117,11 +117,12 @@ Route::middleware('auth:sanctum')->group(function () {
     |--------------------------------------------------------------------------
     */
 
+    Route::get('/owner/categories', [CategoryController::class, 'index'])
+        ->middleware('permission:product.view');
+
     Route::prefix('owner/categories')
         ->middleware('permission:category.manage')
         ->group(function () {
-
-            Route::get('/', [CategoryController::class, 'index']);
 
             Route::post('/', [CategoryController::class, 'store']);
 
