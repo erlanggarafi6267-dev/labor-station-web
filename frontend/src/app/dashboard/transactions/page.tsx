@@ -1045,6 +1045,7 @@ export default function TransactionsPage() {
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Catatan tambahan (opsional)"
+                  maxLength={2000}
                   rows={2}
                   className="w-full resize-none rounded-xl border border-[#e4d1bd] px-3 py-3 text-sm outline-none focus:border-[#8c6040]"
                 />
