@@ -150,4 +150,87 @@ class InventoryStockBoundsTest extends TestCase
             ->assertJsonMissingPath('data.data.0.user.email');
     }
 
+    public function test_physical_stock_adjustment_can_set_stock_to_zero(): void
+    {
+        $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Zero Stock Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $this->postJson("/api/inventory/{$ingredient->id}/movements", [
+            'type' => 'ADJUSTMENT',
+            'quantity' => '0.000',
+            'reason' => 'Physical count confirms no stock',
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.stock_after', '0.000')
+            ->assertJsonPath('data.ingredient.name', 'Zero Stock Ingredient')
+            ->assertJsonMissingPath('data.ingredient.current_stock')
+            ->assertJsonMissingPath('data.ingredient.minimum_stock')
+            ->assertJsonMissingPath('data.ingredient.is_active');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '0.000',
+        ]);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'type' => 'ADJUSTMENT',
+            'quantity' => '0.000',
+            'stock_before' => '5.000',
+            'stock_after' => '0.000',
+        ]);
+    }
+
+    public function test_inventory_search_is_case_insensitive_and_sqlite_compatible(): void
+    {
+        $this->authenticateInventoryManager();
+
+        Ingredient::create([
+            'name' => 'Cold Brew Base',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '2.000',
+            'is_active' => true,
+        ]);
+
+        $this->getJson('/api/inventory?search=brew')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.name', 'Cold Brew Base');
+    }
+
+    public function test_movement_history_can_be_filtered_by_end_date_without_start_date(): void
+    {
+        $user = $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Date Filter Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '1.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '0.000',
+            'stock_after' => '1.000',
+            'reason' => 'Date filter test',
+            'movement_at' => now(),
+        ]);
+
+        $this->getJson('/api/inventory/movements?to=' . now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('data.total', 1);
+    }
+
 }
