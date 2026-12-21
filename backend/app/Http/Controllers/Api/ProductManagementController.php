@@ -339,6 +339,7 @@ class ProductManagementController extends Controller
                 'required',
                 'integer',
                 'min:1',
+                'max:'.PHP_INT_MAX,
             ],
 
             'is_active' => ['sometimes', 'boolean'],
