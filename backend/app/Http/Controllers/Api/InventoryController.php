@@ -88,8 +88,8 @@ class InventoryController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150', 'unique:ingredients,name'],
             'unit' => ['required', 'string', 'max:30'],
-            'current_stock' => ['nullable', 'numeric', 'min:0', 'max:99999999999'],
-            'minimum_stock' => ['required', 'numeric', 'min:0', 'max:99999999999'],
+            'current_stock' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
+            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
         ]);
 
         $ingredient = DB::transaction(function () use ($validated, $request) {
@@ -131,26 +131,38 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $ingredient = Ingredient::findOrFail($id);
+        $ingredient = DB::transaction(function () use ($request, $id) {
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $validated = $request->validate([
-            'name' => [
-                'required',
-                'string',
-                'max:150',
-                Rule::unique('ingredients', 'name')->ignore($ingredient->id),
-            ],
-            'unit' => ['required', 'string', 'max:30'],
-            'minimum_stock' => ['required', 'numeric', 'min:0', 'max:99999999999'],
-            'is_active' => ['required', 'boolean'],
-        ]);
+            $validated = $request->validate([
+                'name' => [
+                    'required',
+                    'string',
+                    'max:150',
+                    Rule::unique('ingredients', 'name')->ignore($ingredient->id),
+                ],
+                'unit' => ['required', 'string', 'max:30'],
+                'minimum_stock' => [
+                    'required',
+                    'numeric',
+                    'decimal:0,3',
+                    'min:0',
+                    'max:99999999999.999',
+                ],
+                'is_active' => ['required', 'boolean'],
+            ]);
 
-        $ingredient->update([
-            'name' => trim($validated['name']),
-            'unit' => trim($validated['unit']),
-            'minimum_stock' => $validated['minimum_stock'],
-            'is_active' => $validated['is_active'],
-        ]);
+            $ingredient->update([
+                'name' => trim($validated['name']),
+                'unit' => trim($validated['unit']),
+                'minimum_stock' => $validated['minimum_stock'],
+                'is_active' => $validated['is_active'],
+            ]);
+
+            return $ingredient;
+        });
 
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
@@ -164,11 +176,15 @@ class InventoryController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
-        $ingredient = Ingredient::findOrFail($id);
+        DB::transaction(function () use ($id) {
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $ingredient->update([
-            'is_active' => false,
-        ]);
+            $ingredient->update([
+                'is_active' => false,
+            ]);
+        });
 
         return response()->json([
             'message' => 'Bahan baku berhasil dinonaktifkan.',
@@ -191,7 +207,8 @@ class InventoryController extends Controller
                 'required',
                 'numeric',
                 'gt:0',
-                'max:99999999999',
+                'decimal:0,3',
+                'max:99999999999.999',
             ],
             'reason' => ['required', 'string', 'max:2000'],
         ]);
@@ -213,16 +230,22 @@ class InventoryController extends Controller
             $quantity = (float) $validated['quantity'];
 
             if ($validated['type'] === 'IN') {
-                $after = $before + $quantity;
+                $after = round($before + $quantity, 3);
             } elseif ($validated['type'] === 'OUT') {
                 if ($quantity > $before) {
                     abort(422, 'Stok tidak mencukupi untuk pengeluaran ini.');
                 }
 
-                $after = $before - $quantity;
+                $after = round($before - $quantity, 3);
             } else {
                 // Untuk ADJUSTMENT, quantity adalah stok akhir hasil hitung fisik.
                 $after = $quantity;
+            }
+
+            // DECIMAL(14,3) maximum is 99,999,999,999.999.
+            // Reject before persistence to avoid a database overflow becoming HTTP 500.
+            if ($after > 99999999999.999) {
+                abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
             }
 
             $ingredient->update([
