@@ -106,7 +106,11 @@ export default function ExpensesPage() {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => { void load(1); }, [load]);
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) void load(1); });
+    return () => { active = false; };
+  }, [load]);
 
   const totalAmount = useMemo(() => expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0), [expenses]);
 
@@ -155,7 +159,7 @@ export default function ExpensesPage() {
     <main className="min-h-screen bg-[#f5eee6] text-[#392619]">
       <aside className="fixed inset-y-0 left-0 hidden w-[250px] flex-col bg-[#302016] text-[#fff5e9] lg:flex">
         <div className="border-b border-white/10 px-6 py-7"><h1 className="text-lg font-black">LABOR_STATION</h1><p className="mt-1 text-[10px] tracking-[0.2em] text-[#d8bfa5]">MANAGEMENT SYSTEM</p></div>
-        <nav className="space-y-1 px-4 py-6">{[["Dashboard","/dashboard"],["Transaksi","/dashboard/transactions"],["Riwayat Transaksi","/dashboard/history"],["Produk","/dashboard/products"],["Inventori","/dashboard/inventory"],["Pengeluaran","/dashboard/expenses"],["Laporan","/dashboard/reports"],["Audit Log","/dashboard/activity"]].map(([label,href]) => <a key={href} href={href} aria-current={href === "/dashboard/expenses" ? "page" : undefined} className={\`block rounded-xl px-4 py-3 text-sm transition \${href === "/dashboard/expenses" ? "bg-[#e6c5a3] font-bold text-[#392619]" : "text-[#ead9c7] hover:bg-white/10"}\`}>{label}</a>)}</nav>
+        <nav className="space-y-1 px-4 py-6">{[["Dashboard","/dashboard"],["Transaksi","/dashboard/transactions"],["Riwayat Transaksi","/dashboard/history"],["Produk","/dashboard/products"],["Inventori","/dashboard/inventory"],["Pengeluaran","/dashboard/expenses"],["Laporan","/dashboard/reports"],["Audit Log","/dashboard/activity"]].map(([label,href]) => <a key={href} href={href} aria-current={href === "/dashboard/expenses" ? "page" : undefined} className={`block rounded-xl px-4 py-3 text-sm transition ${href === "/dashboard/expenses" ? "bg-[#e6c5a3] font-bold text-[#392619]" : "text-[#ead9c7] hover:bg-white/10"}`}>{label}</a>)}</nav>
       </aside>
       <section className="lg:ml-[250px]">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8d9ca] bg-[#fffaf4] px-5 py-5 sm:px-8">
