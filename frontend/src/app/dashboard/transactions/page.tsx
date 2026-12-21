@@ -8,6 +8,40 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
 
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal mengambil CSRF token.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
+
 type SalesChannel = "OFFLINE" | "GRABFOOD";
 type Temperature = "HOT" | "ICED";
 
@@ -92,19 +126,7 @@ export default function TransactionsPage() {
   const [receipt, setReceipt] = useState<ReceiptTransaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
 
-  const getToken = () =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("labor_station_token")
-      : null;
-
   const loadProducts = useCallback(async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
     setLoading(true);
     setError("");
     setMessage("");
@@ -116,16 +138,21 @@ export default function TransactionsPage() {
       const response = await fetch(
         `${API_URL}/products?sales_channel=${channel}`,
         {
+          credentials: "include",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${token}`,
           },
           cache: "no-store",
         }
       );
 
-      if (response.status === 401 || response.status === 403) {
-        setError("Sesi tidak valid atau akses tidak diizinkan.");
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
+
+      if (response.status === 403) {
+        setError("Akun tidak memiliki izin melihat katalog produk.");
         return;
       }
 
@@ -295,13 +322,6 @@ export default function TransactionsPage() {
   );
 
   const saveTransaction = async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
     if (cart.length === 0) {
       setError("Keranjang masih kosong.");
       return;
@@ -312,12 +332,14 @@ export default function TransactionsPage() {
     setMessage("");
 
     try {
+      const csrfToken = await getCsrfToken();
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
+        credentials: "include",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          "X-XSRF-TOKEN": csrfToken,
         },
         body: JSON.stringify({
           customer_name: customerName.trim() || null,
