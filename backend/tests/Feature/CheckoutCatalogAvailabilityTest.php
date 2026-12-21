@@ -136,4 +136,66 @@ class CheckoutCatalogAvailabilityTest extends TestCase
         ]);
     }
 
+
+    public function test_catalog_is_paginated_and_excludes_products_without_active_channel_prices(): void
+    {
+        $this->authenticateOwner();
+
+        $category = Category::create([
+            'name' => 'Paged Catalog Category',
+            'slug' => 'paged-catalog-category',
+            'is_active' => true,
+        ]);
+
+        for ($index = 1; $index <= 105; $index++) {
+            $product = Product::create([
+                'category_id' => $category->id,
+                'name' => sprintf('Catalog Product %03d', $index),
+                'slug' => sprintf('catalog-product-%03d', $index),
+                'is_active' => true,
+                'offline_status' => 'AVAILABLE',
+                'grabfood_status' => 'UNAVAILABLE',
+            ]);
+
+            ProductPrice::create([
+                'product_id' => $product->id,
+                'sales_channel' => 'OFFLINE',
+                'price' => 10000 + $index,
+                'is_active' => true,
+            ]);
+        }
+
+        // Available status alone is insufficient without an active channel price.
+        Product::create([
+            'category_id' => $category->id,
+            'name' => 'Catalog Product Without Price',
+            'slug' => 'catalog-product-without-price',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+
+        $this->getJson('/api/products?sales_channel=OFFLINE&per_page=100')
+            ->assertOk()
+            ->assertJsonPath('data.total', 105)
+            ->assertJsonPath('data.pagination.current_page', 1)
+            ->assertJsonPath('data.pagination.per_page', 100)
+            ->assertJsonPath('data.pagination.last_page', 2)
+            ->assertJsonCount(100, 'data.products');
+
+        $this->getJson('/api/products?sales_channel=OFFLINE&per_page=100&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.pagination.current_page', 2)
+            ->assertJsonCount(5, 'data.products');
+    }
+
+    public function test_catalog_rejects_page_sizes_above_hard_limit(): void
+    {
+        $this->authenticateOwner();
+
+        $this->getJson('/api/products?sales_channel=OFFLINE&per_page=101')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('per_page');
+    }
+
 }
