@@ -146,4 +146,57 @@ class ProductGranularAuthorizationTest extends TestCase
             'name' => 'Unauthorized probe',
         ])->assertForbidden();
     }
+
+    public function test_stale_owner_role_cache_cannot_authorize_product_write_after_role_downgrade(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+        $staffRole = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+
+        $user = User::create([
+            'name' => 'Stale Role Owner',
+            'email' => 'stale-role-owner@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        // Keep the Owner relationship cached on the authenticated object.
+        $user->load('role');
+
+        $category = Category::create([
+            'name' => 'Role Boundary Coffee',
+            'slug' => 'role-boundary-coffee',
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Protected Product',
+            'slug' => 'protected-product',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+
+        // Simulate a role downgrade made by another committed database write.
+        \Illuminate\Support\Facades\DB::table('users')
+            ->where('id', $user->id)
+            ->update(['role_id' => $staffRole->id]);
+
+        Sanctum::actingAs($user);
+
+        $this->putJson("/api/owner/products/{$product->id}", [
+            'name' => 'Unauthorized Rename',
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'name' => 'Protected Product',
+        ]);
+    }
+
 }
