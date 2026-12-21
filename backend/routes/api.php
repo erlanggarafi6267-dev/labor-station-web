@@ -100,8 +100,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/{id}', [ProductManagementController::class, 'show'])
             ->middleware('permission:product.view');
 
-        Route::put('/{id}', [ProductManagementController::class, 'update'])
-            ->middleware('permission:product.update');
+        // ProductManagementController enforces the exact permission required
+        // for each changed field (product.update, product.price.update,
+        // or product.status.update) after authentication.
+        Route::put('/{id}', [ProductManagementController::class, 'update']);
 
         Route::delete('/{id}', [ProductManagementController::class, 'destroy'])
             ->middleware('permission:product.delete');
