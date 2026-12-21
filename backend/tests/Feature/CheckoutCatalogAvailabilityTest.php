@@ -105,4 +105,35 @@ class CheckoutCatalogAvailabilityTest extends TestCase
             'action' => 'TRANSACTION_CREATED',
         ]);
     }
+    public function test_checkout_accepts_active_product_with_active_category_and_channel_price(): void
+    {
+        $this->authenticateOwner();
+        $product = $this->createCatalogProduct(true, 'AVAILABLE');
+
+        $this->checkout($product)
+            ->assertCreated()
+            ->assertJsonPath('data.total', 12000)
+            ->assertJsonPath('data.items.0.product_id', $product->id)
+            ->assertJsonPath('data.items.0.quantity', 1)
+            ->assertJsonPath('data.items.0.unit_price', 12000);
+
+        $this->assertDatabaseHas('transactions', [
+            'sales_channel' => 'OFFLINE',
+            'subtotal' => 12000,
+            'total' => 12000,
+            'payment_status' => 'UNPAID',
+        ]);
+        $this->assertDatabaseHas('transaction_items', [
+            'product_id' => $product->id,
+            'product_name_snapshot' => 'Checkout Product',
+            'unit_price' => 12000,
+            'quantity' => 1,
+            'subtotal' => 12000,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+            'entity_type' => 'TRANSACTION',
+        ]);
+    }
+
 }
