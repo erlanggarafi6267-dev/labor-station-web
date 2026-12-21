@@ -102,6 +102,7 @@ export default function ProductsPage() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState<ProductForm>(initialForm);
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
+  const [permissionsReady, setPermissionsReady] = useState(false);
 
   const load = useCallback(async (requestedPage = 1) => {
     setLoading(true); setError("");
@@ -130,21 +131,26 @@ export default function ProductsPage() {
     api<{ user: { id: number; role: string; permissions?: string[] } }>("/me")
       .then((result) => {
         if (!active) return;
-        if (result.data.user?.role === "owner") {
-          setPermissions(new Set(["product.view", "product.create", "product.update", "product.price.update", "product.status.update", "product.delete", "category.manage"]));
-        } else {
-          setPermissions(new Set(result.data.user?.permissions || []));
+        const granted = result.data.user?.role === "owner"
+          ? new Set(["product.view", "product.create", "product.update", "product.price.update", "product.status.update", "product.delete", "category.manage"])
+          : new Set(result.data.user?.permissions || []);
+        if (!result.data.user?.id || !granted.has("product.view")) {
+          window.location.replace("/");
+          return;
         }
+        setPermissions(granted);
+        setPermissionsReady(true);
       })
       .catch(() => { if (active) window.location.replace("/"); });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
+    if (!permissionsReady) return;
     let active = true;
     queueMicrotask(() => { if (active) void load(1); });
     return () => { active = false; };
-  }, [load]);
+  }, [permissionsReady, load]);
 
   const canCreate = permissions.has("product.create");
   const canUpdate = permissions.has("product.update");
