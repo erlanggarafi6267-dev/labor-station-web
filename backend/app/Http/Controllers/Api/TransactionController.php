@@ -156,9 +156,15 @@ public function updateStatus(Request $request, string $id): JsonResponse
      */
     public function store(Request $request): JsonResponse
     {
+        // Enforce the request envelope before iterating caller-controlled items.
+        // This prevents oversized arrays from being normalized before validation.
+        $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+        ]);
+
         // Kompatibilitas dengan request lama.
         // Item dengan product_id otomatis dianggap CATALOG.
-        $items = $request->input('items', []);
+        $items = $request->input('items');
 
         if (is_array($items)) {
             foreach ($items as $index => $item) {
