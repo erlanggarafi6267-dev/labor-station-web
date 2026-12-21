@@ -29,6 +29,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [userName, setUserName] = useState("");
+  const [ownerReady, setOwnerReady] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -57,16 +58,18 @@ export default function ReportsPage() {
         if (!active) return;
         if (result.user?.role !== "owner") { window.location.replace("/"); return; }
         setUserName(result.user.name);
+        setOwnerReady(true);
       })
       .catch(() => { if (active) window.location.replace("/"); });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
+    if (!ownerReady) return;
     let active = true;
     queueMicrotask(() => { if (active) void load(); });
     return () => { active = false; };
-  }, [load]);
+  }, [load, ownerReady]);
 
   const maxSales = Math.max(report?.sales.offline || 0, report?.sales.grabfood || 0, 1);
   const salesRows = useMemo(() => [
