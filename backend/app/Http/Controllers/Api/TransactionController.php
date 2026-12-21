@@ -182,6 +182,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 'required',
                 'array',
                 'min:1',
+                'max:100',
             ],
 
             'items.*.item_type' => [
@@ -208,12 +209,14 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 'nullable',
                 'integer',
                 'min:1',
+                'max:'.PHP_INT_MAX,
             ],
 
             'items.*.quantity' => [
                 'required',
                 'integer',
                 'min:1',
+                'max:4294967295',
             ],
 
             'items.*.temperature' => [
@@ -336,10 +339,12 @@ public function updateStatus(Request $request, string $id): JsonResponse
                  */
                 $quantity = (int) $item['quantity'];
 
-                $lineSubtotal = $unitPrice * $quantity;
-
+                // Check before multiplication: overflowing PHP integers
+                // become floats and must never reach persisted financial fields.
                 if (
-                    $lineSubtotal > PHP_INT_MAX - $subtotal
+                    $quantity < 1
+                    || $unitPrice < 1
+                    || $unitPrice > intdiv(PHP_INT_MAX - $subtotal, $quantity)
                 ) {
                     throw ValidationException::withMessages([
                         'items' => [
@@ -348,6 +353,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
                     ]);
                 }
 
+                $lineSubtotal = $unitPrice * $quantity;
                 $subtotal += $lineSubtotal;
 
                 /*
