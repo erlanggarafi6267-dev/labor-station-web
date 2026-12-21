@@ -140,7 +140,11 @@ export default function ProductsPage() {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => { void load(1); }, [load]);
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) void load(1); });
+    return () => { active = false; };
+  }, [load]);
 
   const canCreate = permissions.has("product.create");
   const canUpdate = permissions.has("product.update");
