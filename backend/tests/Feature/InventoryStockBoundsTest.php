@@ -233,4 +233,65 @@ class InventoryStockBoundsTest extends TestCase
             ->assertJsonPath('data.total', 1);
     }
 
+    public function test_ingredient_creation_rejects_whitespace_padded_duplicate_name(): void
+    {
+        $this->authenticateInventoryManager();
+
+        Ingredient::create([
+            'name' => 'Wheat Flour',
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/api/inventory', [
+            'name' => '  Wheat Flour  ',
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '0.000',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('name');
+
+        $this->assertDatabaseCount('ingredients', 1);
+    }
+
+    public function test_ingredient_update_rejects_whitespace_padded_duplicate_name(): void
+    {
+        $this->authenticateInventoryManager();
+
+        $existing = Ingredient::create([
+            'name' => 'Wheat Flour',
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $target = Ingredient::create([
+            'name' => 'White Sugar',
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $this->putJson("/api/inventory/{$target->id}", [
+            'name' => '  Wheat Flour  ',
+            'unit' => 'gram',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('name');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $existing->id,
+            'name' => 'Wheat Flour',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $target->id,
+            'name' => 'White Sugar',
+        ]);
+    }
+
 }
