@@ -26,6 +26,7 @@ class ProductManagementController extends Controller
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $products = Product::query()
