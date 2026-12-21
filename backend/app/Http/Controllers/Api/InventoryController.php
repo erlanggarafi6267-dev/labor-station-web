@@ -84,6 +84,12 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if (is_string($request->input('name'))) {
+            $request->merge([
+                'name' => trim($request->input('name')),
+            ]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150', 'unique:ingredients,name'],
             'unit' => ['required', 'string', 'max:30'],
@@ -130,6 +136,12 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        if (is_string($request->input('name'))) {
+            $request->merge([
+                'name' => trim($request->input('name')),
+            ]);
+        }
+
         $ingredient = DB::transaction(function () use ($request, $id) {
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
