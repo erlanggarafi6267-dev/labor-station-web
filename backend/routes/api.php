@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\OrderStatusController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\ExpenseCategoryController;
 use App\Http\Controllers\Api\GrabFoodPayoutController;
 use App\Http\Controllers\Api\OwnerDashboardController;
 use App\Http\Controllers\Api\ProductCatalogController;
@@ -164,6 +165,9 @@ Route::middleware('auth:sanctum')->group(function () {
     | EXPENSES
     |--------------------------------------------------------------------------
     */
+
+    Route::get('/expense-categories', [ExpenseCategoryController::class, 'index'])
+        ->middleware('permission:expense.view');
 
     Route::get('/expenses', [ExpenseController::class, 'index'])
         ->middleware('permission:expense.view');
