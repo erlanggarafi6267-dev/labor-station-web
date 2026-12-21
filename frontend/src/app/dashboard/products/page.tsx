@@ -109,10 +109,14 @@ export default function ProductsPage() {
       const params = new URLSearchParams({ page: String(requestedPage), per_page: "15", status });
       if (search.trim()) params.set("search", search.trim());
       if (categoryId) params.set("category_id", categoryId);
-      const [productResult, categoryResult] = await Promise.all([
-        api<Page<Product>>("/owner/products?" + params.toString()),
-        api<Page<Category>>("/owner/categories?status=all&per_page=100"),
-      ]);
+      const productResult = await api<Page<Product>>("/owner/products?" + params.toString());
+      let categoryList: Category[] = [];
+      try {
+        const categoryResult = await api<Page<Category>>("/owner/categories?status=all&per_page=100");
+        categoryList = categoryResult.data.data || [];
+      } catch {
+        // A user can still browse products without category-management access.
+      }
       setPage(productResult.data);
       setProducts(productResult.data.data || []);
       setCategories(categoryList);
@@ -123,13 +127,13 @@ export default function ProductsPage() {
 
   useEffect(() => {
     let active = true;
-    api<{ user: { id: number; role: string; permissions?: { slug: string }[] } }>("/me")
+    api<{ user: { id: number; role: string; permissions?: string[] } }>("/me")
       .then((result) => {
         if (!active) return;
         if (result.data.user?.role === "owner") {
           setPermissions(new Set(["product.view", "product.create", "product.update", "product.price.update", "product.status.update", "product.delete", "category.manage"]));
         } else {
-          setPermissions(new Set(result.data.user?.permissions?.map((item) => item.slug) || []));
+          setPermissions(new Set(result.data.user?.permissions || []));
         }
       })
       .catch(() => { if (active) window.location.replace("/"); });
