@@ -743,4 +743,48 @@ class InventorySecurityTest extends TestCase
     }
 
 
+    public function test_stock_and_movement_are_rolled_back_when_central_audit_write_fails(): void
+    {
+        $operator = $this->createStaff(
+            'inventory-movement-audit-rollback@example.com',
+            ['inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient('8.000');
+
+        AuditLog::creating(function (AuditLog $audit): void {
+            if ($audit->action === 'MANUAL_STOCK_MOVEMENT') {
+                throw new \\RuntimeException('Simulated audit ledger failure.');
+            }
+        });
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($operator, 'sanctum')
+                ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                    'type' => 'OUT',
+                    'quantity' => '2.500',
+                    'reason' => 'Rollback regression test.',
+                ]);
+
+            $this->fail('Expected the simulated audit failure to abort the request.');
+        } catch (\\RuntimeException $exception) {
+            $this->assertSame(
+                'Simulated audit ledger failure.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '8.000',
+        ]);
+
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'MANUAL_STOCK_MOVEMENT',
+            'user_id' => $operator->id,
+        ]);
+    }
+
 }
