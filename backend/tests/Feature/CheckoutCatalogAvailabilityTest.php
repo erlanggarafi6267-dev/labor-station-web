@@ -271,4 +271,27 @@ class CheckoutCatalogAvailabilityTest extends TestCase
             ->assertJsonPath('data.products.0.name', 'Oat Latte');
     }
 
+
+    public function test_pos_catalog_exposes_only_fields_required_to_render_sellable_products(): void
+    {
+        $this->authenticateOwner();
+        $product = $this->createCatalogProduct(true, 'AVAILABLE');
+        $product->update([
+            'description' => 'Internal product description not needed by the cashier catalog.',
+            'image_path' => 'private/products/internal-image.png',
+        ]);
+
+        $this->getJson('/api/products?sales_channel=OFFLINE')
+            ->assertOk()
+            ->assertJsonPath('data.products.0.id', $product->id)
+            ->assertJsonPath('data.products.0.name', $product->name)
+            ->assertJsonPath('data.products.0.category.name', 'Checkout Category')
+            ->assertJsonPath('data.products.0.prices.0.price', 12000)
+            ->assertJsonMissingPath('data.products.0.description')
+            ->assertJsonMissingPath('data.products.0.image_path')
+            ->assertJsonMissingPath('data.products.0.is_active')
+            ->assertJsonMissingPath('data.products.0.created_at')
+            ->assertJsonMissingPath('data.products.0.updated_at');
+    }
+
 }
