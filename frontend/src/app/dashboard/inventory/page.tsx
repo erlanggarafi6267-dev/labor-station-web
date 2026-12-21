@@ -6,6 +6,40 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api"
 ).replace(/\/$/, "");
 
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal mengambil CSRF token.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
+
 type Ingredient = {
   id: number;
   name: string;
@@ -151,8 +185,7 @@ export default function InventoryPage() {
     useState<Paginated<Movement> | null>(null);
 
   const [userName, setUserName] = useState("Owner");
-
-  const token = () => localStorage.getItem("labor_station_token");
+  const [sessionReady, setSessionReady] = useState(false);
 
   const [movementError, setMovementError] = useState("");
 
@@ -162,34 +195,28 @@ export default function InventoryPage() {
 
   const request = useCallback(
     async (path: string, options: RequestInit = {}) => {
-      const currentToken = localStorage.getItem(
-        "labor_station_token"
-      );
+      const method = (options.method || "GET").toUpperCase();
+      const headers = new Headers(options.headers);
+      headers.set("Accept", "application/json");
 
-      if (!currentToken) {
-        window.location.replace("/");
-        throw new Error("Sesi login tidak ditemukan.");
+      if (options.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        headers.set("X-XSRF-TOKEN", await getCsrfToken());
       }
 
       const response = await fetch(`${API_URL}${path}`, {
         ...options,
-        headers: {
-          Accept: "application/json",
-          ...(options.body
-            ? { "Content-Type": "application/json" }
-            : {}),
-          Authorization: `Bearer ${currentToken}`,
-          ...options.headers,
-        },
+        method,
+        credentials: "include",
+        headers,
         cache: "no-store",
       });
 
       if (response.status === 401) {
-        localStorage.removeItem("labor_station_token");
-        localStorage.removeItem("labor_station_user");
-
         window.location.replace("/");
-
         throw new Error("Sesi login telah berakhir.");
       }
 
@@ -276,33 +303,47 @@ export default function InventoryPage() {
   // =====================================================
 
   useEffect(() => {
-    const savedToken = token();
-    const savedUser = localStorage.getItem(
-      "labor_station_user"
-    );
+    let active = true;
 
-    if (!savedToken || !savedUser) {
-      window.location.replace("/");
-      return;
-    }
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
 
-    try {
-      const user = JSON.parse(savedUser);
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
 
-      if (user.role !== "owner") {
-        window.location.replace("/");
-        return;
+        const result = await response.json();
+        const user = result.user;
+
+        if (!user?.id || user.role !== "owner") {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setUserName(user.name || "Owner");
+          setSessionReady(true);
+        }
+      } catch {
+        if (active) window.location.replace("/");
       }
-
-      queueMicrotask(() => setUserName(user.name || "Owner"));
-    } catch {
-      localStorage.removeItem("labor_station_user");
-      window.location.replace("/");
     }
+
+    void verifySession();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (!token()) return;
+    if (!sessionReady) return;
 
     let active = true;
     queueMicrotask(() => {
@@ -312,7 +353,7 @@ export default function InventoryPage() {
     return () => {
       active = false;
     };
-  }, [refreshData]);
+  }, [sessionReady, refreshData]);
 
   // =====================================================
   // FORM BAHAN BAKU
@@ -533,22 +574,17 @@ export default function InventoryPage() {
   // =====================================================
 
   async function handleLogout() {
-    const currentToken = token();
-
     try {
-      if (currentToken) {
-        await fetch(`${API_URL}/logout`, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${currentToken}`,
-          },
-        });
-      }
+      const csrfToken = await getCsrfToken();
+      await fetch(`${API_URL}/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "X-XSRF-TOKEN": csrfToken,
+        },
+      });
     } finally {
-      localStorage.removeItem("labor_station_token");
-      localStorage.removeItem("labor_station_user");
-
       window.location.replace("/");
     }
   }
