@@ -128,7 +128,7 @@ export default function TransactionsPage() {
   const [sessionReady, setSessionReady] = useState(false);
   const [canCreateTransaction, setCanCreateTransaction] = useState(false);
 
-  const loadProducts = useCallback(async () => {
+  const loadProducts = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
     setMessage("");
@@ -145,6 +145,7 @@ export default function TransactionsPage() {
             Accept: "application/json",
           },
           cache: "no-store",
+          signal,
         }
       );
 
@@ -159,6 +160,7 @@ export default function TransactionsPage() {
       }
 
       const result = await response.json();
+      if (signal?.aborted) return;
 
       if (!response.ok) {
         throw new Error(
@@ -181,15 +183,16 @@ export default function TransactionsPage() {
         ),
       ]);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Terjadi kesalahan koneksi."
-      );
-
-      setProducts([]);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Terjadi kesalahan koneksi."
+        );
+        setProducts([]);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [channel]);
 
@@ -236,11 +239,11 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     if (!sessionReady) return;
-    let active = true;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      if (active) void loadProducts();
+      if (!controller.signal.aborted) void loadProducts(controller.signal);
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [sessionReady, loadProducts]);
 
   const getPrice = (product: Product) => {
