@@ -16,8 +16,12 @@ class UserPermissionController extends Controller
      * Daftar pengguna yang dapat diatur izinnya.
      * Owner tidak ditampilkan karena memiliki akses penuh.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $users = User::query()
             ->with([
                 'role:id,name,slug',
@@ -27,7 +31,11 @@ class UserPermissionController extends Controller
                 $query->whereIn('slug', ['admin', 'staff']);
             })
             ->orderBy('name')
-            ->get()
+            ->orderBy('id')
+            ->paginate($validated['per_page'] ?? 50)
+            ->withQueryString();
+
+        $data = $users->getCollection()
             ->map(function (User $user) {
                 return [
                     'id' => $user->id,
@@ -36,11 +44,18 @@ class UserPermissionController extends Controller
                     'role' => $user->role?->slug,
                     'permissions' => $user->permissions->pluck('slug'),
                 ];
-            });
+            })
+            ->values();
 
         return response()->json([
             'message' => 'Daftar pengguna berhasil diambil.',
-            'data' => $users,
+            'data' => $data,
+            'pagination' => [
+                'current_page' => $users->currentPage(),
+                'per_page' => $users->perPage(),
+                'total' => $users->total(),
+                'last_page' => $users->lastPage(),
+            ],
         ]);
     }
 
