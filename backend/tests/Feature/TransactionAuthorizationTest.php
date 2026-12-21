@@ -261,10 +261,10 @@ class TransactionAuthorizationTest extends TestCase
 
         $transaction->payment()->create([
             'verified_by' => $owner->id,
-            'method' => 'CASH',
+            'method' => 'GRAB_PLATFORM',
             'amount' => 50000,
-            'cash_received' => 60000,
-            'change_amount' => 10000,
+            'cash_received' => null,
+            'change_amount' => null,
             'reference_number' => null,
             'paid_at' => now(),
         ]);
