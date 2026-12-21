@@ -110,7 +110,7 @@ class ProductManagementController extends Controller
                 'max:50',
                 'unique:products,sku',
             ],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:5000'],
             'image_path' => ['nullable', 'string', 'max:255'],
 
             'temperature_options' => ['nullable', 'array'],
@@ -332,7 +332,7 @@ class ProductManagementController extends Controller
                 'max:50',
                 Rule::unique('products', 'sku')->ignore($product->id),
             ],
-            'description' => ['sometimes', 'nullable', 'string'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
 
             'temperature_options' => ['sometimes', 'nullable', 'array'],
