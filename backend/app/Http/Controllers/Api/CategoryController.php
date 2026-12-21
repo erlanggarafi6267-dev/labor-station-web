@@ -50,6 +50,7 @@ class CategoryController extends Controller
                 }
             )
             ->orderBy('name')
+            ->orderBy('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
