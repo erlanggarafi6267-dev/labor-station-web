@@ -50,7 +50,7 @@ class ExpenseController extends Controller
             })
             ->orderByDesc('expense_date')
             ->orderByDesc('id')
-            ->paginate(15);
+            ->paginate($validated['per_page'] ?? 15);
 
         return response()->json([
             'message' => 'Daftar pengeluaran berhasil diambil.',
