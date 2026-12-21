@@ -72,7 +72,7 @@ export default function ExpensesPage() {
 
   const can = (permission: string) => permissions.has(permission);
 
-  const load = useCallback(async (targetPage = 1) => {
+  const load = useCallback(async (targetPage = 1, signal?: AbortSignal) => {
     setLoading(true); setError("");
     try {
       const params = new URLSearchParams({ page: String(targetPage) });
@@ -80,10 +80,16 @@ export default function ExpensesPage() {
       if (categoryId) params.set("category_id", categoryId);
       if (dateFrom) params.set("date_from", dateFrom);
       if (dateTo) params.set("date_to", dateTo);
-      const result = await request<Page<Expense>>("/expenses?" + params.toString());
+      const result = await request<Page<Expense>>("/expenses?" + params.toString(), { signal });
+      if (signal?.aborted) return;
       setPage(result.data); setExpenses(result.data.data || []); setPageNumber(result.data.current_page || targetPage);
-    } catch (err) { setError(err instanceof Error ? err.message : "Gagal memuat pengeluaran."); }
-    finally { setLoading(false); }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err instanceof Error ? err.message : "Gagal memuat pengeluaran.");
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
   }, [search, categoryId, dateFrom, dateTo]);
 
   useEffect(() => {
@@ -117,9 +123,11 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     if (!permissionsReady) return;
-    let active = true;
-    queueMicrotask(() => { if (active) void load(1); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load(1, controller.signal);
+    });
+    return () => controller.abort();
   }, [permissionsReady, load]);
 
   const totalAmount = useMemo(() => expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0), [expenses]);
