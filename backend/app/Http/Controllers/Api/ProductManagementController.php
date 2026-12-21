@@ -139,14 +139,6 @@ class ProductManagementController extends Controller
             ],
         ]);
 
-        $category = Category::findOrFail($validated['category_id']);
-
-        if (!$category->is_active) {
-            return response()->json([
-                'message' => 'Kategori yang dipilih tidak aktif.',
-            ], 422);
-        }
-
         $prices = collect($validated['prices']);
 
         $priceChannels = $prices
@@ -178,6 +170,15 @@ class ProductManagementController extends Controller
             $prices,
             $request
         ) {
+            // Lock the category so it cannot be deactivated while this product is created.
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($validated['category_id']);
+
+            if (!$category->is_active) {
+                abort(422, 'Kategori yang dipilih tidak aktif.');
+            }
+
             $product = Product::create([
                 'category_id' => $validated['category_id'],
                 'name' => $validated['name'],
@@ -380,9 +381,40 @@ class ProductManagementController extends Controller
             $grabfoodStatus,
             $request
         ) {
-            $before = $product->fresh()
-                ->load('prices')
-                ->toArray();
+            // Serialize concurrent edits to the same product and its channel prices.
+            $product = Product::query()
+                ->with('prices')
+                ->lockForUpdate()
+                ->findOrFail($product->id);
+
+            $offlineStatus = $validated['offline_status']
+                ?? $product->offline_status;
+
+            $grabfoodStatus = $validated['grabfood_status']
+                ?? $product->grabfood_status;
+
+            if (isset($validated['category_id'])) {
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($validated['category_id']);
+
+                if (!$category->is_active) {
+                    abort(422, 'Kategori yang dipilih tidak aktif.');
+                }
+            }
+
+            $priceErrors = $this->validateAvailableChannelPrices(
+                $offlineStatus,
+                $grabfoodStatus,
+                $submittedPrices,
+                $product
+            );
+
+            if (!empty($priceErrors)) {
+                throw \\Illuminate\\Validation\\ValidationException::withMessages($priceErrors);
+            }
+
+            $before = $product->load('prices')->toArray();
 
             $productData = collect($validated)
                 ->except('prices')
@@ -470,9 +502,11 @@ class ProductManagementController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $product = Product::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $product = Product::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        DB::transaction(function () use ($product, $request) {
             $product->update([
                 'is_active' => false,
             ]);
