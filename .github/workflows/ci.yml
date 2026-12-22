@@ -222,4 +222,42 @@ jobs:
       - name: Build frontend
         run: npm run build
         env:
+          NODE_ENV: production
           NEXT_PUBLIC_API_URL: https://api.example.com/api
+
+      - name: Verify production web security headers
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/labor-station-next.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail --output /dev/null http://127.0.0.1:3000/; then
+              ready=true
+              break
+            fi
+
+            sleep 1
+          done
+
+          if [ "$ready" != true ]; then
+            cat /tmp/labor-station-next.log
+            exit 1
+          fi
+
+          curl --silent --show-error --fail \
+            --dump-header /tmp/frontend-security-headers.txt \
+            --output /dev/null \
+            http://127.0.0.1:3000/
+
+          headers=/tmp/frontend-security-headers.txt
+
+          grep -Eiq '^X-Content-Type-Options:[[:space:]]*nosniff' "$headers"
+          grep -Eiq '^X-Frame-Options:[[:space:]]*DENY' "$headers"
+          grep -Eiq '^Referrer-Policy:[[:space:]]*strict-origin-when-cross-origin' "$headers"
+          grep -Eiq '^Permissions-Policy:[[:space:]]*camera=\(\), microphone=\(\), geolocation=\(\)' "$headers"
+          grep -Eiq '^Strict-Transport-Security:[[:space:]]*max-age=31536000' "$headers"
