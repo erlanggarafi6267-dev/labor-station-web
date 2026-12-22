@@ -211,6 +211,63 @@ class ProductGranularAuthorizationTest extends TestCase
     }
 
 
+    public function test_product_names_without_slug_characters_receive_a_unique_fallback_slug(): void
+    {
+        $ownerRole = Role::create([
+            'name' => 'Owner',
+            'slug' => 'owner',
+        ]);
+
+        $owner = User::create([
+            'name' => 'Product Slug Owner',
+            'email' => 'product-slug-owner@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $ownerRole->id,
+        ]);
+
+        $category = Category::create([
+            'name' => 'Slug Fallback Category',
+            'slug' => 'slug-fallback-category',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($owner);
+
+        $payload = [
+            'category_id' => $category->id,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+            'prices' => [
+                [
+                    'sales_channel' => 'OFFLINE',
+                    'price' => 18000,
+                ],
+            ],
+        ];
+
+        $this->postJson('/api/owner/products', [
+            ...$payload,
+            'name' => '!!!',
+        ])->assertCreated()
+            ->assertJsonPath('data.slug', 'produk');
+
+        $this->postJson('/api/owner/products', [
+            ...$payload,
+            'name' => '???',
+        ])->assertCreated()
+            ->assertJsonPath('data.slug', 'produk-1');
+
+        $this->assertDatabaseHas('products', [
+            'name' => '!!!',
+            'slug' => 'produk',
+        ]);
+        $this->assertDatabaseHas('products', [
+            'name' => '???',
+            'slug' => 'produk-1',
+        ]);
+        $this->assertDatabaseCount('audit_logs', 2);
+    }
+
     public function test_product_creation_rejects_description_above_server_limit(): void
     {
         $ownerRole = Role::create([
