@@ -78,7 +78,33 @@ jobs:
 
           grep -q "Production APP_DEBUG must be false" /tmp/production-debug-reject.log
 
-          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=https://app.example.com php artisan config:cache
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=false SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=https://app.example.com php artisan config:cache > /tmp/production-session-reject.log 2>&1; then
+            echo "Production config unexpectedly accepted an insecure session cookie."
+            exit 1
+          fi
+
+          grep -q "Production sessions require Secure, HttpOnly, and encrypted session cookies" /tmp/production-session-reject.log
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS='*' php artisan config:cache > /tmp/production-cors-wildcard-reject.log 2>&1; then
+            echo "Production config unexpectedly accepted wildcard CORS origins."
+            exit 1
+          fi
+
+          grep -q "CORS_ALLOWED_ORIGINS must use explicit origins" /tmp/production-cors-wildcard-reject.log
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=http://app.example.com php artisan config:cache > /tmp/production-cors-http-reject.log 2>&1; then
+            echo "Production config unexpectedly accepted a non-HTTPS CORS origin."
+            exit 1
+          fi
+
+          grep -q "Production CORS origins must be exact public HTTPS origins" /tmp/production-cors-http-reject.log
+
+          if APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=https://app.example.com php artisan config:cache > /tmp/production-valid-config.log 2>&1; then
+            echo "Production config accepted valid secure settings."
+          else
+            cat /tmp/production-valid-config.log
+            exit 1
+          fi
           php artisan config:clear
 
       - name: Audit PHP dependencies
