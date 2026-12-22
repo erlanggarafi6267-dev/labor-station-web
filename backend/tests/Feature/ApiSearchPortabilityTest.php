@@ -115,6 +115,32 @@ class ApiSearchPortabilityTest extends TestCase
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.data.0.customer_name', 'Rafi Customer');
     }
+    public function test_transaction_filter_uses_the_active_preparing_status_and_rejects_legacy_processing(): void
+    {
+        $user = $this->authenticateWithPermission('transaction.view');
+
+        Transaction::create([
+            'invoice_number' => 'INV-PREPARING-FILTER-001',
+            'user_id' => $user->id,
+            'customer_name' => 'Preparing Status Customer',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'PREPARING',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 25000,
+            'discount' => 0,
+            'total' => 25000,
+        ]);
+
+        $this->getJson('/api/transactions?order_status=PREPARING')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.order_status', 'PREPARING');
+
+        $this->getJson('/api/transactions?order_status=PROCESSING')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+    }
+
     public function test_transaction_filters_reject_unknown_values_and_unbounded_pagination(): void
     {
         $this->authenticateWithPermission('transaction.view');
