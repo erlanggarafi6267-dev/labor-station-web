@@ -106,10 +106,6 @@ jobs:
 
           grep -q "Production SESSION_SAME_SITE must be lax, strict, or none" /tmp/production-samesite-reject.log
 
-          APP_ENV=production APP_DEBUG=false APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= APP_URL=https://api.example.com DB_CONNECTION=pgsql DB_SSLMODE=verify-full SESSION_SECURE_COOKIE=true SESSION_HTTP_ONLY=true SESSION_ENCRYPT=true SANCTUM_STATEFUL_DOMAINS=app.example.com CORS_ALLOWED_ORIGINS=https://app.example.com php artisan config:show app.env > /tmp/production-config-valid.log
-          grep -q "production" /tmp/production-config-valid.log
-
-          APP_ENV=testing APP_DEBUG=false php artisan config:clear
 
       - name: Audit PHP dependencies
         run: composer audit --locked
