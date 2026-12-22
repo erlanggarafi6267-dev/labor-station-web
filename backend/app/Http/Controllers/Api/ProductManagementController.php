@@ -642,6 +642,11 @@ class ProductManagementController extends Controller
         ?int $ignoreId = null
     ): string {
         $baseSlug = Str::slug($name);
+
+        if ($baseSlug === '') {
+            $baseSlug = 'produk';
+        }
+
         $slug = $baseSlug;
         $counter = 1;
 
