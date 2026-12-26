@@ -9,9 +9,17 @@ $parseSessionBoolean = static function (mixed $value): bool {
     return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
 };
 
-$sessionSecure = $parseSessionBoolean(env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production'));
-$sessionHttpOnly = $parseSessionBoolean(env('SESSION_HTTP_ONLY', true));
-$sessionEncrypt = $parseSessionBoolean(env('SESSION_ENCRYPT', true));
+$resolveSessionBoolean = static function (string $key, bool $default) use ($parseSessionBoolean): bool {
+    // Prefer the process environment so CI/deployment values take precedence
+    // over values loaded from a local .env file.
+    $value = getenv($key);
+
+    return $parseSessionBoolean($value === false ? env($key, $default) : $value);
+};
+
+$sessionSecure = $resolveSessionBoolean('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
+$sessionHttpOnly = $resolveSessionBoolean('SESSION_HTTP_ONLY', true);
+$sessionEncrypt = $resolveSessionBoolean('SESSION_ENCRYPT', true);
 $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 
 if (env('APP_ENV') === 'production') {
