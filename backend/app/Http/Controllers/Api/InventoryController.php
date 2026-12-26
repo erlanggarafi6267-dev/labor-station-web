@@ -316,6 +316,7 @@ class InventoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryPermission($request, 'inventory.manage');
         $actorId = (int) $request->user()->id;
 
         DB::transaction(function () use ($actorId, $id) {
@@ -494,12 +495,15 @@ class InventoryController extends Controller
             ]);
         });
 
+        $movement->load([
+            'ingredient:id,name,unit',
+            'user:id,name',
+            'transaction:id,invoice_number',
+        ]);
+
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
-            'data' => $movement->load([
-                'ingredient',
-                'user:id,name',
-            ]),
+            'data' => $this->movementPayload($movement),
         ], 201);
     }
 
@@ -595,6 +599,12 @@ class InventoryController extends Controller
             ->latest('movement_at')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
+
+        $movements->setCollection(
+            $movements->getCollection()->map(
+                fn (StockMovement $movement) => $this->movementPayload($movement)
+            )
+        );
 
         return response()->json([
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
@@ -733,6 +743,37 @@ class InventoryController extends Controller
                 'Kamu tidak memiliki izin untuk mengakses inventaris.'
             );
         }
+    }
+
+
+    /**
+     * Serialize stock movement fields explicitly; internal foreign keys such
+     * as refund_id, reverses_movement_id and user_id stay private.
+     */
+    private function movementPayload(StockMovement $movement): array
+    {
+        return [
+            'id' => $movement->id,
+            'type' => $movement->type,
+            'quantity' => $movement->quantity,
+            'stock_before' => $movement->stock_before,
+            'stock_after' => $movement->stock_after,
+            'reason' => $movement->reason,
+            'movement_at' => $movement->movement_at,
+            'ingredient' => $movement->ingredient ? [
+                'id' => $movement->ingredient->id,
+                'name' => $movement->ingredient->name,
+                'unit' => $movement->ingredient->unit,
+            ] : null,
+            'user' => $movement->user ? [
+                'id' => $movement->user->id,
+                'name' => $movement->user->name,
+            ] : null,
+            'transaction' => $movement->transaction ? [
+                'id' => $movement->transaction->id,
+                'invoice_number' => $movement->transaction->invoice_number,
+            ] : null,
+        ];
     }
 
 }
