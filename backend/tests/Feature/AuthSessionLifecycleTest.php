@@ -51,7 +51,7 @@ class AuthSessionLifecycleTest extends TestCase
 
         $this->assertAuthenticatedAs($user, 'web');
         $this->assertDatabaseCount('personal_access_tokens', 0);
-        $loginAudit = \\App\\Models\\AuditLog::query()
+        $loginAudit = \App\Models\AuditLog::query()
             ->where('user_id', $user->id)
             ->where('action', 'LOGIN_SUCCESS')
             ->firstOrFail();
@@ -89,7 +89,7 @@ class AuthSessionLifecycleTest extends TestCase
             ->getJson('/api/me')
             ->assertUnauthorized();
 
-        $logoutAudit = \\App\\Models\\AuditLog::query()
+        $logoutAudit = \App\Models\AuditLog::query()
             ->where('user_id', $user->id)
             ->where('action', 'LOGOUT')
             ->firstOrFail();
@@ -141,7 +141,7 @@ class AuthSessionLifecycleTest extends TestCase
 
         $this->assertGuest('web');
         $this->assertDatabaseCount('personal_access_tokens', 0);
-        $blockedAudit = \\App\\Models\\AuditLog::query()
+        $blockedAudit = \App\Models\AuditLog::query()
             ->where('user_id', $user->id)
             ->where('action', 'LOGIN_BLOCKED')
             ->firstOrFail();
