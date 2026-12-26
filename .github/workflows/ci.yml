@@ -3,11 +3,18 @@ name: LABOR_STATION CI
 on:
   pull_request:
     branches:
-
+      - main
+      - security/rbac-permission-management
+      - fix/email-validator-dependency-clean
+      - 'fix/**'
 
   push:
     branches:
-
+      - main
+      - 'feature/**'
+      - 'fix/**'
+      - 'security/**'
+      - 'integration/**'
 
 permissions:
   contents: read
