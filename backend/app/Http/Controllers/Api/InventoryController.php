@@ -61,6 +61,12 @@ class InventoryController extends Controller
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
+        $ingredients->setCollection(
+            $ingredients->getCollection()->map(
+                fn (Ingredient $ingredient) => $this->ingredientPayload($ingredient)
+            )
+        );
+
         $summary = [
             'total' => Ingredient::where('is_active', true)->count(),
             'low_stock' => Ingredient::where('is_active', true)
@@ -148,7 +154,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Bahan baku berhasil ditambahkan.',
-            'data' => $ingredient->refresh(),
+            'data' => $this->ingredientPayload($ingredient->refresh()),
         ], 201);
     }
 
@@ -203,7 +209,7 @@ class InventoryController extends Controller
 
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
-            'data' => $ingredient,
+            'data' => $this->ingredientPayload($ingredient),
         ]);
     }
 
@@ -439,6 +445,23 @@ class InventoryController extends Controller
                 'id' => $movement->user->id,
                 'name' => $movement->user->name,
             ] : null,
+        ];
+    }
+
+    /**
+     * Stable public contract for ingredient master-data responses.
+     */
+    private function ingredientPayload(Ingredient $ingredient): array
+    {
+        return [
+            'id' => $ingredient->id,
+            'name' => $ingredient->name,
+            'unit' => $ingredient->unit,
+            'current_stock' => $ingredient->current_stock,
+            'minimum_stock' => $ingredient->minimum_stock,
+            'is_active' => $ingredient->is_active,
+            'created_at' => $ingredient->created_at?->toISOString(),
+            'updated_at' => $ingredient->updated_at?->toISOString(),
         ];
     }
 
