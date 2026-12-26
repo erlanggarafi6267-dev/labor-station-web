@@ -559,4 +559,36 @@ class InventoryStockBoundsTest extends TestCase
     }
 
 
+
+    public function test_stock_movement_accepts_leading_zeroes_without_losing_decimal_precision(): void
+    {
+        $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Leading Zero Stock Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $this->postJson("/api/inventory/{$ingredient->id}/movements", [
+            'type' => 'OUT',
+            'quantity' => '0001.500',
+            'reason' => 'Normalize equivalent decimal stock input',
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '3.500',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'type' => 'OUT',
+            'quantity' => '1.500',
+            'stock_before' => '5.000',
+            'stock_after' => '3.500',
+        ]);
+    }
+
 }

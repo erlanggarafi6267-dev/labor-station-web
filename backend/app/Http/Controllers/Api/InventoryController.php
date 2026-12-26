@@ -390,12 +390,21 @@ class InventoryController extends Controller
     {
         $value = trim($value);
 
-        if (!preg_match('/^(?:0|[1-9][0-9]{0,10})(?:\\.([0-9]{1,3}))?$/D', $value, $matches)) {
+        if (!preg_match('/^([0-9]+)(?:\\.([0-9]{1,3}))?$/D', $value, $matches)) {
             abort(422, 'Format jumlah stok tidak valid.');
         }
 
-        [$whole] = explode('.', $value, 2) + [1 => ''];
-        $fraction = str_pad($matches[1] ?? '', 3, '0');
+        // Strip leading zeroes before checking the DECIMAL(14,3) integer width.
+        // This accepts equivalent numeric input such as "0001.500" without
+        // weakening the 11-digit whole-number limit.
+        $whole = ltrim($matches[1], '0');
+        $whole = $whole === '' ? '0' : $whole;
+
+        if (strlen($whole) > 11) {
+            abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
+        }
+
+        $fraction = str_pad($matches[2] ?? '', 3, '0');
 
         return ((int) $whole * 1000) + (int) $fraction;
     }
