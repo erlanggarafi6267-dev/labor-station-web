@@ -83,7 +83,7 @@ jobs:
           $app = require "bootstrap/app.php";
           $app->make('Illuminate\Contracts\Console\Kernel')->bootstrap();
           if (config("session.secure") !== true) {
-              fwrite(STDERR, 'Production Secure session cookie must remain enabled.'.PHP_EOL);
+              fwrite(STDERR, "Production Secure session cookie must remain enabled.".PHP_EOL);
               exit(1);
           }
           '
