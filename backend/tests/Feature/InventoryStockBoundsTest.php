@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
 use App\Models\StockMovement;
@@ -354,5 +355,132 @@ class InventoryStockBoundsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.data.0.id', $first->id);
     }
+
+
+    public function test_stock_movement_and_central_audit_record_are_persisted_together(): void
+    {
+        $user = $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Audited Stock Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        $response = $this->postJson("/api/inventory/{$ingredient->id}/movements", [
+            'type' => 'OUT',
+            'quantity' => '2.500',
+            'reason' => 'Audited stock issue',
+        ])->assertCreated();
+
+        $movementId = $response->json('data.id');
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '7.500',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'id' => $movementId,
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'OUT',
+            'quantity' => '2.500',
+            'stock_before' => '10.000',
+            'stock_after' => '7.500',
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'INVENTORY_STOCK_MOVEMENT_RECORDED',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+            'metadata->movement_id' => $movementId,
+            'metadata->type' => 'OUT',
+            'metadata->quantity' => 2.5,
+            'metadata->stock_before' => 10,
+            'metadata->stock_after' => 7.5,
+        ]);
+    }
+
+    public function test_initial_inventory_stock_is_recorded_in_both_ledgers(): void
+    {
+        $user = $this->authenticateInventoryManager();
+
+        $response = $this->postJson('/api/inventory', [
+            'name' => 'Initial Audited Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '12.500',
+            'minimum_stock' => '2.000',
+        ])->assertCreated();
+
+        $ingredientId = $response->json('data.id');
+
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredientId,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '12.500',
+            'stock_before' => '0.000',
+            'stock_after' => '12.500',
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'INVENTORY_CREATED',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredientId,
+        ]);
+        $this->assertSame(
+            1,
+            AuditLog::query()
+                ->where('action', 'INVENTORY_STOCK_MOVEMENT_RECORDED')
+                ->where('entity_id', $ingredientId)
+                ->count()
+        );
+    }
+
+    public function test_inventory_metadata_update_and_deactivation_are_audited(): void
+    {
+        $user = $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Lifecycle Audited Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        $this->putJson("/api/inventory/{$ingredient->id}", [
+            'name' => 'Lifecycle Audited Ingredient Updated',
+            'unit' => 'gram',
+            'minimum_stock' => '2.000',
+            'is_active' => true,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'INVENTORY_UPDATED',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+            'metadata->before->minimum_stock' => 1,
+            'metadata->after->minimum_stock' => 2,
+        ]);
+
+        $this->deleteJson("/api/inventory/{$ingredient->id}")
+            ->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'INVENTORY_DEACTIVATED',
+            'entity_type' => 'INGREDIENT',
+            'entity_id' => $ingredient->id,
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'is_active' => false,
+        ]);
+    }
+
 
 }
