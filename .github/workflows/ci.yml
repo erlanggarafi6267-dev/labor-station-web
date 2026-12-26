@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - security/remove-hardcoded-owner-credential
       - security/rbac-permission-management
       - fix/email-validator-dependency-clean
       - integration/supplier-stock-receiving
