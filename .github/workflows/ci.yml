@@ -5,9 +5,12 @@ on:
     branches:
       - security/rbac-permission-management
       - main
+      - security/api-payload-hardening
+      - fix/email-validator-dependency-clean
+      - 'feature/**'
   push:
     branches:
-      - feature/offline-refund-module
+      - 'feature/**'
 
 permissions:
   contents: read

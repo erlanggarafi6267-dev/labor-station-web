@@ -16,6 +16,7 @@ Dokumentasi teknis LABOR_STATION.
 | 8 | [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) | Skenario penerimaan end-to-end POS, resep produk, penerimaan stok, concurrency staging, bukti, dan sign-off release |
 
 | 9 | [Product Recipe and Inventory Receipt API](API_DOCUMENTATION.md) | Endpoint resep produk, saran pemakaian, penerimaan stok, idempotensi faktur, dan snapshot biaya |
+| 10 | [Supplier Management](SUPPLIER_MANAGEMENT.md) | Direktori pemasok, hak akses, dan integrasi penerimaan stok |
 
 ## Project Components
 

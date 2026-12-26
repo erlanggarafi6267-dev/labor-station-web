@@ -417,6 +417,7 @@ erDiagram
 | Categories - Products | 1:N | Satu kategori memiliki banyak produk |
 | Products - Product Prices | 1:N | Produk memiliki harga berdasarkan kanal |
 | Ingredients - Stock Movements | 1:N | Bahan baku memiliki riwayat perubahan stok |
+| Suppliers - Stock Receipts | 1:N | Pemasok terdaftar dapat memiliki banyak dokumen penerimaan; riwayat menyimpan snapshot nama pemasok |
 | Stock Receipts - Receipt Items | 1:N | Dokumen penerimaan memiliki rincian bahan baku dan harga |
 | Receipt Items - Stock Movements | 1:1 | Setiap rincian penerimaan terhubung ke satu pergerakan stok IN |
 | Transactions - Inventory Consumption | 1:0..1 | Satu transaksi memiliki satu keputusan pemakaian inventaris |
@@ -443,6 +444,8 @@ Beberapa constraint yang diterapkan pada database:
 - Slug dan SKU produk memiliki constraint unique.
 - Kombinasi produk dan kanal penjualan pada `product_prices` harus unique.
 - Invoice number transaksi harus unique.
+- Email dan telepon pemasok unik jika diisi.
+- Invoice pemasok unik per pemasok terdaftar; penerimaan pemasok manual menggunakan identitas nama yang dinormalisasi.
 - Satu transaksi hanya memiliki satu record pembayaran.
 - Kombinasi user dan permission pada `user_permissions` harus unique.
 - Foreign key tertentu menggunakan `restrictOnDelete`, `cascadeOnDelete`, atau `nullOnDelete` sesuai kebutuhan relasi.

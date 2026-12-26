@@ -8,6 +8,7 @@ use App\Models\Ingredient;
 use App\Models\StockMovement;
 use App\Models\StockReceipt;
 use App\Models\StockReceiptItem;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Support\StockQuantity;
 use Carbon\Carbon;
@@ -92,9 +93,32 @@ class StockReceiptController extends Controller
         // Reject before request validation can reveal ingredient IDs or state.
         $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
 
+        if ($request->exists('supplier_id') && $request->exists('supplier_name')) {
+            throw ValidationException::withMessages([
+                'supplier_name' => [
+                    'Gunakan supplier_id atau supplier_name manual, bukan keduanya.',
+                ],
+            ]);
+        }
+
         $validated = $request->validate([
             'idempotency_key' => ['required', 'uuid'],
-            'supplier_name' => ['required', 'string', 'max:150'],
+            'supplier_id' => ['nullable', 'integer', 'min:1', 'exists:suppliers,id'],
+            'supplier_name' => [
+                'required_without:supplier_id',
+                'nullable',
+                'string',
+                'max:150',
+                function ($attribute, $value, $fail) use ($request) {
+                    if (
+                        $request->filled('supplier_id')
+                        && is_string($value)
+                        && trim($value) !== ''
+                    ) {
+                        $fail('Gunakan supplier_id atau nama pemasok manual, bukan keduanya.');
+                    }
+                },
+            ],
             'supplier_invoice_number' => ['nullable', 'string', 'max:100'],
             'received_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -168,8 +192,11 @@ class StockReceiptController extends Controller
             ];
         }
 
-        $supplierName = trim($validated['supplier_name']);
-        $supplierKey = mb_strtolower($supplierName);
+        $supplierName = isset($validated['supplier_name'])
+            ? trim($validated['supplier_name'])
+            : null;
+        $supplierKey = $supplierName !== null ? mb_strtolower($supplierName) : null;
+        $supplierId = isset($validated['supplier_id']) ? (int) $validated['supplier_id'] : null;
         $supplierInvoice = isset($validated['supplier_invoice_number'])
             ? trim($validated['supplier_invoice_number'])
             : null;
@@ -196,6 +223,7 @@ class StockReceiptController extends Controller
         );
 
         $requestHash = hash('sha256', json_encode([
+            'supplier_id' => $supplierId,
             'supplier_key' => $supplierKey,
             'supplier_invoice_number' => $supplierInvoice,
             'received_at' => $receivedAt->toIso8601String(),
@@ -209,6 +237,7 @@ class StockReceiptController extends Controller
                 $preparedItems,
                 $supplierName,
                 $supplierKey,
+                $supplierId,
                 $supplierInvoice,
                 $receivedAt,
                 $totalCents,
@@ -243,13 +272,38 @@ class StockReceiptController extends Controller
                     ]);
                 }
 
-                if (
-                    $supplierInvoice !== null
-                    && StockReceipt::query()
-                        ->where('supplier_key', $supplierKey)
+                $supplier = null;
+                if ($supplierId !== null) {
+                    $supplier = Supplier::query()
+                        ->lockForUpdate()
+                        ->findOrFail($supplierId);
+
+                    if (!$supplier->is_active) {
+                        throw ValidationException::withMessages([
+                            'supplier_id' => ['Pemasok nonaktif tidak dapat digunakan untuk penerimaan stok baru.'],
+                        ]);
+                    }
+
+                    $supplierName = $supplier->name;
+                    $supplierKey = mb_strtolower(trim($supplierName));
+                }
+
+                $duplicateInvoice = false;
+                if ($supplierInvoice !== null) {
+                    $duplicateInvoice = StockReceipt::query()
                         ->where('supplier_invoice_number', $supplierInvoice)
-                        ->exists()
-                ) {
+                        ->where(function ($query) use ($supplierId, $supplierKey) {
+                            if ($supplierId !== null) {
+                                $query->where('supplier_id', $supplierId);
+                            } else {
+                                $query->whereNull('supplier_id')
+                                    ->where('supplier_key', $supplierKey);
+                            }
+                        })
+                        ->exists();
+                }
+
+                if ($duplicateInvoice) {
                     throw ValidationException::withMessages([
                         'supplier_invoice_number' => [
                             'Nomor faktur pemasok ini sudah pernah dicatat.',
@@ -291,6 +345,7 @@ class StockReceiptController extends Controller
                     'receipt_number' => 'SR-' . Str::upper((string) Str::ulid()),
                     'idempotency_key' => $idempotencyKey,
                     'request_hash' => $requestHash,
+                    'supplier_id' => $supplierId,
                     'supplier_name' => $supplierName,
                     'supplier_key' => $supplierKey,
                     'supplier_invoice_number' => $supplierInvoice,
@@ -376,6 +431,7 @@ class StockReceiptController extends Controller
                     'entity_id' => $receipt->id,
                     'metadata' => [
                         'receipt_number' => $receipt->receipt_number,
+                        'supplier_id' => $supplierId,
                         'supplier_name' => $supplierName,
                         'supplier_invoice_number' => $supplierInvoice,
                         'total_amount' => $receipt->total_amount,
@@ -497,6 +553,7 @@ class StockReceiptController extends Controller
         $payload = [
             'id' => $receipt->id,
             'receipt_number' => $receipt->receipt_number,
+            'supplier_id' => $receipt->supplier_id,
             'supplier_name' => $receipt->supplier_name,
             'supplier_invoice_number' => $receipt->supplier_invoice_number,
             'received_at' => $receipt->received_at?->toIso8601String(),

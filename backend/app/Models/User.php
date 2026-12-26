@@ -62,6 +62,14 @@ class User extends Authenticatable
             return false;
         }
 
+        // Supplier managers need to inspect the records they maintain.
+        if (
+            $permission === 'supplier.view'
+            && $this->permissions()->where('slug', 'supplier.manage')->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)
