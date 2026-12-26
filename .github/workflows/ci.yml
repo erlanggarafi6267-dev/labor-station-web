@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - audit/financial-reporting-integrity
 
 permissions:
   contents: read
@@ -22,10 +23,12 @@ jobs:
         working-directory: backend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: mbstring, dom, curl, libxml, pdo_sqlite, sqlite3, xml, ctype, fileinfo, json, tokenizer
@@ -33,6 +36,9 @@ jobs:
 
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
+
+      - name: Audit Composer dependencies
+        run: composer audit --locked --no-interaction
 
       - name: Prepare application
         run: |
@@ -76,10 +82,12 @@ jobs:
       QUEUE_CONNECTION: sync
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: mbstring, dom, curl, libxml, pdo_pgsql, pgsql, xml, ctype, fileinfo, json, tokenizer
@@ -100,15 +108,19 @@ jobs:
   frontend:
     name: Frontend quality
     runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: https://api.example.test/api
     defaults:
       run:
         working-directory: frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
@@ -133,3 +145,108 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+      - name: Verify production security headers
+        shell: bash
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > "$RUNNER_TEMP/next-start.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+
+          ready=0
+          for attempt in {1..30}; do
+            if curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers-1.txt" --output "$RUNNER_TEMP/response-body-1.html" http://127.0.0.1:3100/; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/next-start.log"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [[ "$ready" -ne 1 ]]; then
+            cat "$RUNNER_TEMP/next-start.log"
+            echo "Next.js production server did not become ready."
+            exit 1
+          fi
+
+          curl --silent --show-error --fail --dump-header "$RUNNER_TEMP/response-headers-2.txt" --output "$RUNNER_TEMP/response-body-2.html" http://127.0.0.1:3100/
+          test -s "$RUNNER_TEMP/response-headers-1.txt"
+          test -s "$RUNNER_TEMP/response-body-1.html"
+          test -s "$RUNNER_TEMP/response-headers-2.txt"
+          test -s "$RUNNER_TEMP/response-body-2.html"
+
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          function loadResponse(index) {
+            const headers = fs.readFileSync(
+              process.env.RUNNER_TEMP + `/response-headers-${index}.txt`,
+              "utf8"
+            );
+            const html = fs.readFileSync(
+              process.env.RUNNER_TEMP + `/response-body-${index}.html`,
+              "utf8"
+            );
+            const header = (name) => headers
+              .split(/\r?\n/)
+              .find((line) => line.toLowerCase().startsWith(name.toLowerCase() + ":"))
+              ?.slice(name.length + 1).trim() ?? "";
+            const csp = header("Content-Security-Policy");
+            const directive = (name) => csp
+              .split(";")
+              .map((part) => part.trim())
+              .find((part) => part.toLowerCase().startsWith(name.toLowerCase() + " "))
+              ?.split(/\s+/)
+              .slice(1) ?? [];
+            const scriptSrc = directive("script-src");
+            const connectSrc = directive("connect-src");
+            const nonce = scriptSrc.find((value) => /^'nonce-.+'$/.test(value))
+              ?.slice(7, -1);
+
+            if (!csp.startsWith("default-src 'self';")) {
+              throw new Error(`Response ${index}: CSP is missing the default-src policy.`);
+            }
+            if (!scriptSrc.includes("'strict-dynamic'") || !nonce) {
+              throw new Error(`Response ${index}: script-src needs a fresh nonce and strict-dynamic.`);
+            }
+            if (scriptSrc.includes("'unsafe-inline'")) {
+              throw new Error(`Response ${index}: script-src must not allow unsafe-inline.`);
+            }
+            if (
+              !connectSrc.includes("https://api.example.test") ||
+              connectSrc.some((source) => source === "https:")
+            ) {
+              throw new Error(`Response ${index}: connect-src is not restricted to the configured API origin.`);
+            }
+            if (!html.includes(`nonce="${nonce}"`)) {
+              throw new Error(`Response ${index}: HTML script nonce does not match the CSP nonce.`);
+            }
+            if (!header("Cache-Control").includes("no-store")) {
+              throw new Error(`Response ${index}: nonce-bearing HTML must not be cacheable.`);
+            }
+
+            for (const [name, expected] of [
+              ["X-Content-Type-Options", "nosniff"],
+              ["X-Frame-Options", "DENY"],
+              ["Referrer-Policy", "strict-origin-when-cross-origin"],
+              ["Permissions-Policy", "camera=(), geolocation=(), microphone=()"],
+              ["Strict-Transport-Security", "max-age=31536000"],
+            ]) {
+              if (header(name) !== expected) {
+                throw new Error(`Response ${index}: ${name} header is missing or incorrect.`);
+              }
+            }
+
+            return nonce;
+          }
+
+          const firstNonce = loadResponse(1);
+          const secondNonce = loadResponse(2);
+          if (firstNonce === secondNonce) {
+            throw new Error("CSP nonce was reused across document responses.");
+          }
+          console.log("Production response headers, nonce binding, and per-response nonce rotation passed.");
+          NODE

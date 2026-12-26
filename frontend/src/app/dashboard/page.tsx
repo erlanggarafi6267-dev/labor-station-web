@@ -94,10 +94,7 @@ const navigation = [
     { label: "Dashboard", icon: "▦", href: "/dashboard", active: true },
     { label: "Transaksi", icon: "▤", href: "/dashboard/transactions" },
     { label: "Riwayat Transaksi", icon: "◷", href: "/dashboard/history" },
-    { label: "Produk", icon: "◈", href: "/dashboard/products" },
     { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
-    { label: "Pengeluaran", icon: "◉", href: "/dashboard/expenses" },
-    { label: "Laporan", icon: "▥", href: "/dashboard/reports" },
     { label: "Audit Log", icon: "◷", href: "/dashboard/activity" },
 ];
 
@@ -512,7 +509,7 @@ async function handleLogout() {
                     <div className="mb-4 flex items-center justify-between">
                     <h2 className="font-extrabold">Ringkasan Penjualan</h2>
                     <span className="text-xs text-[#92775f]">
-                        Berdasarkan kanal penjualan
+                        Berdasarkan tanggal transaksi dibuat; transaksi batal dikecualikan dan pesanan belum dibayar tetap dihitung.
                     </span>
                     </div>
 
@@ -534,7 +531,7 @@ async function handleLogout() {
                     <MetricCard
                         title="Gross Sales"
                         value={formatRupiah(dashboard.sales.gross_total)}
-                        subtitle="Total penjualan sebelum pengeluaran"
+                        subtitle="Total nilai pesanan sebelum pengeluaran"
                         icon="◈"
                     />
 
@@ -564,7 +561,7 @@ async function handleLogout() {
                         )}
                         </p>
                         <p className="mt-2 text-xs text-[#92775f]">
-                        Pembayaran pelanggan kedai
+                        Berdasarkan tanggal konfirmasi pembayaran (paid_at)
                         </p>
                     </div>
 
@@ -578,7 +575,7 @@ async function handleLogout() {
                         )}
                         </p>
                         <p className="mt-2 text-xs text-[#92775f]">
-                        Dana pencairan yang diterima
+                        Berdasarkan tanggal pencairan tercatat (payout_date)
                         </p>
                     </div>
 
@@ -590,7 +587,7 @@ async function handleLogout() {
                         {formatRupiah(dashboard.expenses.total)}
                         </p>
                         <p className="mt-2 text-xs text-[#92775f]">
-                        Pengeluaran pada periode terpilih
+                        Berdasarkan tanggal pengeluaran (expense_date)
                         </p>
                     </div>
                     </div>

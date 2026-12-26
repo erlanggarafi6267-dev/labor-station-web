@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -18,11 +19,15 @@ export const metadata: Metadata = {
   description: "Coffee Station Management System",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: ReactNode;
 }>) {
+  // Reading request headers opts the root layout into dynamic rendering so
+  // Next.js can apply the request-specific CSP nonce to its generated scripts.
+  await headers();
+
   return (
     <html
       lang="id"

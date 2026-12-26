@@ -41,10 +41,15 @@ class ExpenseAuditSecurityTest extends TestCase
             'name' => 'Update Expense',
             'slug' => 'expense.update',
         ]);
+        $viewPermission = Permission::create([
+            'name' => 'View Expense',
+            'slug' => 'expense.view',
+        ]);
 
         $this->actor->permissions()->attach([
             $permission->id,
             $updatePermission->id,
+            $viewPermission->id,
         ]);
 
         $this->category = ExpenseCategory::create([
@@ -118,11 +123,11 @@ class ExpenseAuditSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
-    public function test_expense_deletion_records_audit_snapshot_before_delete(): void
+    public function test_expense_delete_endpoint_voids_record_and_keeps_audit_snapshot(): void
     {
         $this->actor->permissions()->attach(
             Permission::create([
-                'name' => 'Delete Expense',
+                'name' => 'Void Expense',
                 'slug' => 'expense.delete',
             ])->id
         );
@@ -135,23 +140,101 @@ class ExpenseAuditSecurityTest extends TestCase
             'expense_date' => '2026-12-08',
         ]);
 
-        $this->deleteJson('/api/expenses/' . $expense->id)
-            ->assertOk();
+        $this->deleteJson('/api/expenses/' . $expense->id, [
+            'reason' => 'Duplicate entry; corrected by new record.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.id', $expense->id)
+            ->assertJsonPath('data.void_reason', 'Duplicate entry; corrected by new record.');
 
-        $this->assertDatabaseMissing('expenses', ['id' => $expense->id]);
+        $this->assertDatabaseHas('expenses', [
+            'id' => $expense->id,
+            'description' => 'Cash expense',
+            'amount' => 75000,
+            'voided_by' => $this->actor->id,
+            'void_reason' => 'Duplicate entry; corrected by new record.',
+        ]);
+        $this->assertNotNull($expense->fresh()->voided_at);
 
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $this->actor->id,
-            'action' => 'DELETE_EXPENSE',
+            'action' => 'VOID_EXPENSE',
             'entity_type' => 'EXPENSE',
             'entity_id' => $expense->id,
         ]);
 
-        $this->assertSame(
-            'Cash expense',
-            AuditLog::query()->where('action', 'DELETE_EXPENSE')->firstOrFail()
-                ->metadata['before']['description']
+        $audit = AuditLog::query()->where('action', 'VOID_EXPENSE')->firstOrFail();
+        $this->assertSame('Cash expense', $audit->metadata['before']['description']);
+        $this->assertSame('Cash expense', $audit->metadata['after']['description']);
+        $this->assertNotNull($audit->metadata['after']['voided_at']);
+    }
+
+    public function test_voided_expense_is_hidden_from_active_list_and_cannot_be_updated(): void
+    {
+        $this->actor->permissions()->attach(
+            Permission::create([
+                'name' => 'Void Expense',
+                'slug' => 'expense.delete',
+            ])->id
         );
+
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Voided expense',
+            'amount' => 42000,
+            'expense_date' => '2026-12-08',
+        ]);
+
+        $this->deleteJson('/api/expenses/' . $expense->id)->assertOk();
+
+        $this->getJson('/api/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.total', 0);
+        $this->getJson('/api/expenses/' . $expense->id)->assertNotFound();
+
+        $this->putJson('/api/expenses/' . $expense->id, [
+            'description' => 'Attempt to rewrite voided record',
+        ])->assertNotFound();
+
+        $this->assertSame('Voided expense', $expense->fresh()->description);
+        $this->assertDatabaseCount('audit_logs', 1);
+    }
+
+    public function test_staff_cannot_list_voided_or_all_expenses(): void
+    {
+        $this->getJson('/api/expenses?status=voided')->assertForbidden();
+        $this->getJson('/api/expenses?status=all')->assertForbidden();
+    }
+
+    public function test_owner_can_review_voided_expenses_without_restoring_them_to_totals(): void
+    {
+        $ownerRole = Role::create(['name' => 'Owner', 'slug' => 'owner']);
+        $owner = User::factory()->create(['role_id' => $ownerRole->id]);
+
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Archived expense',
+            'amount' => 90000,
+            'expense_date' => '2026-12-08',
+        ]);
+        $expense->forceFill([
+            'voided_at' => now(),
+            'voided_by' => $this->actor->id,
+            'void_reason' => 'Replaced by corrected record.',
+        ])->save();
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?status=voided')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.description', 'Archived expense')
+            ->assertJsonPath('data.data.0.void_reason', 'Replaced by corrected record.');
+
+        $this->getJson('/api/expenses/' . $expense->id)
+            ->assertOk()
+            ->assertJsonPath('data.description', 'Archived expense');
     }
 
     public function test_expense_update_records_before_and_after_audit_snapshots(): void
@@ -207,6 +290,45 @@ class ExpenseAuditSecurityTest extends TestCase
         ])->assertUnprocessable();
 
         $this->assertSame($this->category->id, $expense->fresh()->expense_category_id);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
+    public function test_future_expense_date_is_rejected_on_creation(): void
+    {
+        $this->postJson('/api/expenses', [
+            'expense_category_id' => $this->category->id,
+            'description' => 'Future expense',
+            'amount' => 25000,
+            'expense_date' => now()->addDay()->toDateString(),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('expense_date');
+
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_future_expense_date_is_rejected_on_update_without_mutation(): void
+    {
+        $expense = Expense::create([
+            'expense_category_id' => $this->category->id,
+            'user_id' => $this->actor->id,
+            'description' => 'Existing expense',
+            'amount' => 50000,
+            'expense_date' => now()->toDateString(),
+        ]);
+
+        $this->putJson('/api/expenses/' . $expense->id, [
+            'expense_date' => now()->addDay()->toDateString(),
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('expense_date');
+
+        $this->assertSame(
+            now()->toDateString(),
+            $expense->fresh()->expense_date->toDateString()
+        );
         $this->assertDatabaseCount('audit_logs', 0);
     }
 

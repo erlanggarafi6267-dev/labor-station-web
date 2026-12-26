@@ -43,6 +43,7 @@ class AuditLogController extends Controller
                     $subQuery
                         ->whereLike('action', "%{$search}%")
                         ->orWhereLike('entity_type', "%{$search}%")
+                        ->orWhereLike('actor_name', "%{$search}%")
                         ->orWhereHas('user', function ($userQuery) use ($search) {
                             $userQuery
                                 ->whereLike('name', "%{$search}%")
