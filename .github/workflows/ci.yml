@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - security/rbac-permission-management
+      - 'fix/**'
 
   push:
     branches:
