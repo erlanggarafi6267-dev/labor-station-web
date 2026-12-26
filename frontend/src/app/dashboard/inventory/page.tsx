@@ -294,7 +294,7 @@ export default function InventoryPage() {
         return;
       }
 
-      setUserName(user.name || "Owner");
+      queueMicrotask(() => setUserName(user.name || "Owner"));
     } catch {
       localStorage.removeItem("labor_station_user");
       window.location.replace("/");
@@ -302,9 +302,16 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    if (token()) {
-      refreshData();
-    }
+    if (!token()) return;
+
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void refreshData();
+    });
+
+    return () => {
+      active = false;
+    };
   }, [refreshData]);
 
   // =====================================================
