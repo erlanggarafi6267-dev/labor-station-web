@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -372,4 +373,170 @@ class SupplierSecurityTest extends TestCase
 
         $this->assertDatabaseCount('suppliers', 0);
     }
+
+    public function test_supplier_mutations_deny_before_validation_and_lookup_when_route_middleware_is_bypassed(): void
+    {
+        $staff = $this->createUser('supplier-preflight-denied@example.com');
+        $supplier = Supplier::create([
+            'name' => 'Existing Supplier',
+            'is_active' => true,
+            'created_by' => $staff->id,
+        ]);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/suppliers', [
+                'name' => '',
+                'email' => 'not-an-email',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson('/api/suppliers/999999', [
+                'name' => '',
+                'email' => 'not-an-email',
+            ])
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->patchJson('/api/suppliers/999999/status', [
+                'is_active' => 'not-a-boolean',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('suppliers', 1);
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $supplier->id,
+            'name' => 'Existing Supplier',
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_supplier_creation_rolls_back_when_audit_write_fails(): void
+    {
+        $manager = $this->createUser('supplier-audit-create-failure@example.com', [
+            'supplier.manage',
+        ]);
+
+        AuditLog::creating(function (AuditLog $audit): void {
+            if ($audit->action === 'CREATE_SUPPLIER') {
+                throw new \RuntimeException('Simulated supplier audit failure.');
+            }
+        });
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($manager, 'sanctum')
+                ->postJson('/api/suppliers', $this->supplierPayload());
+
+            $this->fail('Expected supplier audit failure to abort creation.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame(
+                'Simulated supplier audit failure.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseCount('suppliers', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'CREATE_SUPPLIER',
+            'user_id' => $manager->id,
+        ]);
+    }
+
+    public function test_supplier_update_rolls_back_when_audit_write_fails(): void
+    {
+        $manager = $this->createUser('supplier-audit-update-failure@example.com', [
+            'supplier.manage',
+        ]);
+
+        $supplier = Supplier::create([
+            'name' => 'Supplier Before Update',
+            'email' => 'before-update@example.test',
+            'is_active' => true,
+            'created_by' => $manager->id,
+        ]);
+
+        AuditLog::creating(function (AuditLog $audit): void {
+            if ($audit->action === 'UPDATE_SUPPLIER') {
+                throw new \RuntimeException('Simulated supplier update audit failure.');
+            }
+        });
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($manager, 'sanctum')
+                ->putJson("/api/suppliers/{$supplier->id}", [
+                    'name' => 'Supplier After Update',
+                    'email' => 'after-update@example.test',
+                ]);
+
+            $this->fail('Expected supplier audit failure to abort update.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame(
+                'Simulated supplier update audit failure.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $supplier->id,
+            'name' => 'Supplier Before Update',
+            'email' => 'before-update@example.test',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_SUPPLIER',
+            'entity_id' => $supplier->id,
+        ]);
+    }
+
+    public function test_supplier_deactivation_rolls_back_when_audit_write_fails(): void
+    {
+        $manager = $this->createUser('supplier-audit-status-failure@example.com', [
+            'supplier.manage',
+        ]);
+
+        $supplier = Supplier::create([
+            'name' => 'Supplier Active',
+            'is_active' => true,
+            'created_by' => $manager->id,
+        ]);
+
+        AuditLog::creating(function (AuditLog $audit): void {
+            if ($audit->action === 'DEACTIVATE_SUPPLIER') {
+                throw new \RuntimeException('Simulated supplier status audit failure.');
+            }
+        });
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->actingAs($manager, 'sanctum')
+                ->patchJson("/api/suppliers/{$supplier->id}/status", [
+                    'is_active' => false,
+                ]);
+
+            $this->fail('Expected supplier audit failure to abort status update.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame(
+                'Simulated supplier status audit failure.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseHas('suppliers', [
+            'id' => $supplier->id,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'DEACTIVATE_SUPPLIER',
+            'entity_id' => $supplier->id,
+        ]);
+    }
+
 }

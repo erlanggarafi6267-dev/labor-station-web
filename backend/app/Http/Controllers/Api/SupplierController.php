@@ -105,6 +105,8 @@ class SupplierController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // Deny before normalization and validation can disclose field rules or uniqueness state.
+        $this->authorizeSupplierAccess($request, 'supplier.manage');
         $this->normalizeInput($request);
         $validated = $this->validateSupplierInput($request);
         $actorId = (int) $request->user()->id;
@@ -145,6 +147,8 @@ class SupplierController extends Controller
 
     public function update(Request $request, int $id): JsonResponse
     {
+        // Deny before validation can disclose supplier field or uniqueness state.
+        $this->authorizeSupplierAccess($request, 'supplier.manage');
         $this->normalizeInput($request);
         $validated = $this->validateSupplierInput($request, $id, true);
 
@@ -196,6 +200,8 @@ class SupplierController extends Controller
 
     public function updateStatus(Request $request, int $id): JsonResponse
     {
+        // Deny before validation or supplier lookup; the locked check below remains authoritative for writes.
+        $this->authorizeSupplierAccess($request, 'supplier.manage');
         $validated = $request->validate([
             'is_active' => ['required', 'boolean'],
         ]);
