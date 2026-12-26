@@ -162,4 +162,55 @@ class UserPermissionSecurityTest extends TestCase
         $this->assertSame([], $audit->metadata['after']);
     }
 
+
+    public function test_user_permission_list_detail_and_update_responses_use_allowlists(): void
+    {
+        $permission = Permission::create([
+            'name' => 'View Expense',
+            'slug' => 'expense.view',
+        ]);
+        $this->staff->permissions()->attach($permission->id, [
+            'granted_by' => $this->owner->id,
+        ]);
+
+        $list = $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/owner/users')
+            ->assertOk()
+            ->json('data.0');
+
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'email', 'role', 'permissions'],
+            array_keys($list)
+        );
+        $this->assertSame(['expense.view'], $list['permissions']);
+
+        $detail = $this->getJson('/api/owner/users/' . $this->staff->id . '/permissions')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'email', 'role', 'permissions'],
+            array_keys($detail)
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'slug'],
+            array_keys($detail['permissions'][0])
+        );
+
+        $updated = $this->putJson('/api/owner/users/' . $this->staff->id . '/permissions', [
+            'permissions' => ['expense.view'],
+        ])->assertOk()->json('data');
+
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'role', 'permissions'],
+            array_keys($updated)
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'slug'],
+            array_keys($updated['permissions'][0])
+        );
+        $this->assertArrayNotHasKey('pivot', $updated['permissions'][0]);
+        $this->assertArrayNotHasKey('email', $updated);
+    }
+
 }
