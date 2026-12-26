@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use Illuminate\Http\JsonResponse;
@@ -111,7 +112,7 @@ class InventoryController extends Controller
             $initialStock = (float) ($validated['current_stock'] ?? 0);
 
             if ($initialStock > 0) {
-                StockMovement::create([
+                $movement = StockMovement::create([
                     'ingredient_id' => $ingredient->id,
                     'user_id' => $request->user()->id,
                     'type' => 'IN',
@@ -121,7 +122,37 @@ class InventoryController extends Controller
                     'reason' => 'Stok awal bahan baku',
                     'movement_at' => now(),
                 ]);
+
+                AuditLog::create([
+                    'user_id' => $request->user()->id,
+                    'action' => 'INVENTORY_STOCK_MOVEMENT_RECORDED',
+                    'entity_type' => 'INGREDIENT',
+                    'entity_id' => $ingredient->id,
+                    'metadata' => [
+                        'movement_id' => $movement->id,
+                        'type' => 'IN',
+                        'quantity' => $initialStock,
+                        'stock_before' => 0,
+                        'stock_after' => $initialStock,
+                        'reason' => 'Stok awal bahan baku',
+                    ],
+                    'created_at' => now(),
+                ]);
             }
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_CREATED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'name' => $ingredient->name,
+                    'unit' => $ingredient->unit,
+                    'current_stock' => (float) $ingredient->current_stock,
+                    'minimum_stock' => (float) $ingredient->minimum_stock,
+                ],
+                'created_at' => now(),
+            ]);
 
             return $ingredient;
         });
@@ -167,11 +198,35 @@ class InventoryController extends Controller
                 'is_active' => ['required', 'boolean'],
             ]);
 
+            $before = [
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'minimum_stock' => (float) $ingredient->minimum_stock,
+                'is_active' => (bool) $ingredient->is_active,
+            ];
+
             $ingredient->update([
                 'name' => trim($validated['name']),
                 'unit' => trim($validated['unit']),
                 'minimum_stock' => $validated['minimum_stock'],
                 'is_active' => $validated['is_active'],
+            ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_UPDATED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'before' => $before,
+                    'after' => [
+                        'name' => $ingredient->name,
+                        'unit' => $ingredient->unit,
+                        'minimum_stock' => (float) $ingredient->minimum_stock,
+                        'is_active' => (bool) $ingredient->is_active,
+                    ],
+                ],
+                'created_at' => now(),
             ]);
 
             return $ingredient;
@@ -196,6 +251,18 @@ class InventoryController extends Controller
 
             $ingredient->update([
                 'is_active' => false,
+            ]);
+
+            AuditLog::create([
+                'user_id' => request()->user()->id,
+                'action' => 'INVENTORY_DEACTIVATED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'name' => $ingredient->name,
+                    'current_stock' => (float) $ingredient->current_stock,
+                ],
+                'created_at' => now(),
             ]);
         });
 
@@ -265,7 +332,7 @@ class InventoryController extends Controller
                 'current_stock' => $after,
             ]);
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'ingredient_id' => $ingredient->id,
                 'user_id' => $request->user()->id,
                 'type' => $validated['type'],
@@ -275,6 +342,24 @@ class InventoryController extends Controller
                 'reason' => trim($validated['reason']),
                 'movement_at' => now(),
             ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_STOCK_MOVEMENT_RECORDED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'movement_id' => $movement->id,
+                    'type' => $validated['type'],
+                    'quantity' => $quantity,
+                    'stock_before' => $before,
+                    'stock_after' => $after,
+                    'reason' => trim($validated['reason']),
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $movement;
         });
 
         return response()->json([
