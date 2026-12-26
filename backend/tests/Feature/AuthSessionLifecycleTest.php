@@ -115,7 +115,11 @@ class AuthSessionLifecycleTest extends TestCase
             ->where('user_id', $user->id)
             ->firstOrFail();
 
-        $this->assertSame($user->email, $audit->metadata['email']);
+        $this->assertSame(
+            hash_hmac('sha256', mb_strtolower(trim($user->email)), (string) config('app.key')),
+            $audit->metadata['email_fingerprint']
+        );
+        $this->assertArrayNotHasKey('email', $audit->metadata);
         $this->assertArrayNotHasKey('password', $audit->metadata);
     }
 
