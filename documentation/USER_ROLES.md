@@ -78,6 +78,9 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 20 | Mengelola Pergerakan Stok | `inventory.stock.manage` | Mencatat stok masuk/keluar, adjustment, dan penerimaan dari pemasok |
 | 21 | Melihat Data Pemasok | `supplier.view` | Melihat daftar, pencarian, dan detail operasional pemasok |
 | 22 | Mengelola Data Pemasok | `supplier.manage` | Membuat, memperbarui, dan mengubah status pemasok; otomatis mencakup akses baca |
+| 23 | Melihat Purchase Order | `purchase_order.view` | Melihat daftar, detail, dan referensi pesanan pembelian |
+| 24 | Mengelola Purchase Order | `purchase_order.manage` | Membuat, memperbarui draft, dan membatalkan pesanan |
+| 25 | Menyetujui Purchase Order | `purchase_order.approve` | Menyetujui draft agar dapat diterima sebagai stok |
 
 ## 4. Permission Management
 

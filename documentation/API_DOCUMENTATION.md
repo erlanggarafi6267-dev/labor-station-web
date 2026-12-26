@@ -261,3 +261,24 @@ Pemilik memiliki akses khusus melalui middleware `role:owner`.
 - `{id}` merupakan parameter identitas data yang dituju.
 - Dokumentasi ini merangkum endpoint dan middleware berdasarkan definisi route backend.
 - Format request, response, validasi, dan contoh payload perlu disesuaikan dengan implementasi masing-masing controller sebelum dijadikan kontrak API final.
+
+
+## 12. Purchase Order API
+
+Semua endpoint membutuhkan autentikasi Sanctum dan permission sesuai tabel.
+
+| Method | Endpoint | Permission | Keterangan |
+|---|---|---|---|
+| GET | `/purchase-orders/lookups` | `purchase_order.view` | Referensi pemasok aktif dan bahan baku aktif, tanpa data kontak |
+| GET | `/purchase-orders` | `purchase_order.view` | Daftar, pencarian, filter status, dan pagination |
+| GET | `/purchase-orders/{id}` | `purchase_order.view` | Detail item dan sisa kuantitas |
+| POST | `/purchase-orders` | `purchase_order.manage` | Membuat draft dengan idempotency key |
+| PUT | `/purchase-orders/{id}` | `purchase_order.manage` | Mengubah draft saja |
+| PATCH | `/purchase-orders/{id}/approve` | `purchase_order.approve` | Menyetujui draft |
+| PATCH | `/purchase-orders/{id}/cancel` | `purchase_order.manage` | Membatalkan draft, approved, atau partial receipt |
+
+Purchase order dibuat sebagai `DRAFT`. Hanya pengguna dengan `purchase_order.approve` yang dapat menyetujui. Pesanan yang telah disetujui dapat diterima sebagian melalui `POST /inventory/receipts` dengan `purchase_order_id` dan `items[].purchase_order_item_id`. Server mengambil pemasok, bahan, dan harga dari snapshot PO; browser hanya mengirim kuantitas yang diterima. Kuantitas tidak boleh melebihi sisa pesanan.
+
+Status otomatis berubah menjadi `PARTIALLY_RECEIVED` atau `RECEIVED`. Pembatalan setelah penerimaan parsial mempertahankan kuantitas dan riwayat penerimaan yang telah terjadi, serta memblokir penerimaan lanjutan.
+
+Detail aturan dan state machine tersedia di [Purchase Orders](PURCHASE_ORDERS.md).

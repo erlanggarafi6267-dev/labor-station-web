@@ -11,6 +11,13 @@ type ApiResult<T = unknown> = {
 };
 
 type SupplierOption = { id: number; name: string };
+type PurchaseOrderOption = {
+  id: number;
+  po_number: string;
+  supplier: { id: number; name: string } | null;
+  status: "APPROVED" | "PARTIALLY_RECEIVED";
+  subtotal: string;
+};
 
 type IngredientOption = {
   id: number;
@@ -21,6 +28,7 @@ type IngredientOption = {
 
 type ReceiptItemInput = {
   ingredient_id: string;
+  purchase_order_item_id?: string;
   quantity: string;
   unit_cost: string;
 };
@@ -45,6 +53,8 @@ type Receipt = {
   id: number;
   receipt_number: string;
   supplier_id?: number | null;
+  purchase_order_id?: number | null;
+  purchase_order_number?: string | null;
   supplier_name: string;
   supplier_invoice_number: string | null;
   received_at: string;
@@ -111,6 +121,8 @@ export default function StockReceiptsPage() {
   const [ingredients, setIngredients] = useState<IngredientOption[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [canViewSuppliers, setCanViewSuppliers] = useState(false);
+  const [canViewPurchaseOrders, setCanViewPurchaseOrders] = useState(false);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderOption[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [pagination, setPagination] = useState<Pagination>({
     current_page: 1,
@@ -119,6 +131,7 @@ export default function StockReceiptsPage() {
   });
   const [page, setPage] = useState(1);
 
+  const [purchaseOrderId, setPurchaseOrderId] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [supplierInvoice, setSupplierInvoice] = useState("");
@@ -155,10 +168,22 @@ export default function StockReceiptsPage() {
     setError("");
 
     try {
-      const [ingredientResult, receiptResult, supplierResult] = await Promise.all([
+      const [
+        ingredientResult,
+        receiptResult,
+        supplierResult,
+        approvedOrderResult,
+        partialOrderResult,
+      ] = await Promise.all([
         request("/inventory?status=active&per_page=100"),
         request("/inventory/receipts?per_page=15&page=" + page),
         canViewSuppliers ? request("/suppliers/lookup") : Promise.resolve({ data: [] }),
+        canViewPurchaseOrders
+          ? request("/purchase-orders?status=APPROVED&per_page=100")
+          : Promise.resolve({ data: { data: [] } }),
+        canViewPurchaseOrders
+          ? request("/purchase-orders?status=PARTIALLY_RECEIVED&per_page=100")
+          : Promise.resolve({ data: { data: [] } }),
       ]);
 
       const ingredientPage = ingredientResult.data as { data?: IngredientOption[] } | undefined;
@@ -172,6 +197,9 @@ export default function StockReceiptsPage() {
       setIngredients(Array.isArray(ingredientPage?.data) ? ingredientPage.data : []);
       const supplierData = supplierResult.data as SupplierOption[] | undefined;
       setSuppliers(Array.isArray(supplierData) ? supplierData : []);
+      const approvedOrders = (approvedOrderResult.data as { data?: PurchaseOrderOption[] } | undefined)?.data || [];
+      const partialOrders = (partialOrderResult.data as { data?: PurchaseOrderOption[] } | undefined)?.data || [];
+      setPurchaseOrders([...approvedOrders, ...partialOrders]);
       setReceipts(Array.isArray(receiptPage?.data) ? receiptPage.data : []);
       setPagination({
         current_page: Number(receiptPage?.current_page || 1),
@@ -183,7 +211,7 @@ export default function StockReceiptsPage() {
     } finally {
       setLoading(false);
     }
-  }, [canViewSuppliers, page, request]);
+  }, [canViewPurchaseOrders, canViewSuppliers, page, request]);
 
   useEffect(() => {
     let active = true;
@@ -206,6 +234,7 @@ export default function StockReceiptsPage() {
         const canView = owner || permissions.includes("inventory.view");
         const canReceive = owner || permissions.includes("inventory.stock.manage");
         const canViewSupplierDirectory = owner || permissions.includes("supplier.view") || permissions.includes("supplier.manage");
+        const canViewPurchaseOrderList = owner || permissions.includes("purchase_order.view") || permissions.includes("purchase_order.manage") || permissions.includes("purchase_order.approve");
 
         if (!active) return;
 
@@ -217,6 +246,7 @@ export default function StockReceiptsPage() {
         }
 
         setCanViewSuppliers(canViewSupplierDirectory);
+        setCanViewPurchaseOrders(canViewPurchaseOrderList);
         setAuthorized(true);
         setAuthenticated(true);
       } catch {
@@ -272,6 +302,52 @@ export default function StockReceiptsPage() {
     );
   }
 
+  async function selectPurchaseOrder(value: string) {
+    setIdempotencyKey("");
+    setPurchaseOrderId(value);
+    setSupplierId("");
+    setSupplierName("");
+    setSupplierInvoice("");
+
+    if (!value) {
+      setItems([emptyItem()]);
+      return;
+    }
+
+    try {
+      const result = await request(`/purchase-orders/${value}`);
+      const order = result.data as {
+        items?: Array<{
+          id: number;
+          ingredient_id: number;
+          ordered_quantity: string;
+          received_quantity: string;
+          remaining_quantity: string;
+          unit_cost: string;
+        }>;
+      };
+
+      const remainingItems = (order.items || []).filter(
+        (item) => Number(item.remaining_quantity) > 0
+      );
+
+      if (remainingItems.length === 0) {
+        throw new Error("Purchase order ini tidak memiliki sisa kuantitas untuk diterima.");
+      }
+
+      setItems(remainingItems.map((item) => ({
+        ingredient_id: String(item.ingredient_id),
+        purchase_order_item_id: String(item.id),
+        quantity: item.remaining_quantity,
+        unit_cost: item.unit_cost,
+      })));
+    } catch (cause) {
+      setPurchaseOrderId("");
+      setItems([emptyItem()]);
+      setError(cause instanceof Error ? cause.message : "Gagal memuat detail purchase order.");
+    }
+  }
+
   async function submitReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -286,20 +362,30 @@ export default function StockReceiptsPage() {
         method: "POST",
         body: JSON.stringify({
           idempotency_key: requestKey,
-          ...(supplierId ? { supplier_id: Number(supplierId) } : { supplier_name: supplierName.trim() }),
+          ...(purchaseOrderId
+            ? { purchase_order_id: Number(purchaseOrderId) }
+            : supplierId
+              ? { supplier_id: Number(supplierId) }
+              : { supplier_name: supplierName.trim() }),
           supplier_invoice_number: supplierInvoice.trim() || null,
           received_at: receivedAt,
           notes: notes.trim() || null,
-          items: items.map((item) => ({
-            ingredient_id: Number(item.ingredient_id),
-            quantity: item.quantity,
-            unit_cost: item.unit_cost,
-          })),
+          items: items.map((item) => purchaseOrderId
+            ? {
+                purchase_order_item_id: Number(item.purchase_order_item_id),
+                quantity: item.quantity,
+              }
+            : {
+                ingredient_id: Number(item.ingredient_id),
+                quantity: item.quantity,
+                unit_cost: item.unit_cost,
+              }),
         }),
       });
 
       setSuccess("Penerimaan stok berhasil disimpan. Saldo inventaris sudah diperbarui.");
       setIdempotencyKey("");
+      setPurchaseOrderId("");
       setSupplierId("");
       setSupplierName("");
       setSupplierInvoice("");
@@ -371,9 +457,10 @@ export default function StockReceiptsPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard/suppliers" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
+            {canViewPurchaseOrders && <Link href="/dashboard/purchase-orders" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">Purchase Order</Link>}
+            {canViewSuppliers && <Link href="/dashboard/suppliers" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
               Pemasok
-            </Link>
+            </Link>}
             <Link href="/dashboard/inventory" className="rounded-xl border border-[#d9c6b4] bg-[#fffaf4] px-4 py-2.5 text-sm font-bold text-[#69452d] hover:bg-[#f2e6d9]">
               ← Inventaris
             </Link>
@@ -404,7 +491,34 @@ export default function StockReceiptsPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {canViewSuppliers && (
+              {canViewPurchaseOrders && (
+                <label className="space-y-2 sm:col-span-2">
+                  <span className="text-sm font-bold text-[#69452d]">Purchase order (opsional)</span>
+                  <select
+                    value={purchaseOrderId}
+                    onChange={(event) => void selectPurchaseOrder(event.target.value)}
+                    disabled={saving}
+                    className="w-full rounded-xl border border-[#dfcdbb] bg-white px-4 py-3 text-sm outline-none focus:border-[#8b6140]"
+                  >
+                    <option value="">Penerimaan manual / tanpa PO</option>
+                    {purchaseOrders.map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.po_number} · {order.supplier?.name || "Pemasok"} · {order.status === "APPROVED" ? "Disetujui" : "Diterima sebagian"}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block text-xs text-[#92775f]">
+                    Jika PO dipilih, pemasok, bahan, dan harga otomatis diambil dari dokumen yang telah disetujui.
+                    {" "}<Link href="/dashboard/purchase-orders" className="font-bold underline">Kelola purchase order</Link>
+                  </span>
+                </label>
+              )}
+              {purchaseOrderId && (
+                <div className="sm:col-span-2 rounded-xl border border-[#d8e7dc] bg-[#f0f8f2] p-3 text-sm text-[#315b3e]">
+                  Mode penerimaan berdasarkan PO aktif. Sistem hanya mengizinkan sisa kuantitas dan memakai harga snapshot PO.
+                </div>
+              )}
+              {!purchaseOrderId && canViewSuppliers && (
                 <label className="space-y-2 sm:col-span-2">
                   <span className="text-sm font-bold text-[#69452d]">Pemasok terdaftar (opsional)</span>
                   <select
@@ -427,7 +541,7 @@ export default function StockReceiptsPage() {
                   </span>
                 </label>
               )}
-              {!supplierId && (
+              {!purchaseOrderId && !supplierId && (
                 <label className="space-y-2 sm:col-span-2">
                   <span className="text-sm font-bold text-[#69452d]">Nama pemasok manual *</span>
                   <input
@@ -481,13 +595,13 @@ export default function StockReceiptsPage() {
                     Satu bahan hanya boleh muncul sekali dalam satu faktur penerimaan.
                   </p>
                 </div>
-                <button
+                {!purchaseOrderId && <button
                   type="button"
                   onClick={addItem}
                   className="rounded-xl border border-[#cdb59f] px-3 py-2 text-xs font-bold text-[#69452d] hover:bg-[#f5eadf]"
                 >
                   + Tambah baris
-                </button>
+                </button>}
               </div>
 
               {items.map((item, index) => (
@@ -495,7 +609,8 @@ export default function StockReceiptsPage() {
                   <label className="space-y-2 sm:col-span-2 lg:col-span-1">
                     <span className="text-xs font-bold text-[#8b735e]">Bahan baku *</span>
                     <select
-                      required
+                      required={!purchaseOrderId}
+                      disabled={Boolean(purchaseOrderId)}
                       value={item.ingredient_id}
                       onChange={(event) => updateItem(index, "ingredient_id", event.target.value)}
                       className="w-full rounded-lg border border-[#dfcdbb] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#8b6140]"
@@ -530,6 +645,7 @@ export default function StockReceiptsPage() {
                     <span className="text-xs font-bold text-[#8b735e]">Harga / satuan (Rp) *</span>
                     <input
                       required
+                      readOnly={Boolean(purchaseOrderId)}
                       inputMode="decimal"
                       pattern="[0-9]+([.][0-9]{1,2})?"
                       value={item.unit_cost}
@@ -546,6 +662,7 @@ export default function StockReceiptsPage() {
                     <button
                       type="button"
                       onClick={() => removeItem(index)}
+                      disabled={items.length === 1}
                       aria-label={"Hapus baris " + (index + 1)}
                       className="rounded-lg px-2 py-1 text-xs font-bold text-red-700 hover:bg-red-50"
                     >
@@ -631,6 +748,7 @@ export default function StockReceiptsPage() {
                           {receipt.supplier_name}
                         </p>
                         <p className="mt-1 text-xs text-[#92775f]">{receipt.receipt_number}</p>
+                        {receipt.purchase_order_number && <p className="mt-1 text-[11px] font-bold text-violet-700">PO: {receipt.purchase_order_number}</p>}
                       </div>
                       <p className="shrink-0 text-sm font-black text-[#69452d]">
                         {formatRupiah(receipt.total_amount)}
@@ -704,6 +822,12 @@ export default function StockReceiptsPage() {
                 <p className="text-xs text-[#92775f]">Pemasok</p>
                 <p className="mt-1 font-bold">{selectedReceipt.supplier_name}</p>
               </div>
+              {selectedReceipt.purchase_order_number && (
+                <div>
+                  <p className="text-xs text-[#92775f]">Purchase Order</p>
+                  <p className="mt-1 font-bold">{selectedReceipt.purchase_order_number}</p>
+                </div>
+              )}
               <div>
                 <p className="text-xs text-[#92775f]">Nomor faktur</p>
                 <p className="mt-1 font-bold">{selectedReceipt.supplier_invoice_number || "—"}</p>

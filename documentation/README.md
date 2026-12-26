@@ -17,6 +17,7 @@ Dokumentasi teknis LABOR_STATION.
 
 | 9 | [Product Recipe and Inventory Receipt API](API_DOCUMENTATION.md) | Endpoint resep produk, saran pemakaian, penerimaan stok, idempotensi faktur, dan snapshot biaya |
 | 10 | [Supplier Management](SUPPLIER_MANAGEMENT.md) | Direktori pemasok, hak akses, dan integrasi penerimaan stok |
+| 11 | [Purchase Orders](PURCHASE_ORDERS.md) | Draft, persetujuan, penerimaan parsial, rekonsiliasi kuantitas, dan pembatalan pesanan |
 
 ## Project Components
 
