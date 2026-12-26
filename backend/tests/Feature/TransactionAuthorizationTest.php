@@ -291,4 +291,22 @@ class TransactionAuthorizationTest extends TestCase
     }
 
 
+
+    public function test_transaction_reads_are_forbidden_before_query_without_view_permission(): void
+    {
+        $staff = $this->createUser(
+            'transaction-read-no-permission@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertForbidden();
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->getJson('/api/transactions/999999')
+            ->assertForbidden();
+    }
+
 }
