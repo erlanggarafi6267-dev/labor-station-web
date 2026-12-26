@@ -142,6 +142,35 @@ class GrabFoodPayoutSecurityTest extends TestCase
         ]);
     }
 
+    /**
+     * Simulate a legacy/corrupt row so endpoint defenses remain tested even
+     * when PostgreSQL's consistency trigger normally prevents this state.
+     */
+    private function forcePaymentMethodForDefensiveValidation(
+        int $transactionId,
+        string $method
+    ): void {
+        $isPostgres = DB::connection()->getDriverName() === 'pgsql';
+
+        if ($isPostgres) {
+            DB::statement(
+                'ALTER TABLE payments DISABLE TRIGGER payments_channel_method_consistency'
+            );
+        }
+
+        try {
+            DB::table('payments')
+                ->where('transaction_id', $transactionId)
+                ->update(['method' => $method]);
+        } finally {
+            if ($isPostgres) {
+                DB::statement(
+                    'ALTER TABLE payments ENABLE TRIGGER payments_channel_method_consistency'
+                );
+            }
+        }
+    }
+
     public function test_payout_rejects_offline_payment_method_for_grabfood(): void
     {
         $owner = $this->createUser(
@@ -151,9 +180,10 @@ class GrabFoodPayoutSecurityTest extends TestCase
 
         $transaction = $this->createGrabFoodTransaction($owner);
 
-        DB::table('payments')
-            ->where('transaction_id', $transaction->id)
-            ->update(['method' => 'CASH']);
+        $this->forcePaymentMethodForDefensiveValidation(
+            $transaction->id,
+            'CASH'
+        );
 
         $response = $this->actingAs($owner, 'sanctum')
             ->postJson(

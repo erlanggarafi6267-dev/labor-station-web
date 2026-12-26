@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class OwnerDashboardSecurityTest extends TestCase
@@ -214,6 +215,35 @@ class OwnerDashboardSecurityTest extends TestCase
 
 
 
+    /**
+     * Simulate a legacy/corrupt row so endpoint defenses remain testable even
+     * when PostgreSQL normally blocks mismatched channel/payment pairs.
+     */
+    private function forcePaymentMethodForDefensiveValidation(
+        int $transactionId,
+        string $method
+    ): void {
+        $isPostgres = DB::connection()->getDriverName() === 'pgsql';
+
+        if ($isPostgres) {
+            DB::statement(
+                'ALTER TABLE payments DISABLE TRIGGER payments_channel_method_consistency'
+            );
+        }
+
+        try {
+            DB::table('payments')
+                ->where('transaction_id', $transactionId)
+                ->update(['method' => $method]);
+        } finally {
+            if ($isPostgres) {
+                DB::statement(
+                    'ALTER TABLE payments ENABLE TRIGGER payments_channel_method_consistency'
+                );
+            }
+        }
+    }
+
     public function test_sales_reject_payment_methods_that_do_not_match_the_sales_channel(): void
     {
         $owner = $this->createOwner();
@@ -235,7 +265,10 @@ class OwnerDashboardSecurityTest extends TestCase
         ]);
 
         // A GrabFood payment method must never validate an OFFLINE sale.
-        $transaction->payment()->update(['method' => 'GRAB_PLATFORM']);
+        $this->forcePaymentMethodForDefensiveValidation(
+            $transaction->id,
+            'GRAB_PLATFORM'
+        );
 
         $response = $this->actingAs($owner, 'sanctum')
             ->getJson('/api/owner/dashboard?period=today');
