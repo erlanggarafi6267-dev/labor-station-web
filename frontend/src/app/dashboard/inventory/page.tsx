@@ -556,6 +556,7 @@ export default function InventoryPage() {
             ["Riwayat Transaksi", "/dashboard/history"],
             ["Produk", "/dashboard/products"],
             ["Inventori", "/dashboard/inventory"],
+            ["Stock Opname", "/dashboard/stock-opname"],
             ["Pengeluaran", "/dashboard/expenses"],
             ["Laporan", "/dashboard/reports"],
             ["Audit Log", "/dashboard/activity"],
@@ -643,6 +644,12 @@ export default function InventoryPage() {
                 className="rounded-xl border border-[#cdb59f] bg-[#fffaf4] px-4 py-3 text-sm font-bold text-[#69452d] hover:bg-[#f4e9dc]"
               >
                 Penerimaan Stok
+              </a>
+              <a
+                href="/dashboard/stock-opname"
+                className="rounded-xl border border-[#cdb59f] bg-[#fffaf4] px-4 py-3 text-sm font-bold text-[#69452d] hover:bg-[#f4e9dc]"
+              >
+                Stock Opname
               </a>
               <button
                 onClick={openCreateIngredient}

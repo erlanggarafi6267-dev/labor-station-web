@@ -70,6 +70,14 @@ class User extends Authenticatable
             return true;
         }
 
+        // Stock managers must be able to inspect inventory before reconciling it.
+        if (
+            $permission === 'inventory.view'
+            && $this->permissions()->where('slug', 'inventory.stock.manage')->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)

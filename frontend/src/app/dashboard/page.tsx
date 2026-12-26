@@ -108,6 +108,7 @@ const navigation = [
   { label: "Produk", icon: "◈", href: "/dashboard/products" },
   { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
   { label: "Penerimaan Stok", icon: "↥", href: "/dashboard/stock-receipts" },
+  { label: "Stock Opname", icon: "▤", href: "/dashboard/stock-opname" },
   { label: "Pemasok", icon: "♧", href: "/dashboard/suppliers" },
   { label: "Resep Produk", icon: "≋", href: "/dashboard/recipes" },
   { label: "Pengeluaran", icon: "◉", href: "/dashboard/expenses" },

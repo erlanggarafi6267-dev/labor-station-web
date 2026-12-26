@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\TransactionInventoryController;
 use App\Http\Controllers\Api\StockReceiptController;
 use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\StockOpnameController;
 
 /*
 |--------------------------------------------------------------------------
@@ -85,6 +86,21 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             ->middleware('permission:inventory.view');
 
         Route::post('/receipts', [StockReceiptController::class, 'store'])
+            ->middleware('permission:inventory.stock.manage');
+
+        Route::get('/opnames', [StockOpnameController::class, 'index'])
+            ->middleware('permission:inventory.view');
+
+        Route::post('/opnames', [StockOpnameController::class, 'store'])
+            ->middleware('permission:inventory.stock.manage');
+
+        Route::get('/opnames/{id}', [StockOpnameController::class, 'show'])
+            ->middleware('permission:inventory.view');
+
+        Route::post('/opnames/{id}/finalize', [StockOpnameController::class, 'finalize'])
+            ->middleware('permission:inventory.stock.manage');
+
+        Route::patch('/opnames/{id}/cancel', [StockOpnameController::class, 'cancel'])
             ->middleware('permission:inventory.stock.manage');
 
         Route::post('/', [InventoryController::class, 'store'])
