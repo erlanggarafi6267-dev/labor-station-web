@@ -211,9 +211,6 @@ export default function TransactionHistoryPage() {
     }, []);
 
   const fetchTransactions = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       const params = new URLSearchParams({
         page: String(currentPage),
@@ -241,6 +238,7 @@ export default function TransactionHistoryPage() {
         }
       );
 
+      setError("");
       const result = await readResponse(response);
       const payload = result.data;
 
@@ -273,6 +271,8 @@ export default function TransactionHistoryPage() {
   ]);
 
   useEffect(() => {
+    // The request is asynchronous; state updates happen only after the network response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchTransactions();
   }, [fetchTransactions]);
 
@@ -490,6 +490,7 @@ async function updateOrderStatus(
 
   function handleSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setLoading(true);
     setCurrentPage(1);
     setSearch(searchInput);
   }
@@ -603,6 +604,7 @@ function closeDetail() {
             <select
               value={paymentFilter}
               onChange={(event) => {
+                setLoading(true);
                 setPaymentFilter(event.target.value);
                 setCurrentPage(1);
               }}
@@ -616,6 +618,7 @@ function closeDetail() {
             <select
               value={channelFilter}
               onChange={(event) => {
+                setLoading(true);
                 setChannelFilter(event.target.value);
                 setCurrentPage(1);
               }}
@@ -778,9 +781,10 @@ function closeDetail() {
               <button
                 type="button"
                 disabled={loading || currentPage <= 1}
-                onClick={() =>
-                  setCurrentPage((page) => Math.max(1, page - 1))
-                }
+                onClick={() => {
+                  setLoading(true);
+                  setCurrentPage((page) => Math.max(1, page - 1));
+                }}
                 className="rounded-lg border border-[#eadccf] px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Sebelumnya
@@ -791,11 +795,12 @@ function closeDetail() {
                 disabled={
                   loading || currentPage >= pagination.last_page
                 }
-                onClick={() =>
+                onClick={() => {
+                  setLoading(true);
                   setCurrentPage((page) =>
                     Math.min(pagination.last_page, page + 1)
-                  )
-                }
+                  );
+                }}
                 className="rounded-lg border border-[#eadccf] px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Berikutnya

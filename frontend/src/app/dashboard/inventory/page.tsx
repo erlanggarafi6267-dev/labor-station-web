@@ -1,10 +1,88 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api"
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
+
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal menginisialisasi keamanan sesi.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
+
+function createUuidV4(): string {
+  if (typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
+async function fingerprintMovementPayload(
+  ingredientId: number,
+  payload: MovementForm
+): Promise<string> {
+  const serialized = JSON.stringify({
+    ingredient_id: ingredientId,
+    type: payload.type,
+    quantity: payload.quantity.trim(),
+    reason: payload.reason.trim(),
+  });
+  const digest = await window.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(serialized)
+  );
+
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+}
 
 type Ingredient = {
   id: number;
@@ -121,6 +199,10 @@ export default function InventoryPage() {
 
   const [movementForm, setMovementForm] =
     useState<MovementForm>(emptyMovementForm);
+  const movementIdempotencyRef = useRef<{
+    fingerprint: string;
+    key: string;
+  } | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
 
@@ -152,8 +234,6 @@ export default function InventoryPage() {
 
   const [userName, setUserName] = useState("Owner");
 
-  const token = () => localStorage.getItem("labor_station_token");
-
   const [movementError, setMovementError] = useState("");
 
   // =====================================================
@@ -162,34 +242,28 @@ export default function InventoryPage() {
 
   const request = useCallback(
     async (path: string, options: RequestInit = {}) => {
-      const currentToken = localStorage.getItem(
-        "labor_station_token"
-      );
+      const method = (options.method ?? "GET").toUpperCase();
+      const headers = new Headers(options.headers);
 
-      if (!currentToken) {
-        window.location.replace("/");
-        throw new Error("Sesi login tidak ditemukan.");
+      headers.set("Accept", "application/json");
+      if (options.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        headers.set("X-XSRF-TOKEN", await getCsrfToken());
       }
 
       const response = await fetch(`${API_URL}${path}`, {
         ...options,
-        headers: {
-          Accept: "application/json",
-          ...(options.body
-            ? { "Content-Type": "application/json" }
-            : {}),
-          Authorization: `Bearer ${currentToken}`,
-          ...options.headers,
-        },
+        method,
+        credentials: "include",
+        headers,
         cache: "no-store",
       });
 
       if (response.status === 401) {
-        localStorage.removeItem("labor_station_token");
-        localStorage.removeItem("labor_station_user");
-
         window.location.replace("/");
-
         throw new Error("Sesi login telah berakhir.");
       }
 
@@ -197,10 +271,7 @@ export default function InventoryPage() {
 
       if (!response.ok) {
         throw new Error(
-          getErrorMessage(
-            result,
-            "Permintaan ke server gagal."
-          )
+          getErrorMessage(result, "Permintaan ke server gagal.")
         );
       }
 
@@ -252,14 +323,12 @@ export default function InventoryPage() {
   }, [request, movementPage]);
 
   const refreshData = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       await Promise.all([
         fetchIngredients(),
         fetchMovements(),
       ]);
+      setError("");
     } catch (err) {
       setError(
         err instanceof Error
@@ -276,35 +345,50 @@ export default function InventoryPage() {
   // =====================================================
 
   useEffect(() => {
-    const savedToken = token();
-    const savedUser = localStorage.getItem(
-      "labor_station_user"
-    );
+    let active = true;
 
-    if (!savedToken || !savedUser) {
-      window.location.replace("/");
-      return;
-    }
+    async function checkSession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          method: "GET",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
 
-    try {
-      const user = JSON.parse(savedUser);
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
 
-      if (user.role !== "owner") {
-        window.location.replace("/");
-        return;
+        const result = await response.json();
+        const user = result.user ?? result;
+
+        if (!user?.id || user.role !== "owner") {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setUserName(
+            typeof user.name === "string" && user.name.trim()
+              ? user.name
+              : "Owner"
+          );
+          await refreshData();
+        }
+      } catch {
+        if (active) {
+          window.location.replace("/");
+        }
       }
-
-      setUserName(user.name || "Owner");
-    } catch {
-      localStorage.removeItem("labor_station_user");
-      window.location.replace("/");
     }
-  }, []);
 
-  useEffect(() => {
-    if (token()) {
-      refreshData();
-    }
+    void checkSession();
+
+    return () => {
+      active = false;
+    };
   }, [refreshData]);
 
   // =====================================================
@@ -461,18 +545,78 @@ export default function InventoryPage() {
     setSuccess("");
 
     try {
+      const payload = {
+        type: movementForm.type,
+        quantity: movementForm.quantity.trim(),
+        reason: movementForm.reason.trim(),
+      };
+      const fingerprint = await fingerprintMovementPayload(
+        selectedIngredient.id,
+        movementForm
+      );
+      const storageKey = "labor_station_pending_stock_movement_v1";
+      let idempotencyKey = "";
+
+      try {
+        const storedValue = window.sessionStorage.getItem(storageKey);
+        const stored = storedValue
+          ? (JSON.parse(storedValue) as {
+              fingerprint?: string;
+              key?: string;
+            })
+          : null;
+
+        if (
+          stored?.fingerprint === fingerprint &&
+          typeof stored.key === "string" &&
+          /^[0-9a-f-]{36}$/i.test(stored.key)
+        ) {
+          idempotencyKey = stored.key;
+        } else if (movementIdempotencyRef.current?.fingerprint === fingerprint) {
+          idempotencyKey = movementIdempotencyRef.current.key;
+        } else {
+          idempotencyKey = createUuidV4();
+        }
+
+        movementIdempotencyRef.current = { fingerprint, key: idempotencyKey };
+        window.sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({ fingerprint, key: idempotencyKey })
+        );
+      } catch {
+        if (movementIdempotencyRef.current?.fingerprint === fingerprint) {
+          idempotencyKey = movementIdempotencyRef.current.key;
+        } else {
+          idempotencyKey = createUuidV4();
+          movementIdempotencyRef.current = { fingerprint, key: idempotencyKey };
+        }
+      }
+
       await request(
         `/inventory/${selectedIngredient.id}/movements`,
         {
           method: "POST",
-          body: JSON.stringify({
-            type: movementForm.type,
-            quantity: Number(movementForm.quantity),
-            reason: movementForm.reason.trim(),
-          }),
+          headers: {
+            "Idempotency-Key": idempotencyKey,
+          },
+          body: JSON.stringify(payload),
         }
       );
 
+      try {
+        const storedValue = window.sessionStorage.getItem(storageKey);
+        const stored = storedValue
+          ? (JSON.parse(storedValue) as { key?: string })
+          : null;
+
+        if (stored?.key === idempotencyKey) {
+          window.sessionStorage.removeItem(storageKey);
+        }
+      } catch {
+        // The successful server response is authoritative if storage is unavailable.
+      }
+
+      movementIdempotencyRef.current = null;
       setSuccess("Pergerakan stok berhasil dicatat.");
 
       setSelectedIngredient(null);
@@ -526,22 +670,21 @@ export default function InventoryPage() {
   // =====================================================
 
   async function handleLogout() {
-    const currentToken = token();
-
     try {
-      if (currentToken) {
-        await fetch(`${API_URL}/logout`, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${currentToken}`,
-          },
-        });
-      }
+      const csrfToken = await getCsrfToken();
+      await fetch(`${API_URL}/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "X-XSRF-TOKEN": csrfToken,
+        },
+      });
+    } catch (logoutError) {
+      console.error("Logout request failed:", logoutError);
     } finally {
       localStorage.removeItem("labor_station_token");
       localStorage.removeItem("labor_station_user");
-
       window.location.replace("/");
     }
   }

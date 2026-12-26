@@ -64,8 +64,8 @@ class ProductCatalogController extends Controller
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('sku', 'ILIKE', "%{$search}%");
+                            ->whereLike('name', "%{$search}%")
+                            ->orWhereLike('sku', "%{$search}%");
                     });
                 }
             )

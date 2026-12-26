@@ -177,7 +177,8 @@ useEffect(() => {
         return;
       }
 
-      const result = await response.json();
+      setError("");
+    const result = await response.json();
       const currentUser = result.user ?? result;
 
       if (!currentUser.id || currentUser.role !== "owner") {
@@ -203,9 +204,6 @@ useEffect(() => {
 }, []);
 
 const fetchDashboard = useCallback(async () => {
-  setLoading(true);
-  setError("");
-
   try {
     const response = await fetch(
       `${API_URL}/owner/dashboard?period=${period}`,
@@ -246,6 +244,8 @@ const fetchDashboard = useCallback(async () => {
 
     useEffect(() => {
         if (user) {
+        // The request is asynchronous; state updates happen only after the network response.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         fetchDashboard();
         }
     }, [user, fetchDashboard]);
@@ -443,9 +443,10 @@ async function handleLogout() {
                 <div className="flex flex-wrap items-center gap-2">
                 <select
                     value={period}
-                    onChange={(event) =>
-                    setPeriod(event.target.value as Period)
-                    }
+                    onChange={(event) => {
+                    setLoading(true);
+                    setPeriod(event.target.value as Period);
+                    }}
                     className="rounded-xl border border-[#ddc9b5] bg-[#fffaf4] px-4 py-3 text-sm font-semibold text-[#543923] outline-none focus:border-[#8b674d]"
                 >
                     <option value="today">Hari Ini</option>

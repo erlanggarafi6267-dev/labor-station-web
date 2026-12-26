@@ -87,6 +87,10 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
       throw new Error("Data pengguna tidak ditemukan.");
     }
 
+    // Remove credentials from the retired localStorage bearer-token flow.
+    window.localStorage.removeItem("labor_station_token");
+    window.localStorage.removeItem("labor_station_user");
+
     window.location.href = "/dashboard";
   } catch (err) {
     setError(

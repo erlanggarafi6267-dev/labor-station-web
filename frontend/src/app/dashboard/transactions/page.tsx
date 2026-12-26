@@ -1,12 +1,47 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
+
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal menginisialisasi keamanan sesi.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
 
 type SalesChannel = "OFFLINE" | "GRABFOOD";
 type Temperature = "HOT" | "ICED";
@@ -75,6 +110,53 @@ const escapeHtml = (value: unknown) =>
     return entities[character];
   });
 
+const createUuidV4 = (): string => {
+  if (typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+};
+
+const fingerprintCheckoutPayload = async (
+  payload: Record<string, unknown>
+): Promise<string> => {
+  const serialized = JSON.stringify(payload);
+
+  if (window.crypto.subtle) {
+    const bytes = new TextEncoder().encode(serialized);
+    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+
+    return Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("");
+  }
+
+  // This is only a local retry fingerprint, never a security decision.
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, "0");
+};
+
 export default function TransactionsPage() {
   const [channel, setChannel] = useState<SalesChannel>("OFFLINE");
   const [products, setProducts] = useState<Product[]>([]);
@@ -91,44 +173,33 @@ export default function TransactionsPage() {
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [receipt, setReceipt] = useState<ReceiptTransaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
-
-  const getToken = () =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("labor_station_token")
-      : null;
+  const checkoutKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const loadProducts = useCallback(async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setMessage("");
-    setCart([]);
-    setPendingProduct(null);
-    setSelectedCategory("Semua");
-
     try {
       const response = await fetch(
         `${API_URL}/products?sales_channel=${channel}`,
         {
+          method: "GET",
+          credentials: "include",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${token}`,
           },
           cache: "no-store",
         }
       );
 
-      if (response.status === 401 || response.status === 403) {
-        setError("Sesi tidak valid atau akses tidak diizinkan.");
+      if (response.status === 401) {
+        window.location.replace("/");
         return;
       }
 
+      if (response.status === 403) {
+        setError("Akses tidak diizinkan untuk melihat katalog produk.");
+        return;
+      }
+
+      setError("");
       const result = await response.json();
 
       if (!response.ok) {
@@ -165,6 +236,8 @@ export default function TransactionsPage() {
   }, [channel]);
 
   useEffect(() => {
+    // The request is asynchronous; state updates happen only after the network response.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadProducts();
   }, [loadProducts]);
 
@@ -288,13 +361,6 @@ export default function TransactionsPage() {
   );
 
   const saveTransaction = async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
     if (cart.length === 0) {
       setError("Keranjang masih kosong.");
       return;
@@ -305,32 +371,77 @@ export default function TransactionsPage() {
     setMessage("");
 
     try {
+      const payload = {
+        customer_name: customerName.trim() || null,
+        sales_channel: channel,
+        notes: notes.trim() || null,
+        items: cart.map((item) => ({
+          item_type: "CATALOG",
+          product_id: item.product.id,
+          quantity: item.quantity,
+          temperature: item.temperature,
+        })),
+      };
+
+      const fingerprint = await fingerprintCheckoutPayload(payload);
+      const storageKey = "labor_station_pending_checkout_v1";
+      let idempotencyKey = "";
+
+      try {
+        const storedValue = window.sessionStorage.getItem(storageKey);
+        const stored = storedValue
+          ? (JSON.parse(storedValue) as { fingerprint?: string; key?: string })
+          : null;
+
+        if (
+          stored?.fingerprint === fingerprint &&
+          typeof stored.key === "string" &&
+          /^[0-9a-f-]{36}$/i.test(stored.key)
+        ) {
+          idempotencyKey = stored.key;
+        } else if (checkoutKeyRef.current?.fingerprint === fingerprint) {
+          idempotencyKey = checkoutKeyRef.current.key;
+        } else {
+          idempotencyKey = createUuidV4();
+        }
+
+        checkoutKeyRef.current = { fingerprint, key: idempotencyKey };
+        window.sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({ fingerprint, key: idempotencyKey })
+        );
+      } catch {
+        // Keep the key in memory when session storage is unavailable.
+        if (checkoutKeyRef.current?.fingerprint === fingerprint) {
+          idempotencyKey = checkoutKeyRef.current.key;
+        } else {
+          idempotencyKey = createUuidV4();
+          checkoutKeyRef.current = { fingerprint, key: idempotencyKey };
+        }
+      }
+
+      const csrfToken = await getCsrfToken();
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
+        credentials: "include",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          "X-XSRF-TOKEN": csrfToken,
+          "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({
-          customer_name: customerName.trim() || null,
-          sales_channel: channel,
-          notes: notes.trim() || null,
-          items: cart.map((item) => ({
-            item_type: "CATALOG",
-            product_id: item.product.id,
-            quantity: item.quantity,
-            temperature: item.temperature,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
 
       const result = await response.json();
 
-      if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "Sesi tidak valid atau akses tidak diizinkan."
-        );
+      if (response.status === 401) {
+        window.location.replace("/");
+        throw new Error("Sesi login telah berakhir.");
+      }
+
+      if (response.status === 403) {
+        throw new Error("Akses tidak diizinkan untuk membuat transaksi.");
       }
 
       if (!response.ok) {
@@ -359,6 +470,20 @@ export default function TransactionsPage() {
           ? `Pesanan berhasil disimpan. Invoice: ${invoice}`
           : "Pesanan berhasil disimpan."
       );
+
+      try {
+        const storedValue = window.sessionStorage.getItem("labor_station_pending_checkout_v1");
+        const stored = storedValue
+          ? (JSON.parse(storedValue) as { key?: string })
+          : null;
+
+        if (stored?.key === idempotencyKey) {
+          window.sessionStorage.removeItem("labor_station_pending_checkout_v1");
+        }
+      } catch {
+        // The successful server response is authoritative even if storage is unavailable.
+      }
+      checkoutKeyRef.current = null;
 
       setCart([]);
       setCustomerName("");
@@ -831,7 +956,15 @@ export default function TransactionsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={() => setChannel("OFFLINE")}
+                onClick={() => {
+                  setLoading(true);
+                  setError("");
+                  setMessage("");
+                  setCart([]);
+                  setPendingProduct(null);
+                  setSelectedCategory("Semua");
+                  setChannel("OFFLINE");
+                }}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "OFFLINE"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
@@ -852,7 +985,15 @@ export default function TransactionsPage() {
               </button>
 
               <button
-                onClick={() => setChannel("GRABFOOD")}
+                onClick={() => {
+                  setLoading(true);
+                  setError("");
+                  setMessage("");
+                  setCart([]);
+                  setPendingProduct(null);
+                  setSelectedCategory("Semua");
+                  setChannel("GRABFOOD");
+                }}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "GRABFOOD"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"

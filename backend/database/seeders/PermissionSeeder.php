@@ -21,6 +21,7 @@ class PermissionSeeder extends Seeder
 
             ['name' => 'Melihat Transaksi', 'slug' => 'transaction.view'],
             ['name' => 'Membuat Transaksi', 'slug' => 'transaction.create'],
+            ['name' => 'Membuat Item Transaksi Manual', 'slug' => 'transaction.manual_item.create'],
             ['name' => 'Mengelola Pembayaran', 'slug' => 'transaction.payment'],
             ['name' => 'Mengubah Status Pesanan', 'slug' => 'transaction.status.update'],
 

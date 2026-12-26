@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -48,16 +49,13 @@ class UserPermissionController extends Controller
      */
     public function show(int $userId): JsonResponse
     {
-        $user = User::with([
-            'role:id,name,slug',
-            'permissions:id,name,slug',
-        ])->findOrFail($userId);
-
-        if (!$user->role || $user->role->slug === 'owner') {
-            return response()->json([
-                'message' => 'Permission Owner tidak dapat diubah.',
-            ], 422);
-        }
+        $user = User::query()
+            ->with([
+                'role:id,name,slug',
+                'permissions:id,name,slug',
+            ])
+            ->whereHas('role', fn ($query) => $query->whereIn('slug', ['admin', 'staff']))
+            ->findOrFail($userId);
 
         return response()->json([
             'message' => 'Permission pengguna berhasil diambil.',
@@ -66,18 +64,22 @@ class UserPermissionController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role->slug,
-                'permissions' => $user->permissions,
+                'permissions' => $user->permissions->map(fn (Permission $permission) => [
+                    'id' => $permission->id,
+                    'name' => $permission->name,
+                    'slug' => $permission->slug,
+                ]),
             ],
         ]);
     }
 
     /**
-     * Mengganti seluruh permission pengguna.
+     * Mengganti seluruh permission pengguna secara atomik.
      */
     public function update(Request $request, int $userId): JsonResponse
     {
         $validated = $request->validate([
-            'permissions' => ['required', 'array'],
+            'permissions' => ['present', 'array'],
             'permissions.*' => [
                 'required',
                 'string',
@@ -86,36 +88,64 @@ class UserPermissionController extends Controller
             ],
         ]);
 
-        $user = User::with('role')->findOrFail($userId);
+        $result = DB::transaction(function () use ($userId, $validated, $request) {
+            $user = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($userId);
 
-        if (!$user->role || $user->role->slug === 'owner') {
-            return response()->json([
-                'message' => 'Permission Owner tidak dapat diubah.',
-            ], 422);
-        }
+            if (!$user->role || !in_array($user->role->slug, ['admin', 'staff'], true)) {
+                abort(422, 'Permission hanya dapat diatur untuk akun Admin atau Staff.');
+            }
 
-        $permissionIds = Permission::query()
-            ->whereIn('slug', $validated['permissions'])
-            ->pluck('id')
-            ->all();
+            $before = $user->permissions()
+                ->orderBy('slug')
+                ->pluck('slug')
+                ->all();
 
-        DB::transaction(function () use ($user, $permissionIds, $request) {
+            $permissionIds = Permission::query()
+                ->whereIn('slug', $validated['permissions'])
+                ->pluck('id')
+                ->all();
+
             $user->permissions()->syncWithPivotValues(
                 $permissionIds,
                 ['granted_by' => $request->user()->id]
             );
-        });
 
-        $user->load('permissions:id,name,slug');
+            $after = Permission::query()
+                ->whereIn('id', $permissionIds)
+                ->orderBy('slug')
+                ->pluck('slug')
+                ->all();
 
-        return response()->json([
-            'message' => 'Permission pengguna berhasil diperbarui.',
-            'data' => [
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'UPDATE_USER_PERMISSIONS',
+                'entity_type' => 'USER',
+                'entity_id' => $user->id,
+                'metadata' => [
+                    'target_user_id' => $user->id,
+                    'target_role' => $user->role->slug,
+                    'before' => $before,
+                    'after' => $after,
+                ],
+                'created_at' => now(),
+            ]);
+
+            return [
                 'id' => $user->id,
                 'name' => $user->name,
                 'role' => $user->role->slug,
-                'permissions' => $user->permissions,
-            ],
+                'permissions' => $user->permissions()
+                    ->orderBy('slug')
+                    ->get(['permissions.id', 'permissions.name', 'permissions.slug']),
+            ];
+        });
+
+        return response()->json([
+            'message' => 'Permission pengguna berhasil diperbarui.',
+            'data' => $result,
         ]);
     }
 }

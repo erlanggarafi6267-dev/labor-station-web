@@ -33,8 +33,8 @@ class CategoryController extends Controller
 
                     $query->where(function ($subQuery) use ($search) {
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('slug', 'ILIKE', "%{$search}%");
+                            ->whereLike('name', "%{$search}%")
+                            ->orWhereLike('slug', "%{$search}%");
                     });
                 }
             )
@@ -86,6 +86,7 @@ class CategoryController extends Controller
             'description' => [
                 'nullable',
                 'string',
+                'max:2000',
             ],
             'is_active' => [
                 'sometimes',
@@ -142,6 +143,7 @@ class CategoryController extends Controller
                 'sometimes',
                 'nullable',
                 'string',
+                'max:2000',
             ],
             'is_active' => [
                 'sometimes',
@@ -149,18 +151,26 @@ class CategoryController extends Controller
             ],
         ]);
 
-        $updatedCategory = DB::transaction(
-            function () use ($category, $validated, $request) {
-                $before = $category->toArray();
+        if ($validated === []) {
+            return response()->json([
+                'message' => 'Tidak ada perubahan yang dikirim.',
+            ], 422);
+        }
 
+        $updatedCategory = DB::transaction(
+            function () use ($id, $validated, $request) {
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($id);
+
+                $before = $category->toArray();
                 $categoryData = $validated;
 
                 if (isset($categoryData['name'])) {
-                    $categoryData['slug'] =
-                        $this->generateCategorySlug(
-                            $categoryData['name'],
-                            $category->id
-                        );
+                    $categoryData['slug'] = $this->generateCategorySlug(
+                        $categoryData['name'],
+                        $category->id
+                    );
                 }
 
                 $category->update($categoryData);
@@ -175,8 +185,7 @@ class CategoryController extends Controller
                     ]
                 );
 
-                return $category->fresh()
-                    ->loadCount('products');
+                return $category->fresh()->loadCount('products');
             }
         );
 
@@ -191,21 +200,17 @@ class CategoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $category = Category::findOrFail($id);
+        $deleted = DB::transaction(function () use ($id, $request) {
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        // Produk yang sudah soft delete tetap memiliki relasi
-        // dengan kategori dan harus diperhitungkan.
-        $hasProducts = $category->products()
-            ->withTrashed()
-            ->exists();
+            // Product creation also locks the category row. Checking
+            // relations under this lock prevents a create/delete race.
+            if ($category->products()->withTrashed()->exists()) {
+                return false;
+            }
 
-        if ($hasProducts) {
-            return response()->json([
-                'message' => 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.',
-            ], 422);
-        }
-
-        DB::transaction(function () use ($category, $request) {
             $categoryData = [
                 'id' => $category->id,
                 'name' => $category->name,
@@ -220,7 +225,15 @@ class CategoryController extends Controller
             );
 
             $category->delete();
+
+            return true;
         });
+
+        if (!$deleted) {
+            return response()->json([
+                'message' => 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.',
+            ], 422);
+        }
 
         return response()->json([
             'message' => 'Kategori berhasil dihapus.',
