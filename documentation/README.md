@@ -11,6 +11,7 @@ Dokumentasi teknis LABOR_STATION.
 | 3 | [API Documentation](API_DOCUMENTATION.md) | Endpoint dan komunikasi API |
 | 4 | [User Roles](USER_ROLES.md) | Role dan hak akses pengguna |
 | 5 | [Transaction Flow](TRANSACTION_FLOW.md) | Alur transaksi POS |
+| 6 | [Customer Management](CUSTOMER_MANAGEMENT.md) | Profil pelanggan, kontak, status, dan integrasi POS |
 
 ## Project Components
 

@@ -9,6 +9,11 @@ type SalesChannel = "OFFLINE" | "GRABFOOD";
 type Temperature = "HOT" | "ICED";
 type PaymentMethod = "CASH" | "QRIS" | "TRANSFER" | "GRAB_PLATFORM";
 
+type CustomerOption = {
+  id: number;
+  name: string;
+};
+
 type Product = {
   id: number;
   name: string;
@@ -123,6 +128,8 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState("");
 
   const [customerName, setCustomerName] = useState("");
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [notes, setNotes] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -155,11 +162,15 @@ export default function TransactionsPage() {
     setError("");
 
     try {
-      const response = await apiRequest(
-        `/products?sales_channel=${channel}`
-      );
+      const [response, customersResponse] = await Promise.all([
+        apiRequest(`/products?sales_channel=${channel}`),
+        apiRequest("/customers/lookup").catch(() => null),
+      ]);
 
-      if (response.status === 401) {
+      if (
+        response.status === 401 ||
+        customersResponse?.status === 401
+      ) {
         window.location.replace("/");
         return;
       }
@@ -172,6 +183,16 @@ export default function TransactionsPage() {
 
       if (!response.ok) {
         throw new Error(result.message || "Gagal memuat katalog.");
+      }
+
+      if (customersResponse?.ok) {
+        const customerResult = await customersResponse.json();
+        setCustomers(customerResult.data || []);
+      } else {
+        // Customer selection is optional; manual customer names remain available
+        // when this cashier does not have directory read permission.
+        setCustomers([]);
+        setSelectedCustomerId("");
       }
 
       const list: Product[] = result.data?.products || [];
@@ -357,7 +378,8 @@ export default function TransactionsPage() {
       const response = await apiRequest("/transactions", {
         method: "POST",
         body: JSON.stringify({
-          customer_name: customerName.trim() || null,
+          customer_id: selectedCustomerId ? Number(selectedCustomerId) : null,
+          customer_name: selectedCustomerId ? null : customerName.trim() || null,
           sales_channel: channel,
           notes: notes.trim() || null,
           items: cart.map((item) =>
@@ -505,6 +527,7 @@ export default function TransactionsPage() {
 
       setCart([]);
       setCustomerName("");
+      setSelectedCustomerId("");
       setNotes("");
       setManualName("");
       setManualPrice("");
@@ -742,11 +765,19 @@ export default function TransactionsPage() {
             <h1 className="text-xl font-bold">Transaksi Kasir</h1>
           </div>
 
-          <div className="sm:text-right">
+          <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+            <a
+              href="/dashboard/customers"
+              className="rounded-xl border border-[#dfc7b0] bg-white px-4 py-2.5 text-sm font-semibold text-[#69452d] hover:bg-[#f5eee5]"
+            >
+              Data Pelanggan
+            </a>
+            <div className="sm:text-right">
             <p className="font-semibold">LABOR_STATION</p>
             <p className="text-xs text-[#a47b5d]">
               Coffee Station Management
             </p>
+            </div>
           </div>
         </div>
       </header>
@@ -949,16 +980,44 @@ export default function TransactionsPage() {
               </span>
             </div>
 
+            {customers.length > 0 && (
+              <div className="mt-4">
+                <label className="mb-2 block text-xs font-semibold text-[#8c6b51]">
+                  Pelanggan Terdaftar (Opsional)
+                </label>
+                <select
+                  value={selectedCustomerId}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSelectedCustomerId(value);
+                    const selected = customers.find(
+                      (customer) => String(customer.id) === value
+                    );
+                    setCustomerName(selected?.name || "");
+                  }}
+                  disabled={Boolean(pendingTransaction)}
+                  className="w-full rounded-xl border border-[#e4d1bd] bg-white px-3 py-3 text-sm"
+                >
+                  <option value="">Pelanggan umum / nama manual</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="mt-4">
               <label className="mb-2 block text-xs font-semibold text-[#8c6b51]">
-                Nama Pelanggan (Opsional)
+                {selectedCustomerId ? "Nama dari Profil Pelanggan" : "Nama Pelanggan (Opsional)"}
               </label>
               <input
                 value={customerName}
                 onChange={(event) => setCustomerName(event.target.value)}
-                disabled={Boolean(pendingTransaction)}
+                disabled={Boolean(pendingTransaction) || Boolean(selectedCustomerId)}
                 placeholder="Nama pelanggan"
-                className="w-full rounded-xl border border-[#e4d1bd] px-3 py-3 text-sm"
+                className="w-full rounded-xl border border-[#e4d1bd] px-3 py-3 text-sm disabled:bg-[#f5eee6]"
               />
             </div>
 

@@ -79,6 +79,7 @@ labor-station/
 | Preparation Options | Support Hot and Iced options for eligible drinks |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
+| Customer Management | Manage customer profiles, contact details, active status, and POS customer selection |
 
 *Features and implementation details may evolve during development.*
 
@@ -212,6 +213,7 @@ Technical documentation is available in the `documentation/` directory and opera
 - API Documentation
 - User Roles and Permissions
 - Transaction Flow
+- Customer Management (`documentation/CUSTOMER_MANAGEMENT.md`)
 - Production Operations & Release Gate (`backend/OPERATIONS.md`)
 
 ## Security
