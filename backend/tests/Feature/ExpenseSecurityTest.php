@@ -360,6 +360,60 @@ class ExpenseSecurityTest extends TestCase
         ]);
     }
 
+    public function test_controller_denies_create_before_validation_without_permission(): void
+    {
+        $staff = $this->createUser(
+            'expense-controller-create-validation@example.com',
+            'Staff',
+            'staff'
+        );
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/expenses', [
+                'expense_category_id' => 999999,
+                'description' => '',
+                'amount' => 0,
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_controller_denies_update_before_validation_without_permission(): void
+    {
+        $staff = $this->createUser(
+            'expense-controller-update-validation@example.com',
+            'Staff',
+            'staff'
+        );
+        $category = $this->createCategory();
+        $expense = $this->createExpense($staff, $category);
+
+        $response = $this
+            ->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson("/api/expenses/{$expense->id}", [
+                'amount' => 0,
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertDatabaseHas('expenses', [
+            'id' => $expense->id,
+            'amount' => 25000,
+            'description' => 'Pengeluaran Test',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'UPDATE_EXPENSE',
+            'entity_type' => 'EXPENSE',
+            'entity_id' => $expense->id,
+        ]);
+    }
+
     public function test_controller_rechecks_create_permission_without_middleware(): void
     {
         $staff = $this->createUser(

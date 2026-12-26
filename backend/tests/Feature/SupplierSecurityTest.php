@@ -151,12 +151,26 @@ class SupplierSecurityTest extends TestCase
             ->assertJsonMissingPath('data.address')
             ->assertJsonMissingPath('data.notes');
 
+        // A viewer must be rejected before uniqueness validation can reveal
+        // whether another supplier already uses these contact details.
         $this->actingAs($viewer, 'sanctum')
             ->postJson('/api/suppliers', $this->supplierPayload([
                 'name' => 'Should Not Be Created',
-                'email' => 'no-create@example.com',
-                'phone_e164' => '+6281234567891',
+                'email' => 'sales@kopinusantara.id',
+                'phone_e164' => '+6281234567890',
             ]))
+            ->assertForbidden();
+
+        $this->actingAs($viewer, 'sanctum')
+            ->putJson("/api/suppliers/{$supplierId}", [
+                'email' => 'sales@kopinusantara.id',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($viewer, 'sanctum')
+            ->patchJson("/api/suppliers/{$supplierId}/status", [
+                'is_active' => 'invalid',
+            ])
             ->assertForbidden();
 
         $this->assertDatabaseCount('suppliers', 1);

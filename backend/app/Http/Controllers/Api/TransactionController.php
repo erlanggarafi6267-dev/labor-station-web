@@ -179,6 +179,16 @@ class TransactionController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Verify current database permissions before payload normalization and
+        // validation. The actor is locked and checked again in the write transaction.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('transaction.create')) {
+            abort(403, 'Kamu tidak memiliki izin untuk membuat transaksi.');
+        }
+
         /*
          * Kompatibilitas dengan request lama.
          * Item dengan product_id dianggap CATALOG.

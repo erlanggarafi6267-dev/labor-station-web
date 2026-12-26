@@ -56,6 +56,17 @@ class OwnerDashboardPreferenceController extends Controller
 
     public function update(Request $request): JsonResponse
     {
+        // Reject non-owners before revealing the accepted preference schema.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if ($preflightActor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat mengubah preferensi dashboard.'
+            );
+        }
+
         $validated = $request->validate([
             'preferences' => [
                 'required',

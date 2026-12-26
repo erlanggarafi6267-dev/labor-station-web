@@ -13,6 +13,7 @@ use App\Models\StockReceiptItem;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\StockQuantity;
+use App\Support\StockCost;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
@@ -35,6 +36,8 @@ class StockReceiptController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:150'],
         ]);
+
+        $canViewCosts = $this->canViewCosts($request);
 
         $receipts = StockReceipt::query()
             ->with(['receivedBy:id,name', 'purchaseOrder:id,po_number'])
@@ -62,7 +65,7 @@ class StockReceiptController extends Controller
 
         $receipts->setCollection(
             $receipts->getCollection()->map(
-                fn (StockReceipt $receipt) => $this->receiptPayload($receipt)
+                fn (StockReceipt $receipt) => $this->receiptPayload($receipt, false, $canViewCosts)
             )
         );
 
@@ -76,6 +79,8 @@ class StockReceiptController extends Controller
     {
         $this->authorizeInventoryPermission($request, 'inventory.view');
 
+        $canViewCosts = $this->canViewCosts($request);
+
         $receipt = StockReceipt::query()
             ->with([
                 'receivedBy:id,name',
@@ -87,7 +92,7 @@ class StockReceiptController extends Controller
 
         return response()->json([
             'message' => 'Detail penerimaan stok berhasil diambil.',
-            'data' => $this->receiptPayload($receipt, true),
+            'data' => $this->receiptPayload($receipt, true, $canViewCosts),
         ]);
     }
 
@@ -158,6 +163,15 @@ class StockReceiptController extends Controller
                         && trim($value) !== ''
                     ) {
                         $fail('Gunakan supplier_id atau nama pemasok manual, bukan keduanya.');
+                        return;
+                    }
+
+                    if (
+                        !$request->filled('supplier_id')
+                        && !$request->filled('purchase_order_id')
+                        && (!is_string($value) || mb_strlen(trim($value)) < 2)
+                    ) {
+                        $fail('Nama pemasok wajib diisi minimal 2 karakter setelah spasi dihapus.');
                     }
                 },
             ],
@@ -257,8 +271,10 @@ class StockReceiptController extends Controller
         $purchaseOrderId = isset($validated['purchase_order_id'])
             ? (int) $validated['purchase_order_id']
             : null;
+        // Invoice identity is case-insensitive; normalize before hashing and
+        // persistence so casing cannot bypass the supplier/invoice uniqueness rule.
         $supplierInvoice = isset($validated['supplier_invoice_number'])
-            ? trim($validated['supplier_invoice_number'])
+            ? mb_strtoupper(trim($validated['supplier_invoice_number']))
             : null;
 
         if ($supplierInvoice === '') {
@@ -333,7 +349,10 @@ class StockReceiptController extends Controller
                     ->first();
 
                 if ($existingReceipt) {
-                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                    if (
+                        (int) $existingReceipt->received_by !== $actorId
+                        || !hash_equals($existingReceipt->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
                     }
 
@@ -460,7 +479,7 @@ class StockReceiptController extends Controller
                 $duplicateInvoice = false;
                 if ($supplierInvoice !== null) {
                     $duplicateInvoice = StockReceipt::query()
-                        ->where('supplier_invoice_number', $supplierInvoice)
+                        ->whereRaw('LOWER(supplier_invoice_number) = ?', [mb_strtolower($supplierInvoice)])
                         ->where(function ($query) use ($supplierId, $supplierKey) {
                             if ($supplierId !== null) {
                                 $query->where('supplier_id', $supplierId);
@@ -572,6 +591,33 @@ class StockReceiptController extends Controller
                     }
 
                     $stockAfter = $stockBefore + $quantity;
+
+                    $existingCostRaw = $ingredient->getRawOriginal('average_unit_cost');
+                    $existingCostCents = StockCost::parseMoneyCents($existingCostRaw);
+
+                    if ($existingCostRaw !== null && $existingCostCents === null) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Cost basis bahan baku tidak valid. Rekonsiliasi data sebelum menerima stok.',
+                            ],
+                        ]);
+                    }
+
+                    try {
+                        $averageUnitCostCents = StockCost::weightedAverageCostCents(
+                            $stockBefore,
+                            $existingCostCents,
+                            $quantity,
+                            $line['unit_cost_cents']
+                        );
+                    } catch (\OverflowException) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Nilai persediaan bahan baku melebihi kapasitas valuasi. Periksa saldo dan harga satuan sebelum menerima stok.',
+                            ],
+                        ]);
+                    }
+
                     $quantityFormatted = StockQuantity::format($quantity);
                     $beforeFormatted = StockQuantity::format($stockBefore);
                     $afterFormatted = StockQuantity::format($stockAfter);
@@ -599,6 +645,9 @@ class StockReceiptController extends Controller
 
                     $ingredient->update([
                         'current_stock' => $afterFormatted,
+                        'average_unit_cost' => StockCost::formatMoneyCents(
+                            $averageUnitCostCents
+                        ),
                     ]);
 
                     StockReceiptItem::create([
@@ -690,8 +739,7 @@ class StockReceiptController extends Controller
                         'purchase_order_number' => $purchaseOrder?->po_number,
                         'supplier_name' => $supplierName,
                         'supplier_invoice_number' => $supplierInvoice,
-                        'total_amount' => $receipt->total_amount,
-                        'items' => $auditItems,
+                                    'items' => $auditItems,
                     ],
                     'created_at' => now(),
                 ]);
@@ -718,7 +766,10 @@ class StockReceiptController extends Controller
                     ->first();
 
                 if ($existingReceipt) {
-                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                    if (
+                        (int) $existingReceipt->received_by !== $actorId
+                        || !hash_equals($existingReceipt->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
                     }
 
@@ -737,8 +788,19 @@ class StockReceiptController extends Controller
 
         return response()->json([
             'message' => 'Penerimaan stok berhasil dicatat dan saldo bahan baku diperbarui.',
-            'data' => $this->receiptPayload($receipt, true),
+            'data' => $this->receiptPayload($receipt, true, true),
         ], 201);
+    }
+
+    /** Resolve sensitive cost visibility from the persisted actor role. */
+    private function canViewCosts(Request $request): bool
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        return $actor->role?->slug === 'owner'
+            || $actor->hasPermission('inventory.stock.manage');
     }
 
     private function authorizeInventoryPermission(
@@ -806,7 +868,8 @@ class StockReceiptController extends Controller
 
     private function receiptPayload(
         StockReceipt $receipt,
-        bool $includeItems = false
+        bool $includeItems = false,
+        bool $includeCosts = false
     ): array {
         $payload = [
             'id' => $receipt->id,
@@ -819,7 +882,6 @@ class StockReceiptController extends Controller
             'supplier_name' => $receipt->supplier_name,
             'supplier_invoice_number' => $receipt->supplier_invoice_number,
             'received_at' => $receipt->received_at?->toIso8601String(),
-            'total_amount' => $receipt->total_amount,
             'notes' => $receipt->notes,
             'received_by' => $receipt->relationLoaded('receivedBy') && $receipt->receivedBy
                 ? [
@@ -832,18 +894,20 @@ class StockReceiptController extends Controller
                 : ($receipt->items_count ?? 0),
         ];
 
+        if ($includeCosts) {
+            $payload['total_amount'] = $receipt->total_amount;
+        }
+
         if ($includeItems && $receipt->relationLoaded('items')) {
             $payload['items'] = $receipt->items->map(
-                function (StockReceiptItem $item): array {
-                    return [
+                function (StockReceiptItem $item) use ($includeCosts): array {
+                    $itemPayload = [
                         'id' => $item->id,
                         'ingredient_id' => $item->ingredient_id,
                         'purchase_order_item_id' => $item->purchase_order_item_id,
                         'ingredient_name' => $item->ingredient_name_snapshot,
                         'unit' => $item->unit_snapshot,
                         'quantity' => $item->quantity,
-                        'unit_cost' => $item->unit_cost,
-                        'line_total' => $item->line_total,
                         'stock_movement' => $item->relationLoaded('stockMovement')
                             && $item->stockMovement
                                 ? [
@@ -856,6 +920,13 @@ class StockReceiptController extends Controller
                                 ]
                                 : null,
                     ];
+
+                    if ($includeCosts) {
+                        $itemPayload['unit_cost'] = $item->unit_cost;
+                        $itemPayload['line_total'] = $item->line_total;
+                    }
+
+                    return $itemPayload;
                 }
             )->values()->all();
         }

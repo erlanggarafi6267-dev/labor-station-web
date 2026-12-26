@@ -66,6 +66,8 @@ class PurchaseOrderController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
+        $canViewCosts = $this->canViewCosts($request->user());
+
         $orders = PurchaseOrder::query()
             ->with('supplier:id,name')
             ->withCount(['items', 'stockReceipts'])
@@ -97,7 +99,7 @@ class PurchaseOrderController extends Controller
 
         $orders->setCollection(
             $orders->getCollection()->map(
-                fn (PurchaseOrder $order) => $this->orderPayload($order)
+                fn (PurchaseOrder $order) => $this->orderPayload($order, false, $canViewCosts)
             )
         );
 
@@ -110,6 +112,7 @@ class PurchaseOrderController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $this->authorizeAccess($request, 'purchase_order.view');
+        $canViewCosts = $this->canViewCosts($request->user());
 
         $order = PurchaseOrder::query()
             ->with([
@@ -124,7 +127,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Detail purchase order berhasil diambil.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $canViewCosts),
         ]);
     }
 
@@ -176,7 +179,10 @@ class PurchaseOrderController extends Controller
                     ->first();
 
                 if ($existing) {
-                    if (!hash_equals($existing->request_hash, $requestHash)) {
+                    if (
+                        (int) $existing->created_by !== $actorId
+                        || !hash_equals($existing->request_hash, $requestHash)
+                    ) {
                         abort(409, 'Idempotency key sudah digunakan untuk purchase order yang berbeda.');
                     }
 
@@ -256,8 +262,7 @@ class PurchaseOrderController extends Controller
                     [
                         'supplier_id' => $supplier->id,
                         'item_count' => count($prepared),
-                        'subtotal' => $order->subtotal,
-                        'status' => 'DRAFT',
+                                    'status' => 'DRAFT',
                     ]
                 );
 
@@ -275,7 +280,11 @@ class PurchaseOrderController extends Controller
                 ->where('idempotency_key', $idempotencyKey)
                 ->first();
 
-            if (!$existing || !hash_equals($existing->request_hash, $requestHash)) {
+            if (
+                !$existing
+                || (int) $existing->created_by !== $actorId
+                || !hash_equals($existing->request_hash, $requestHash)
+            ) {
                 throw ValidationException::withMessages([
                     'idempotency_key' => ['Purchase order dengan kunci tersebut sudah tercatat.'],
                 ]);
@@ -286,7 +295,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Purchase order berhasil dibuat sebagai draft.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ], 201);
     }
 
@@ -392,8 +401,7 @@ class PurchaseOrderController extends Controller
                 [
                     'supplier_id' => $supplier->id,
                     'item_count' => count($prepared),
-                    'subtotal' => $order->subtotal,
-                ]
+                        ]
             );
 
             return $order->fresh()->load(['supplier:id,name', 'items.ingredient:id,name,unit', 'creator:id,name']);
@@ -401,7 +409,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Draft purchase order berhasil diperbarui.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ]);
     }
 
@@ -431,10 +439,49 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
-            if (!$order->items()->exists()) {
+            $orderItems = $order->items()
+                ->orderBy('ingredient_id')
+                ->get();
+
+            if ($orderItems->isEmpty()) {
                 throw ValidationException::withMessages([
                     'items' => ['Purchase order harus memiliki minimal satu item.'],
                 ]);
+            }
+
+            $ingredientIds = $orderItems->pluck('ingredient_id')
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            $ingredients = Ingredient::query()
+                ->whereIn('id', $ingredientIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            if ($ingredients->count() !== count($ingredientIds)) {
+                throw ValidationException::withMessages([
+                    'items' => ['Satu atau lebih bahan baku purchase order tidak lagi tersedia.'],
+                ]);
+            }
+
+            foreach ($orderItems as $item) {
+                $ingredient = $ingredients->get($item->ingredient_id);
+
+                if (
+                    !$ingredient
+                    || !$ingredient->is_active
+                    || $ingredient->unit !== $item->unit_snapshot
+                ) {
+                    throw ValidationException::withMessages([
+                        'items' => [
+                            'Semua bahan baku harus aktif dan satuannya harus sesuai dengan snapshot purchase order sebelum disetujui.',
+                        ],
+                    ]);
+                }
             }
 
             $order->update([
@@ -455,7 +502,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Purchase order berhasil disetujui.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ]);
     }
 
@@ -496,7 +543,7 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'message' => 'Purchase order berhasil dibatalkan. Riwayat penerimaan yang sudah terjadi tetap dipertahankan.',
-            'data' => $this->orderPayload($order, true),
+            'data' => $this->orderPayload($order, true, $this->canViewCosts($request->user())),
         ]);
     }
 
@@ -661,7 +708,23 @@ class PurchaseOrderController extends Controller
             . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
-    private function orderPayload(PurchaseOrder $order, bool $includeItems = false): array
+    private function canViewCosts(User $user): bool
+    {
+        // Re-read persisted role state to avoid cost disclosure via stale relations.
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $user->id);
+
+        return $actor->role?->slug === 'owner'
+            || $actor->hasPermission('purchase_order.manage')
+            || $actor->hasPermission('purchase_order.approve');
+    }
+
+    private function orderPayload(
+        PurchaseOrder $order,
+        bool $includeItems = false,
+        bool $includeCosts = false
+    ): array
     {
         $payload = [
             'id' => $order->id,
@@ -673,7 +736,6 @@ class PurchaseOrderController extends Controller
             'status' => $order->status,
             'ordered_at' => $order->ordered_at?->toDateString(),
             'expected_at' => $order->expected_at?->toDateString(),
-            'subtotal' => $order->subtotal,
             'notes' => $order->notes,
             'items_count' => $order->relationLoaded('items')
                 ? $order->items->count()
@@ -684,9 +746,13 @@ class PurchaseOrderController extends Controller
             'cancelled_at' => $order->cancelled_at?->toIso8601String(),
         ];
 
+        if ($includeCosts) {
+            $payload['subtotal'] = $order->subtotal;
+        }
+
         if ($includeItems && $order->relationLoaded('items')) {
             $payload['items'] = $order->items->map(
-                function (PurchaseOrderItem $item): array {
+                function (PurchaseOrderItem $item) use ($includeCosts): array {
                     $orderedMilli = StockQuantity::parse((string) $item->ordered_quantity);
                     $receivedMilli = StockQuantity::parse((string) $item->received_quantity);
 
@@ -694,7 +760,7 @@ class PurchaseOrderController extends Controller
                         throw new \LogicException('Purchase order quantity snapshot is invalid.');
                     }
 
-                    return [
+                    $itemPayload = [
                         'id' => $item->id,
                         'ingredient_id' => $item->ingredient_id,
                         'ingredient_name' => $item->ingredient_name_snapshot,
@@ -704,9 +770,14 @@ class PurchaseOrderController extends Controller
                         'remaining_quantity' => StockQuantity::format(
                             max(0, $orderedMilli - $receivedMilli)
                         ),
-                        'unit_cost' => $item->unit_cost,
-                        'line_total' => $item->line_total,
                     ];
+
+                    if ($includeCosts) {
+                        $itemPayload['unit_cost'] = $item->unit_cost;
+                        $itemPayload['line_total'] = $item->line_total;
+                    }
+
+                    return $itemPayload;
                 }
             )->values()->all();
 

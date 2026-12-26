@@ -452,4 +452,40 @@ class TransactionInventorySecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_completion_snapshots_known_weighted_average_cost_per_usage_line(): void
+    {
+        $owner = $this->createUser('owner', 'owner-cost-snapshot@example.com');
+        $transaction = $this->createPaidReadyTransaction($owner);
+        $item = $this->createCatalogItem($transaction);
+        $ingredient = $this->createIngredient('Cost Snapshot Ingredient', '10.000', 'gram');
+        $ingredient->update(['average_unit_cost' => '100.00']);
+
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/complete", [
+                'usages' => [[
+                    'transaction_item_id' => $item->id,
+                    'ingredient_id' => $ingredient->id,
+                    'quantity' => '1.250',
+                ]],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.usage_count', 1);
+
+        $this->assertDatabaseHas('transaction_ingredient_usages', [
+            'transaction_item_id' => $item->id,
+            'ingredient_id' => $ingredient->id,
+            'quantity' => '1.250',
+            'unit_snapshot' => 'gram',
+            'unit_cost_snapshot_cents' => 10000,
+            'line_cost_snapshot_cents' => 12500,
+        ]);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '8.750',
+            'average_unit_cost' => '100.00',
+        ]);
+    }
+
 }

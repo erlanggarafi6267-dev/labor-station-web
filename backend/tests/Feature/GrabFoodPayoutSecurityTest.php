@@ -66,6 +66,30 @@ class GrabFoodPayoutSecurityTest extends TestCase
         return $transaction;
     }
 
+    public function test_controller_denies_payout_before_validation_for_non_owner(): void
+    {
+        $staff = $this->createUser(
+            'payout-validation-probe@example.com',
+            'staff'
+        );
+        $transaction = $this->createGrabFoodTransaction($staff);
+
+        $this->withoutMiddleware(EnsureUserHasRole::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payout", [
+                'platform_deduction' => -1,
+                'payout_date' => 'not-a-date',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+    }
+
     public function test_owner_can_record_grabfood_payout(): void
     {
         $owner = $this->createUser(

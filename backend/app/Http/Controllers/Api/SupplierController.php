@@ -105,6 +105,9 @@ class SupplierController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // Authorize before uniqueness validation so unauthorized callers cannot
+        // probe whether supplier contact details already exist.
+        $this->authorizeSupplierAccess($request, 'supplier.manage');
         $this->normalizeInput($request);
         $validated = $this->validateSupplierInput($request);
         $actorId = (int) $request->user()->id;
@@ -145,6 +148,8 @@ class SupplierController extends Controller
 
     public function update(Request $request, int $id): JsonResponse
     {
+        // Do not expose field-level validation or uniqueness state to viewers.
+        $this->authorizeSupplierAccess($request, 'supplier.manage');
         $this->normalizeInput($request);
         $validated = $this->validateSupplierInput($request, $id, true);
 
@@ -196,6 +201,7 @@ class SupplierController extends Controller
 
     public function updateStatus(Request $request, int $id): JsonResponse
     {
+        $this->authorizeSupplierAccess($request, 'supplier.manage');
         $validated = $request->validate([
             'is_active' => ['required', 'boolean'],
         ]);

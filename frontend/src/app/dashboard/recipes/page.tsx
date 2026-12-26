@@ -40,11 +40,14 @@ type Recipe = {
     name: string;
     unit: string;
     is_active: boolean;
+    average_unit_cost: string | null;
   } | null;
   temperature_key: "ALL" | "HOT" | "ICED";
   quantity_per_unit: string;
   unit_snapshot: string;
   unit_changed: boolean;
+  estimated_cost_per_unit: string | null;
+  cost_known: boolean;
 };
 
 type RecipeDraft = {
@@ -80,6 +83,22 @@ function stockNumber(value: number | string): string {
   }).format(Number(value) || 0);
 }
 
+function moneyCents(value: string | null): bigint | null {
+  if (value === null || !/^\d{1,12}(?:\.\d{1,2})?$/.test(value)) {
+    return null;
+  }
+
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0"));
+}
+
+function moneyLabel(cents: bigint): string {
+  const whole = cents / BigInt(100);
+  const fraction = String(cents % BigInt(100)).padStart(2, "0");
+
+  return "Rp " + new Intl.NumberFormat("id-ID").format(whole) + "," + fraction;
+}
+
 function emptyDraft(temperature: RecipeDraft["temperature_key"]): RecipeDraft {
   return {
     ingredient_id: "",
@@ -99,6 +118,7 @@ export default function ProductRecipesPage() {
   const [selectedProductId, setSelectedProductId] = useState("");
   const [temperatureOptions, setTemperatureOptions] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<RecipeDraft[]>([]);
+  const [savedRecipes, setSavedRecipes] = useState<Recipe[]>([]);
   const [unitSnapshotWarning, setUnitSnapshotWarning] = useState(false);
 
   const [error, setError] = useState("");
@@ -137,10 +157,44 @@ export default function ProductRecipesPage() {
     [ingredients]
   );
 
+  const costSummary = useMemo(() => {
+    const byVariant = new Map<
+      Recipe["temperature_key"],
+      { totalCents: bigint; knownLines: number; totalLines: number }
+    >();
+
+    for (const recipe of savedRecipes) {
+      const current = byVariant.get(recipe.temperature_key) || {
+        totalCents: BigInt(0),
+        knownLines: 0,
+        totalLines: 0,
+      };
+      current.totalLines++;
+
+      const lineCents = recipe.cost_known
+        ? moneyCents(recipe.estimated_cost_per_unit)
+        : null;
+
+      if (lineCents !== null) {
+        current.totalCents += lineCents;
+        current.knownLines++;
+      }
+
+      byVariant.set(recipe.temperature_key, current);
+    }
+
+    return Array.from(byVariant.entries()).map(([temperature, summary]) => ({
+      temperature,
+      ...summary,
+      complete: summary.totalLines > 0 && summary.knownLines === summary.totalLines,
+    }));
+  }, [savedRecipes]);
+
   const loadRecipe = useCallback(
     async (productId: string) => {
       if (!productId) {
         setDrafts([]);
+        setSavedRecipes([]);
         setTemperatureOptions([]);
         setUnitSnapshotWarning(false);
         return;
@@ -163,6 +217,7 @@ export default function ProductRecipesPage() {
         const options = data.product.temperature_options || [];
         setTemperatureOptions(options);
         setUnitSnapshotWarning(data.recipes.some((recipe) => recipe.unit_changed));
+        setSavedRecipes(data.recipes);
         setDrafts(
           data.recipes.map((recipe) => ({
             ingredient_id: String(recipe.ingredient_id),
@@ -173,6 +228,7 @@ export default function ProductRecipesPage() {
       } catch (err) {
         setError(err instanceof Error ? err.message : "Gagal memuat resep produk.");
         setDrafts([]);
+        setSavedRecipes([]);
       } finally {
         setLoading(false);
       }
@@ -314,6 +370,7 @@ export default function ProductRecipesPage() {
       if (data) {
         setTemperatureOptions(data.product.temperature_options || []);
         setUnitSnapshotWarning(data.recipes.some((recipe) => recipe.unit_changed));
+        setSavedRecipes(data.recipes);
         setDrafts(
           data.recipes.map((recipe) => ({
             ingredient_id: String(recipe.ingredient_id),
@@ -442,6 +499,28 @@ export default function ProductRecipesPage() {
                     ? "Resep diatur terpisah untuk setiap varian."
                     : "Gunakan satu resep ALL untuk semua pesanan produk ini."}
                 </p>
+              </div>
+              <div className="rounded-xl bg-[#e9f1e9] p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#54715a]">
+                  Estimasi HPP per varian
+                </p>
+                {costSummary.length === 0 ? (
+                  <p className="mt-2 text-sm font-semibold text-[#54715a]">Belum ada resep tersimpan.</p>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    {costSummary.map((variant) => (
+                      <div key={variant.temperature} className="flex items-start justify-between gap-3 border-b border-[#cddfce] pb-2 last:border-0 last:pb-0">
+                        <div>
+                          <p className="text-xs font-bold text-[#54715a]">{variant.temperature}</p>
+                          <p className="mt-1 text-[11px] text-[#54715a]">{variant.knownLines}/{variant.totalLines} bahan terverifikasi</p>
+                        </div>
+                        <p className="text-right font-black text-[#284c32]">
+                          {variant.complete ? moneyLabel(variant.totalCents) : "Belum lengkap"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

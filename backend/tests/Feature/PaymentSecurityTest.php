@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -62,6 +63,29 @@ class PaymentSecurityTest extends TestCase
             'payout_status' => $channel === 'GRABFOOD'
                 ? 'PENDING'
                 : null,
+        ]);
+    }
+
+    public function test_controller_denies_payment_before_validation_without_permission(): void
+    {
+        $user = $this->createCashier(
+            'payment-validation-probe@example.com',
+            false
+        );
+        $transaction = $this->createTransaction($user);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'INVALID',
+                'cash_received' => -1,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
         ]);
     }
 

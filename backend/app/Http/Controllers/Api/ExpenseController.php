@@ -103,6 +103,10 @@ class ExpenseController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Deny before validation so callers without permission cannot use
+        // validation responses to probe accepted payloads or referenced IDs.
+        $this->authorizeExpenseAccess($request, 'expense.create');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'required',
@@ -200,6 +204,10 @@ class ExpenseController extends Controller
         Request $request,
         string $id
     ): JsonResponse {
+        // Keep authorization ahead of validation; the permission is checked
+        // again under the actor row lock before the mutation is committed.
+        $this->authorizeExpenseAccess($request, 'expense.update');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'sometimes',
@@ -334,6 +342,24 @@ class ExpenseController extends Controller
         return response()->json([
             'message' => 'Pengeluaran berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Re-check current database authorization before request validation.
+     */
+    private function authorizeExpenseAccess(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melakukan tindakan ini.'
+            );
+        }
     }
 
     /**

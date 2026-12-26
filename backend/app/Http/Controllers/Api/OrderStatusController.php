@@ -19,6 +19,18 @@ class OrderStatusController extends Controller
      */
     public function update(Request $request, string $id): JsonResponse
     {
+        // Authorization precedes validation, including the special COMPLETED
+        // transition response, to prevent unauthorized payload probing.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$preflightActor->hasPermission('transaction.status.update')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk memperbarui status pesanan.'
+            );
+        }
+
         $validated = $request->validate([
             'order_status' => [
                 'required',

@@ -6,8 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\Ingredient;
+use App\Models\ProductRecipe;
+use App\Models\PurchaseOrderItem;
 use App\Models\StockMovement;
+use App\Models\StockOpnameItem;
+use App\Models\StockReceiptItem;
 use App\Models\User;
+use App\Support\StockCost;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -109,6 +114,8 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.manage');
+
         // Normalize before unique validation so surrounding whitespace cannot
         // bypass the database-level unique constraint and turn into a 500.
         $name = $request->input('name');
@@ -220,6 +227,8 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.manage');
+
         // Keep create and update name normalization identical before unique checks.
         $name = $request->input('name');
         if (is_string($name)) {
@@ -274,10 +283,29 @@ class InventoryController extends Controller
                 ->findOrFail($id);
 
             $before = $this->ingredientSnapshot($ingredient);
+            $newUnit = trim($validated['unit']);
+
+            if ($newUnit !== $ingredient->unit) {
+                $hasUnitHistory = $this->toMilliUnits($ingredient->current_stock) > 0
+                    || $this->toMilliUnits($ingredient->minimum_stock) > 0
+                    || StockMovement::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || StockReceiptItem::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || PurchaseOrderItem::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || ProductRecipe::query()->where('ingredient_id', $ingredient->id)->exists()
+                    || StockOpnameItem::query()->where('ingredient_id', $ingredient->id)->exists();
+
+                if ($hasUnitHistory) {
+                    throw ValidationException::withMessages([
+                        'unit' => [
+                            'Satuan tidak dapat diubah setelah memiliki saldo atau histori stok, penerimaan, purchase order, resep, maupun stock opname. Gunakan proses konversi satuan terkontrol.',
+                        ],
+                    ]);
+                }
+            }
 
             $ingredient->update([
                 'name' => trim($validated['name']),
-                'unit' => trim($validated['unit']),
+                'unit' => $newUnit,
                 'minimum_stock' => $this->formatMilliUnits(
                     $this->toMilliUnits($validated['minimum_stock'])
                 ),
@@ -302,6 +330,132 @@ class InventoryController extends Controller
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
             'data' => $ingredient,
+        ]);
+    }
+
+    /**
+     * Menetapkan cost basis awal atau hasil rekonsiliasi oleh Owner.
+     * Tidak mengubah saldo stok; perubahan selalu tercatat di audit log.
+     */
+    public function updateCostBasis(Request $request, int $id): JsonResponse
+    {
+        $requestActor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($requestActor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat menetapkan atau merekonsiliasi cost basis persediaan.'
+            );
+        }
+
+        $validated = $request->validate([
+            'average_unit_cost' => [
+                'required',
+                'string',
+                'max:15',
+                function ($attribute, $value, $fail) {
+                    if (StockCost::parseMoneyCents($value) === null) {
+                        $fail('Harga rata-rata harus berupa angka nonnegatif dengan maksimal 2 desimal.');
+                    }
+                },
+            ],
+            'reason' => [
+                'required',
+                'string',
+                'max:1000',
+                function ($attribute, $value, $fail) {
+                    if (!is_string($value) || mb_strlen(trim($value)) < 5) {
+                        $fail('Alasan penetapan cost basis minimal lima karakter setelah spasi dihapus.');
+                    }
+                },
+            ],
+        ]);
+
+        $actorId = (int) $request->user()->id;
+
+        $result = DB::transaction(function () use ($validated, $actorId, $id): array {
+            $actor = $this->lockAuthorizedActor($actorId, 'inventory.manage');
+
+            if ($actor->role?->slug !== 'owner') {
+                throw new AuthorizationException(
+                    'Hanya Owner yang dapat menetapkan atau merekonsiliasi cost basis persediaan.'
+                );
+            }
+
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            $unitCostCents = StockCost::parseMoneyCents($validated['average_unit_cost']);
+            if ($unitCostCents === null) {
+                throw ValidationException::withMessages([
+                    'average_unit_cost' => ['Harga rata-rata tidak valid.'],
+                ]);
+            }
+
+            $before = [
+                'average_unit_cost' => $ingredient->getRawOriginal('average_unit_cost'),
+                'current_stock' => $ingredient->current_stock,
+                'unit' => $ingredient->unit,
+            ];
+
+            $ingredient->update([
+                'average_unit_cost' => StockCost::formatMoneyCents($unitCostCents),
+            ]);
+            $ingredient->refresh();
+
+            $this->writeAuditLog(
+                $actor,
+                'SET_INGREDIENT_COST_BASIS',
+                $ingredient,
+                [
+                    'before' => $before,
+                    'after' => [
+                        'average_unit_cost' => $ingredient->getRawOriginal('average_unit_cost'),
+                        'current_stock' => $ingredient->current_stock,
+                        'unit' => $ingredient->unit,
+                    ],
+                    'reason' => trim($validated['reason']),
+                ]
+            );
+
+            $stockMilli = $this->toMilliUnits($ingredient->current_stock);
+            if ($stockMilli === null) {
+                throw ValidationException::withMessages([
+                    'average_unit_cost' => ['Saldo stok tidak valid; cost basis tidak dapat diterapkan.'],
+                ]);
+            }
+
+            try {
+                $inventoryValueCents = StockCost::inventoryValueCents(
+                    $stockMilli,
+                    $unitCostCents
+                );
+            } catch (\OverflowException) {
+                throw ValidationException::withMessages([
+                    'average_unit_cost' => [
+                        'Nilai persediaan melebihi batas perhitungan yang aman. Periksa saldo atau harga satuan.',
+                    ],
+                ]);
+            }
+
+            return [
+                'id' => $ingredient->id,
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'current_stock' => $ingredient->current_stock,
+                'average_unit_cost' => StockCost::formatMoneyCents($unitCostCents),
+                'inventory_value' => $inventoryValueCents === null
+                    ? null
+                    : StockCost::formatMoneyCents($inventoryValueCents),
+                'cost_basis_known' => true,
+            ];
+        });
+
+        return response()->json([
+            'message' => 'Cost basis bahan baku berhasil diperbarui dan dicatat di audit log.',
+            'data' => $result,
         ]);
     }
 
@@ -359,6 +513,8 @@ class InventoryController extends Controller
      */
     public function move(Request $request, int $id): JsonResponse
     {
+        $this->authorizeInventoryAccess($request, 'inventory.stock.manage');
+
         $validated = $request->validate([
             'type' => [
                 'required',
@@ -470,11 +626,23 @@ class InventoryController extends Controller
             $afterFormatted = $this->formatMilliUnits($after);
             $quantityFormatted = $this->formatMilliUnits($quantity);
 
+            // A manual stock increase has no verified acquisition cost.
+            // Keeping the previous average cost would silently overstate
+            // valuation, so invalidate the cost basis until an Owner reconciles it.
+            $costBasisBeforeRaw = $ingredient->getRawOriginal('average_unit_cost');
+            $costBasisBeforeCents = StockCost::parseMoneyCents($costBasisBeforeRaw);
+            $costBasisBefore = $costBasisBeforeCents !== null
+                ? StockCost::formatMoneyCents($costBasisBeforeCents)
+                : $costBasisBeforeRaw;
+            $costBasisInvalidated = $after > $before
+                && $costBasisBeforeRaw !== null;
+
             $ingredient->update([
                 'current_stock' => $afterFormatted,
+                ...($costBasisInvalidated ? ['average_unit_cost' => null] : []),
             ]);
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'ingredient_id' => $ingredient->id,
                 'user_id' => $actor->id,
                 'type' => $validated['type'],
@@ -484,6 +652,25 @@ class InventoryController extends Controller
                 'reason' => trim($validated['reason']),
                 'movement_at' => now(),
             ]);
+
+            $this->writeAuditLog(
+                $actor,
+                'MANUAL_STOCK_MOVEMENT',
+                $ingredient,
+                [
+                    'stock_movement_id' => $movement->id,
+                    'type' => $validated['type'],
+                    'quantity' => $quantityFormatted,
+                    'stock_before' => $beforeFormatted,
+                    'stock_after' => $afterFormatted,
+                    'reason' => trim($validated['reason']),
+                    'cost_basis_before' => $costBasisBefore,
+                    'cost_basis_after' => $ingredient->getRawOriginal('average_unit_cost'),
+                    'cost_basis_invalidated' => $costBasisInvalidated,
+                ]
+            );
+
+            return $movement;
         });
 
         return response()->json([
@@ -590,6 +777,24 @@ class InventoryController extends Controller
             'message' => 'Riwayat pergerakan stok berhasil diambil.',
             'data' => $movements,
         ]);
+    }
+
+    /**
+     * Check persisted authorization before request validation or resource lookup.
+     */
+    private function authorizeInventoryAccess(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melakukan tindakan ini.'
+            );
+        }
     }
 
     /**

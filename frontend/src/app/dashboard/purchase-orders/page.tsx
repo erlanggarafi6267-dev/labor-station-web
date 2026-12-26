@@ -15,8 +15,8 @@ type OrderItem = {
   ordered_quantity: string;
   received_quantity: string;
   remaining_quantity: string;
-  unit_cost: string;
-  line_total: string;
+  unit_cost?: string;
+  line_total?: string;
 };
 type PurchaseOrder = {
   id: number;
@@ -26,7 +26,7 @@ type PurchaseOrder = {
   status: Status;
   ordered_at: string;
   expected_at: string | null;
-  subtotal: string;
+  subtotal?: string;
   notes: string | null;
   items_count: number;
   stock_receipts_count: number;
@@ -106,6 +106,7 @@ export default function PurchaseOrdersPage() {
   const [canManage, setCanManage] = useState(false);
   const [canApprove, setCanApprove] = useState(false);
   const [canReceive, setCanReceive] = useState(false);
+  const canViewCosts = canManage || canApprove;
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<Status | "all">("all");
@@ -231,7 +232,7 @@ export default function PurchaseOrdersPage() {
         items: (item.items || []).map((line) => ({
           ingredient_id: String(line.ingredient_id),
           quantity: line.ordered_quantity,
-          unit_cost: line.unit_cost,
+          unit_cost: line.unit_cost ?? "0.00",
         })),
       });
       setFormOpen(true);
@@ -255,7 +256,7 @@ export default function PurchaseOrdersPage() {
         items: form.items.map((item) => ({
           ingredient_id: Number(item.ingredient_id),
           quantity: item.quantity,
-          unit_cost: item.unit_cost,
+          unit_cost: item.unit_cost ?? "0.00",
         })),
       };
       const response = await apiRequest(
@@ -483,19 +484,19 @@ export default function PurchaseOrdersPage() {
           </div>
 
           <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead><tr className="border-b border-[#eadccf] text-xs uppercase tracking-wide text-[#92775f]">
-                <th className="px-3 py-3">Nomor PO</th><th className="px-3 py-3">Pemasok</th><th className="px-3 py-3">Tanggal</th><th className="px-3 py-3 text-center">Item</th><th className="px-3 py-3 text-right">Nilai</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-right">Aksi</th>
+                <th className="px-3 py-3">Nomor PO</th><th className="px-3 py-3">Pemasok</th><th className="px-3 py-3">Tanggal</th><th className="px-3 py-3 text-center">Item</th>{canViewCosts && <th className="px-3 py-3 text-right">Nilai</th>}<th className="px-3 py-3">Status</th><th className="px-3 py-3 text-right">Aksi</th>
               </tr></thead>
               <tbody>
-                {loading ? <tr><td colSpan={7} className="px-3 py-12 text-center text-[#92775f]">Memuat purchase order...</td></tr>
-                : orders.length === 0 ? <tr><td colSpan={7} className="px-3 py-12 text-center text-[#92775f]">Belum ada purchase order yang cocok.</td></tr>
+                {loading ? <tr><td colSpan={canViewCosts ? 7 : 6} className="px-3 py-12 text-center text-[#92775f]">Memuat purchase order...</td></tr>
+                : orders.length === 0 ? <tr><td colSpan={canViewCosts ? 7 : 6} className="px-3 py-12 text-center text-[#92775f]">Belum ada purchase order yang cocok.</td></tr>
                 : orders.map((order) => <tr key={order.id} className="border-b border-[#f0e5da] last:border-0">
                   <td className="px-3 py-4"><p className="font-black tracking-wide text-[#543923]">{order.po_number}</p><p className="mt-1 text-xs text-[#92775f]">PO #{order.id}</p></td>
                   <td className="px-3 py-4 font-semibold">{order.supplier?.name || "—"}</td>
                   <td className="px-3 py-4"><p>{new Date(order.ordered_at).toLocaleDateString("id-ID")}</p><p className="mt-1 text-xs text-[#92775f]">Target: {order.expected_at ? new Date(order.expected_at).toLocaleDateString("id-ID") : "—"}</p></td>
                   <td className="px-3 py-4 text-center">{order.items_count}</td>
-                  <td className="px-3 py-4 text-right font-bold">{rupiah(order.subtotal)}</td>
+                  {canViewCosts && <td className="px-3 py-4 text-right font-bold">{order.subtotal ? rupiah(order.subtotal) : "—"}</td>}
                   <td className="px-3 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle[order.status]}`}>{statusLabel[order.status]}</span></td>
                   <td className="px-3 py-4 text-right"><div className="flex justify-end gap-2">
                     <button type="button" onClick={() => void showDetail(order)} className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-semibold text-[#69452d]">Detail</button>
@@ -632,12 +633,12 @@ export default function PurchaseOrdersPage() {
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <div className="rounded-xl bg-[#f7efe6] p-3"><p className="text-xs text-[#92775f]">Status</p><p className="mt-1 font-black">{statusLabel[selected.status]}</p></div>
               <div className="rounded-xl bg-[#f7efe6] p-3"><p className="text-xs text-[#92775f]">Tanggal pesanan</p><p className="mt-1 font-black">{new Date(selected.ordered_at).toLocaleDateString("id-ID")}</p></div>
-              <div className="rounded-xl bg-[#f7efe6] p-3"><p className="text-xs text-[#92775f]">Total pesanan</p><p className="mt-1 font-black">{rupiah(selected.subtotal)}</p></div>
+              {canViewCosts && <div className="rounded-xl bg-[#f7efe6] p-3"><p className="text-xs text-[#92775f]">Total pesanan</p><p className="mt-1 font-black">{selected.subtotal ? rupiah(selected.subtotal) : "—"}</p></div>}
             </div>
             <div className="mt-5 overflow-x-auto">
               <table className="w-full min-w-[600px] text-left text-sm">
-                <thead><tr className="border-b border-[#eadccf] text-xs uppercase text-[#92775f]"><th className="py-3">Bahan baku</th><th className="py-3 text-right">Pesan</th><th className="py-3 text-right">Diterima</th><th className="py-3 text-right">Sisa</th><th className="py-3 text-right">Harga</th></tr></thead>
-                <tbody>{(selected.items || []).map((item) => <tr key={item.id} className="border-b border-[#f0e5da]"><td className="py-3 font-semibold">{item.ingredient_name}<p className="text-xs text-[#92775f]">{item.unit}</p></td><td className="py-3 text-right">{item.ordered_quantity}</td><td className="py-3 text-right">{item.received_quantity}</td><td className="py-3 text-right font-bold">{item.remaining_quantity}</td><td className="py-3 text-right">{rupiah(item.unit_cost)}</td></tr>)}</tbody>
+                <thead><tr className="border-b border-[#eadccf] text-xs uppercase text-[#92775f]"><th className="py-3">Bahan baku</th><th className="py-3 text-right">Pesan</th><th className="py-3 text-right">Diterima</th><th className="py-3 text-right">Sisa</th>{canViewCosts && <th className="py-3 text-right">Harga</th>}</tr></thead>
+                <tbody>{(selected.items || []).map((item) => <tr key={item.id} className="border-b border-[#f0e5da]"><td className="py-3 font-semibold">{item.ingredient_name}<p className="text-xs text-[#92775f]">{item.unit}</p></td><td className="py-3 text-right">{item.ordered_quantity}</td><td className="py-3 text-right">{item.received_quantity}</td><td className="py-3 text-right font-bold">{item.remaining_quantity}</td>{canViewCosts && <td className="py-3 text-right">{item.unit_cost ? rupiah(item.unit_cost) : "—"}</td>}</tr>)}</tbody>
               </table>
             </div>
             {selected.notes && <p className="mt-4 whitespace-pre-wrap rounded-xl bg-[#f7efe6] p-3 text-sm text-[#80664e]">{selected.notes}</p>}

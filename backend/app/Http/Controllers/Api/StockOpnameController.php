@@ -313,6 +313,7 @@ class StockOpnameController extends Controller
             }
 
             $adjustedCount = 0;
+            $costBasisInvalidations = [];
 
             foreach ($items as $item) {
                 /** @var Ingredient|null $ingredient */
@@ -354,9 +355,26 @@ class StockOpnameController extends Controller
                         'movement_at' => now(),
                     ]);
 
+                    // A positive stock-opname variance has no verified acquisition
+                    // price. Invalidate an existing average cost rather than valuing
+                    // the newly discovered stock at an unsupported historical cost.
+                    $costBasisBefore = $ingredient->average_unit_cost;
+                    $costBasisInvalidated = $differenceMilli > 0
+                        && $costBasisBefore !== null;
+
                     $ingredient->update([
                         'current_stock' => StockQuantity::format($countedMilli),
+                        ...($costBasisInvalidated ? ['average_unit_cost' => null] : []),
                     ]);
+
+                    if ($costBasisInvalidated) {
+                        $costBasisInvalidations[] = [
+                            'ingredient_id' => $ingredient->id,
+                            'cost_basis_before' => $costBasisBefore,
+                            'cost_basis_after' => null,
+                            'difference_quantity' => $this->formatSignedQuantity($differenceMilli),
+                        ];
+                    }
 
                     $item->update([
                         'stock_movement_id' => $movement->id,
@@ -381,6 +399,8 @@ class StockOpnameController extends Controller
                     'opname_number' => $opname->opname_number,
                     'items_count' => $items->count(),
                     'adjusted_count' => $adjustedCount,
+                    'cost_basis_invalidated_count' => count($costBasisInvalidations),
+                    'cost_basis_invalidations' => $costBasisInvalidations,
                     'status' => 'FINALIZED',
                 ],
                 'created_at' => now(),

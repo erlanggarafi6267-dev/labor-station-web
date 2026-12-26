@@ -171,3 +171,26 @@ New transactions are completed only through the Owner-only inventory completion 
 The legacy transaction stock-usage endpoint remains available for historical completed transactions, but it rejects transactions that already have a new inventory-consumption record. The new completion endpoint likewise rejects transactions with a legacy stock-usage record. Mixed ledger states are blocked for manual reconciliation.
 
 Refund restoration follows the ledger that consumed the stock. New inventory usage restoration validates the original OUT movement, transaction link, quantity, and unit snapshot before creating an IN movement linked to the refund and original movement. A changed ingredient unit blocks refund finalization rather than restoring an amount in an ambiguous unit.
+## Inventory valuation and cost of goods sold
+
+Inventory valuation uses a moving weighted-average cost basis per ingredient and its current unit.
+
+- average_unit_cost is nullable. A null value means opening stock has no verified cost basis; it is not treated as zero-cost stock.
+- The Owner may establish or reconcile the opening cost basis through the Owner-only inventory cost endpoint. A nonblank reason is mandatory and the before/after cost basis is written to the audit log. This action never changes the stock quantity.
+- New stock receipts update the weighted average using the previous valued stock and the incoming receipt quantity and unit price. If opening stock is unvalued and still exists, the receipt does not invent a cost basis for the combined balance; the Owner must reconcile it.
+- Ingredient units cannot be changed after stock or related history exists. Unit conversion requires a separate controlled reconciliation; changing a unit label must never reinterpret historical quantities.
+
+All money calculations use integer cents and stock quantities use integer milli-units. Floating-point arithmetic is not used for weighted-average cost, line cost, inventory value, or COGS snapshots. Database and application limits are checked before writes; overflow aborts the surrounding transaction.
+
+At inventory completion, each usage row snapshots the average unit cost and calculated line cost in cents. Those snapshots are immutable historical COGS evidence and do not change when future receipts or cost-basis reconciliations update the current average.
+
+Refund restoration validates the original usage snapshot and source OUT movement, then restores the quantity at the original COGS snapshot and recalculates the remaining weighted average. Invalid, negative, partial, or mismatched snapshots block refund finalization for reconciliation.
+
+## Cost-data access boundary
+
+- Ingredient model serialization hides average_unit_cost by default.
+- Current inventory valuation and cost-basis mutation are Owner-only, with server-side role verification.
+- Recipe HPP estimates and inventory completion cost suggestions are Owner-only.
+- Purchase-order costs are returned only to Owner, purchasing managers, and approvers.
+- Receipt costs are returned only to Owner and users with stock-management permission; ordinary inventory viewers receive quantity and movement details without price fields.
+- UI role checks are presentation only. API authorization and response allowlists remain authoritative.

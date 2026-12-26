@@ -18,6 +18,16 @@ class GrabFoodPayoutController extends Controller
      */
     public function store(Request $request, string $id): JsonResponse
     {
+        // Owner-only accounting endpoint: deny before validation to avoid
+        // exposing accepted payout fields or their constraints to staff users.
+        $preflightActor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if ($preflightActor->role?->slug !== 'owner') {
+            abort(403, 'Hanya Owner yang dapat mencatat pencairan GrabFood.');
+        }
+
         $validated = $request->validate([
             'platform_deduction' => [
                 'required',

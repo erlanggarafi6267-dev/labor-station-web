@@ -52,6 +52,36 @@ class CategoryAuthorizationTest extends TestCase
         ]);
     }
 
+    public function test_controller_denies_category_create_before_validation_without_permission(): void
+    {
+        $staff = $this->createUser(
+            'category-validation-probe-create@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/owner/categories', [
+                'name' => '',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('categories', 0);
+    }
+
+    public function test_controller_denies_category_update_before_resource_lookup_without_permission(): void
+    {
+        $staff = $this->createUser(
+            'category-validation-probe-update@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->putJson('/api/owner/categories/999999', [
+                'name' => '',
+            ])
+            ->assertForbidden();
+    }
+
     public function test_controller_rechecks_category_permission_for_all_mutations(): void
     {
         $staff = $this->createUser(

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\Category;
 use App\Models\Ingredient;
 use App\Models\Permission;
@@ -80,6 +81,25 @@ class TransactionCreationSecurityTest extends TestCase
         ]);
 
         return $product;
+    }
+
+    public function test_controller_denies_transaction_create_before_validation_without_permission(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-create-validation-probe@example.com'
+        );
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'INVALID',
+                'items' => [],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
     }
 
     public function test_catalog_product_uses_database_price_not_client_price(): void

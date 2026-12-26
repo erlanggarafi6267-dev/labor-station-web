@@ -16,12 +16,16 @@ class TransactionIngredientUsage extends Model
         'stock_movement_id',
         'quantity',
         'unit_snapshot',
+        'unit_cost_snapshot_cents',
+        'line_cost_snapshot_cents',
     ];
 
     protected function casts(): array
     {
         return [
             'quantity' => 'decimal:3',
+            'unit_cost_snapshot_cents' => 'integer',
+            'line_cost_snapshot_cents' => 'integer',
         ];
     }
 

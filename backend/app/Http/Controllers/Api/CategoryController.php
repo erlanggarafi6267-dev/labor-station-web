@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +80,8 @@ class CategoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $validated = $request->validate([
             'name' => [
                 'required',
@@ -133,6 +136,8 @@ class CategoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
+        $this->authorizeCategoryAccess($request);
+
         $category = Category::findOrFail($id);
 
         $validated = $request->validate([
@@ -245,6 +250,22 @@ class CategoryController extends Controller
     /**
      * Lock aktor dan recheck permission di dalam transaksi mutasi.
      */
+    /**
+     * Check current persisted permission before validation or resource lookup.
+     */
+    private function authorizeCategoryAccess(Request $request): void
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if (!$actor->hasPermission('category.manage')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengelola kategori.'
+            );
+        }
+    }
+
     private function lockAuthorizedActor(Request $request): User
     {
         $actor = User::query()
