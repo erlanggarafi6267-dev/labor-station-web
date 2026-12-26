@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
+use App\Models\AuditLog;
 use App\Models\Product;
 use App\Models\ProductPrice;
 use Illuminate\Support\Facades\DB;
@@ -73,7 +74,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
     public function index(Request $request): JsonResponse
     {
         $transactions = Transaction::query()
-            ->with(['items', 'payment'])
+            ->with(['items', 'payment:id,transaction_id,method,reference_number,paid_at', 'user:id,name'])
             ->when(
                 $request->filled('sales_channel'),
                 fn ($query) => $query->where(
@@ -122,9 +123,9 @@ public function updateStatus(Request $request, string $id): JsonResponse
     public function show(string $id): JsonResponse
     {
         $transaction = Transaction::with([
-            'items.product',
-            'payment',
-            'user',
+            'items.product:id,name',
+            'payment:id,transaction_id,method,reference_number,paid_at',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
@@ -402,14 +403,28 @@ public function updateStatus(Request $request, string $id): JsonResponse
              */
             $transaction->items()->createMany($preparedItems);
 
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'TRANSACTION_CREATED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'sales_channel' => $transaction->sales_channel,
+                    'item_count' => count($preparedItems),
+                    'total' => $transaction->total,
+                ],
+                'created_at' => now(),
+            ]);
+
             return $transaction;
         });
 
         return response()->json([
             'message' => 'Transaksi berhasil dibuat.',
             'data' => $transaction->load([
-                'items.product',
-                'payment',
+                'items.product:id,name',
+                'payment:id,transaction_id,method,reference_number,paid_at',
             ]),
         ], 201);
     }

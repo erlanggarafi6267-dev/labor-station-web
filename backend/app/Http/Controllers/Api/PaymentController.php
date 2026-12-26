@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
+use App\Models\AuditLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +116,19 @@ class PaymentController extends Controller
                 'payment_status' => 'PAID',
             ]);
 
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'PAYMENT_RECORDED',
+                'entity_type' => 'TRANSACTION',
+                'entity_id' => $transaction->id,
+                'metadata' => [
+                    'invoice_number' => $transaction->invoice_number,
+                    'method' => $validated['method'],
+                    'amount' => (int) $transaction->total,
+                ],
+                'created_at' => now(),
+            ]);
+
             return $transaction;
         });
 
@@ -122,8 +136,8 @@ class PaymentController extends Controller
             'message' => 'Pembayaran berhasil dicatat.',
             'data' => $transaction->load([
                 'items',
-                'payment',
-                'user',
+                'payment:id,transaction_id,method,reference_number,paid_at',
+                'user:id,name',
             ]),
         ], 201);
     }
