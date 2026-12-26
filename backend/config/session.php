@@ -17,7 +17,12 @@ $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 if (env('APP_ENV') === 'production') {
     if (!$sessionSecure || !$sessionHttpOnly || !$sessionEncrypt) {
         throw new \RuntimeException(
-            'Production sessions require Secure, HttpOnly, and encrypted session cookies.'
+            sprintf(
+                'Production sessions require Secure, HttpOnly, and encrypted session cookies (secure=%s, http_only=%s, encrypt=%s).',
+                $sessionSecure ? 'true' : 'false',
+                $sessionHttpOnly ? 'true' : 'false',
+                $sessionEncrypt ? 'true' : 'false'
+            )
         );
     }
 
