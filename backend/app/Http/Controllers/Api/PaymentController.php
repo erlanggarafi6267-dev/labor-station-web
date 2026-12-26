@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Promotion;
+use App\Models\PromotionRedemption;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -147,6 +149,78 @@ class PaymentController extends Controller
                 $changeAmount = $cashReceived - $total;
             }
 
+            if ($transaction->promotion_id !== null) {
+                $redemption = PromotionRedemption::query()
+                    ->where('transaction_id', $transaction->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$redemption || $redemption->status !== 'RESERVED') {
+                    throw ValidationException::withMessages([
+                        'promotion_code' => [
+                            'Reservasi promosi untuk transaksi ini tidak valid atau sudah digunakan.',
+                        ],
+                    ]);
+                }
+
+                $now = now();
+
+                // An active reservation is honored even if the promotion is
+                // edited or reaches its end time while the cashier is paying.
+                // If the reservation expired, revalidate availability first.
+                if (
+                    $redemption->reserved_until === null
+                    || $redemption->reserved_until->lte($now)
+                ) {
+                    $promotion = Promotion::query()
+                        ->lockForUpdate()
+                        ->findOrFail($transaction->promotion_id);
+
+                    if (
+                        !$promotion->is_active
+                        || $now->lt($promotion->starts_at)
+                        || ($promotion->ends_at && $now->gt($promotion->ends_at))
+                    ) {
+                        throw ValidationException::withMessages([
+                            'promotion_code' => [
+                                'Reservasi promosi telah kedaluwarsa dan kode tidak lagi berlaku.',
+                            ],
+                        ]);
+                    }
+
+                    $activeUsageCount = PromotionRedemption::query()
+                        ->where('promotion_id', $promotion->id)
+                        ->where('id', '!=', $redemption->id)
+                        ->where(function ($usageQuery) use ($now) {
+                            $usageQuery
+                                ->where('status', 'REDEEMED')
+                                ->orWhere(function ($reservedQuery) use ($now) {
+                                    $reservedQuery
+                                        ->where('status', 'RESERVED')
+                                        ->where('reserved_until', '>', $now);
+                                });
+                        })
+                        ->count();
+
+                    if (
+                        $promotion->usage_limit !== null
+                        && $activeUsageCount >= (int) $promotion->usage_limit
+                    ) {
+                        throw ValidationException::withMessages([
+                            'promotion_code' => [
+                                'Kuota promosi sudah digunakan oleh transaksi lain.',
+                            ],
+                        ]);
+                    }
+                }
+
+                $redemption->update([
+                    'status' => 'REDEEMED',
+                    'reserved_until' => null,
+                    'redeemed_at' => $now,
+                ]);
+            }
+
             $payment = $transaction->payment()->create([
                 'verified_by' => $actor->id,
                 'method' => $validated['method'],
@@ -173,6 +247,9 @@ class PaymentController extends Controller
                     'amount' => $payment->amount,
                     'cash_received' => $payment->cash_received,
                     'change_amount' => $payment->change_amount,
+                    'promotion_id' => $transaction->promotion_id,
+                    'promotion_code' => $transaction->promotion_code_snapshot,
+                    'discount' => $transaction->discount,
                 ],
                 'created_at' => now(),
             ]);

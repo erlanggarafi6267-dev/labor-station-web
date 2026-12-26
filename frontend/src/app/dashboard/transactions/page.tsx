@@ -63,6 +63,7 @@ type Transaction = {
   payment_status: string;
   subtotal: number;
   discount: number;
+  promotion_code_snapshot?: string | null;
   total: number;
   notes: string | null;
   created_at: string;
@@ -123,6 +124,7 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState("");
 
   const [customerName, setCustomerName] = useState("");
+  const [promotionCode, setPromotionCode] = useState("");
   const [notes, setNotes] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -358,6 +360,7 @@ export default function TransactionsPage() {
         method: "POST",
         body: JSON.stringify({
           customer_name: customerName.trim() || null,
+          promotion_code: promotionCode.trim() || null,
           sales_channel: channel,
           notes: notes.trim() || null,
           items: cart.map((item) =>
@@ -505,6 +508,7 @@ export default function TransactionsPage() {
 
       setCart([]);
       setCustomerName("");
+      setPromotionCode("");
       setNotes("");
       setManualName("");
       setManualPrice("");
@@ -637,6 +641,7 @@ export default function TransactionsPage() {
         <div class="divider"></div>
         <div class="line"><span>Subtotal</span><span>${rupiah(receipt.subtotal)}</span></div>
         <div class="line"><span>Diskon</span><span>${rupiah(receipt.discount)}</span></div>
+        ${receipt.promotion_code_snapshot ? `<div class="line"><span>Promo</span><span>${escapeHtml(receipt.promotion_code_snapshot)}</span></div>` : ""}
         <div class="line total"><span>TOTAL</span><span>${rupiah(receipt.total)}</span></div>
 
         <div class="divider"></div>
@@ -742,11 +747,19 @@ export default function TransactionsPage() {
             <h1 className="text-xl font-bold">Transaksi Kasir</h1>
           </div>
 
-          <div className="sm:text-right">
+          <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+            <a
+              href="/dashboard/promotions"
+              className="rounded-xl border border-[#dfc7b0] bg-white px-4 py-2.5 text-sm font-semibold text-[#69452d] hover:bg-[#f5eee5]"
+            >
+              Promosi
+            </a>
+            <div className="sm:text-right">
             <p className="font-semibold">LABOR_STATION</p>
             <p className="text-xs text-[#a47b5d]">
               Coffee Station Management
             </p>
+            </div>
           </div>
         </div>
       </header>
@@ -964,6 +977,24 @@ export default function TransactionsPage() {
 
             <div className="mt-4">
               <label className="mb-2 block text-xs font-semibold text-[#8c6b51]">
+                Kode Promosi (Opsional)
+              </label>
+              <input
+                value={promotionCode}
+                onChange={(event) => setPromotionCode(event.target.value.toUpperCase())}
+                disabled={Boolean(pendingTransaction)}
+                maxLength={32}
+                autoCapitalize="characters"
+                placeholder="Contoh: HEMAT10"
+                className="w-full rounded-xl border border-[#e4d1bd] px-3 py-3 text-sm uppercase"
+              />
+              <p className="mt-1 text-[11px] leading-4 text-[#98785e]">
+                Diskon dan kelayakan kode dihitung ulang oleh server saat pesanan disimpan.
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <label className="mb-2 block text-xs font-semibold text-[#8c6b51]">
                 Catatan Pesanan
               </label>
               <textarea
@@ -1118,6 +1149,11 @@ export default function TransactionsPage() {
               <p className="text-xs text-[#98785e]">
                 Total yang harus dibayar
               </p>
+              {pendingTransaction.promotion_code_snapshot && (
+                <p className="text-xs font-bold text-emerald-800">
+                  Promo {pendingTransaction.promotion_code_snapshot} · Diskon {rupiah(pendingTransaction.discount)}
+                </p>
+              )}
               <p className="mt-1 text-2xl font-extrabold text-[#4b2d1c]">
                 {rupiah(paymentTotal)}
               </p>
@@ -1332,6 +1368,12 @@ export default function TransactionsPage() {
                     <span>Diskon</span>
                     <span>{rupiah(receipt.discount)}</span>
                   </div>
+                  {receipt.promotion_code_snapshot && (
+                    <div className="flex justify-between text-emerald-800">
+                      <span>Kode Promo</span>
+                      <span className="font-bold">{receipt.promotion_code_snapshot}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between pt-2 text-sm font-extrabold">
                     <span>TOTAL</span>
                     <span>{rupiah(receipt.total)}</span>

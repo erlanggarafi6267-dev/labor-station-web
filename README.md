@@ -79,6 +79,7 @@ labor-station/
 | Preparation Options | Support Hot and Iced options for eligible drinks |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
+| Promotions & Discounts | Server-calculated promo codes, discount rules, usage limits, and redemption reservations |
 
 *Features and implementation details may evolve during development.*
 
@@ -212,6 +213,7 @@ Technical documentation is available in the `documentation/` directory and opera
 - API Documentation
 - User Roles and Permissions
 - Transaction Flow
+- Promotions & Discounts (`documentation/PROMOTIONS_AND_DISCOUNTS.md`)
 - Production Operations & Release Gate (`backend/OPERATIONS.md`)
 
 ## Security

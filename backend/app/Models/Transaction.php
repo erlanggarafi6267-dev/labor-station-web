@@ -18,6 +18,8 @@ class Transaction extends Model
         'payment_status',
         'subtotal',
         'discount',
+        'promotion_id',
+        'promotion_code_snapshot',
         'total',
         'notes',
         'completed_at',
@@ -57,6 +59,16 @@ class Transaction extends Model
     public function payment(): HasOne
     {
         return $this->hasOne(Payment::class);
+    }
+
+    public function promotion(): BelongsTo
+    {
+        return $this->belongsTo(Promotion::class);
+    }
+
+    public function promotionRedemption(): HasOne
+    {
+        return $this->hasOne(PromotionRedemption::class);
     }
 
     public function refund(): HasOne

@@ -36,6 +36,9 @@ class PermissionSeeder extends Seeder
             ['name' => 'Melihat Inventaris', 'slug' => 'inventory.view'],
             ['name' => 'Mengelola Data Bahan Baku', 'slug' => 'inventory.manage'],
             ['name' => 'Mengelola Pergerakan Stok', 'slug' => 'inventory.stock.manage'],
+
+            ['name' => 'Melihat Promosi', 'slug' => 'promotion.view'],
+            ['name' => 'Mengelola Promosi', 'slug' => 'promotion.manage'],
         ];
 
         foreach ($permissions as $permission) {

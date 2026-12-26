@@ -67,6 +67,14 @@ class User extends Authenticatable
             return false;
         }
 
+        // Promotion managers can inspect the rules they administer.
+        if (
+            $permission === 'promotion.view'
+            && $this->permissions()->where('slug', 'promotion.manage')->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)

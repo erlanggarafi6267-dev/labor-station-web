@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Promotion;
+use App\Models\PromotionRedemption;
 use App\Models\Transaction;
 use App\Models\Product;
 use App\Models\ProductPrice;
@@ -37,6 +39,16 @@ class TransactionController extends Controller
             ->with('role')
             ->findOrFail((int) $request->user()->id);
         $isOwner = $actor->role?->slug === 'owner';
+
+        $promotionCode = $request->input('promotion_code');
+        if (is_string($promotionCode)) {
+            $normalizedPromotionCode = mb_strtoupper(trim($promotionCode));
+            $request->merge([
+                'promotion_code' => $normalizedPromotionCode !== ''
+                    ? $normalizedPromotionCode
+                    : null,
+            ]);
+        }
 
         $validated = $request->validate([
             'sales_channel' => [
@@ -203,6 +215,21 @@ class TransactionController extends Controller
          * Maksimal 100 baris item per transaksi.
          */
         $validated = $request->validate([
+            'promotion_code' => [
+                'nullable',
+                'string',
+                'min:3',
+                'max:32',
+                function ($attribute, $value, $fail) {
+                    if (
+                        $value !== null
+                        && !preg_match('/^[A-Z0-9_-]+$/D', trim(mb_strtoupper($value)))
+                    ) {
+                        $fail('Kode promosi hanya boleh berisi huruf kapital, angka, underscore, dan tanda hubung.');
+                    }
+                },
+            ],
+
             'customer_name' => [
                 'nullable',
                 'string',
@@ -267,6 +294,12 @@ class TransactionController extends Controller
             ],
         ]);
 
+        if (isset($validated['promotion_code'])) {
+            $validated['promotion_code'] = mb_strtoupper(
+                trim($validated['promotion_code'])
+            );
+        }
+
         /*
          * Seluruh proses transaksi berada di dalam database
          * transaction agar data tidak tersimpan setengah jalan.
@@ -288,6 +321,13 @@ class TransactionController extends Controller
 
             if (!$actor->hasPermission('transaction.create')) {
                 abort(403, 'Kamu tidak memiliki izin untuk membuat transaksi.');
+            }
+
+            if (
+                !empty($validated['promotion_code'])
+                && !$actor->hasPermission('promotion.view')
+            ) {
+                abort(403, 'Kamu tidak memiliki izin untuk menggunakan kode promosi.');
             }
 
             $subtotal = 0;
@@ -481,6 +521,96 @@ class TransactionController extends Controller
                 ];
             }
 
+            $promotion = null;
+            $promotionCodeSnapshot = null;
+            $discount = 0;
+            $total = $subtotal;
+
+            if (!empty($validated['promotion_code'])) {
+                $promotion = Promotion::query()
+                    ->where('code', $validated['promotion_code'])
+                    ->lockForUpdate()
+                    ->first();
+
+                $now = now();
+
+                if (
+                    !$promotion
+                    || !$promotion->is_active
+                    || $now->lt($promotion->starts_at)
+                    || ($promotion->ends_at && $now->gt($promotion->ends_at))
+                ) {
+                    throw ValidationException::withMessages([
+                        'promotion_code' => [
+                            'Kode promosi tidak valid atau sedang tidak berlaku.',
+                        ],
+                    ]);
+                }
+
+                if ($subtotal < (int) $promotion->min_order_amount) {
+                    throw ValidationException::withMessages([
+                        'promotion_code' => [
+                            'Subtotal belum memenuhi minimum pembelian promosi ini.',
+                        ],
+                    ]);
+                }
+
+                if (
+                    $promotion->usage_limit !== null
+                    && PromotionRedemption::query()
+                        ->where('promotion_id', $promotion->id)
+                        ->where(function ($query) use ($now) {
+                            $query
+                                ->where('status', 'REDEEMED')
+                                ->orWhere(function ($reservedQuery) use ($now) {
+                                    $reservedQuery
+                                        ->where('status', 'RESERVED')
+                                        ->where('reserved_until', '>', $now);
+                                });
+                        })
+                        ->count() >= (int) $promotion->usage_limit
+                ) {
+                    throw ValidationException::withMessages([
+                        'promotion_code' => [
+                            'Kuota penggunaan promosi sudah habis.',
+                        ],
+                    ]);
+                }
+
+                if ($promotion->discount_type === 'PERCENTAGE') {
+                    $percentage = (int) $promotion->discount_value;
+
+                    // Integer arithmetic avoids overflowing subtotal * percentage.
+                    $discount = intdiv($subtotal, 100) * $percentage
+                        + intdiv(($subtotal % 100) * $percentage, 100);
+
+                    if ($promotion->max_discount !== null) {
+                        $discount = min(
+                            $discount,
+                            (int) $promotion->max_discount
+                        );
+                    }
+                } else {
+                    $discount = min(
+                        $subtotal,
+                        (int) $promotion->discount_value
+                    );
+                }
+
+                // Payment requires a positive payable total; a promo cannot
+                // reduce the transaction to zero.
+                if ($discount <= 0 || $discount >= $subtotal) {
+                    throw ValidationException::withMessages([
+                        'promotion_code' => [
+                            'Nilai diskon harus lebih kecil dari subtotal transaksi.',
+                        ],
+                    ]);
+                }
+
+                $total = $subtotal - $discount;
+                $promotionCodeSnapshot = $promotion->code;
+            }
+
             /*
              * BUAT TRANSAKSI
              */
@@ -513,8 +643,10 @@ class TransactionController extends Controller
                 'payment_status' => 'UNPAID',
 
                 'subtotal' => $subtotal,
-                'discount' => 0,
-                'total' => $subtotal,
+                'promotion_id' => $promotion?->id,
+                'promotion_code_snapshot' => $promotionCodeSnapshot,
+                'discount' => $discount,
+                'total' => $total,
 
                 'notes' => $validated['notes'] ?? null,
             ]);
@@ -523,6 +655,19 @@ class TransactionController extends Controller
              * SIMPAN SEMUA ITEM
              */
             $transaction->items()->createMany($preparedItems);
+
+            if ($promotion) {
+                PromotionRedemption::create([
+                    'promotion_id' => $promotion->id,
+                    'transaction_id' => $transaction->id,
+                    'user_id' => $actor->id,
+                    'code_snapshot' => $promotionCodeSnapshot,
+                    'discount_amount' => $discount,
+                    'status' => 'RESERVED',
+                    'reserved_until' => now()->addMinutes(15),
+                    'redeemed_at' => null,
+                ]);
+            }
 
             AuditLog::create([
                 'user_id' => $actor->id,
@@ -533,6 +678,9 @@ class TransactionController extends Controller
                     'invoice_number' => $transaction->invoice_number,
                     'sales_channel' => $transaction->sales_channel,
                     'total' => $transaction->total,
+                    'promotion_id' => $transaction->promotion_id,
+                    'promotion_code' => $transaction->promotion_code_snapshot,
+                    'discount' => $transaction->discount,
                     'item_count' => count($preparedItems),
                 ],
                 'created_at' => now(),

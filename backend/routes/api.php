@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\TransactionController;
+use App\Http\Controllers\Api\PromotionController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\RefundController;
 use App\Http\Controllers\Api\OrderStatusController;
@@ -142,6 +143,28 @@ Route::middleware('auth:sanctum')->group(function () {
 
             Route::delete('/{id}', [CategoryController::class, 'destroy']);
         });
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | PROMOTION MANAGEMENT
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/promotions', [PromotionController::class, 'index'])
+        ->middleware('permission:promotion.view');
+
+    Route::post('/promotions', [PromotionController::class, 'store'])
+        ->middleware('permission:promotion.manage');
+
+    Route::get('/promotions/{id}', [PromotionController::class, 'show'])
+        ->middleware('permission:promotion.view');
+
+    Route::put('/promotions/{id}', [PromotionController::class, 'update'])
+        ->middleware('permission:promotion.manage');
+
+    Route::patch('/promotions/{id}/status', [PromotionController::class, 'updateStatus'])
+        ->middleware('permission:promotion.manage');
 
 
     /*
