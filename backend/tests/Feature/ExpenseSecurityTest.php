@@ -114,6 +114,32 @@ class ExpenseSecurityTest extends TestCase
             50000,
             $audit->metadata['after']['amount']
         );
+
+        $this->assertEqualsCanonicalizing(
+            [
+                'id',
+                'expense_category_id',
+                'category',
+                'user',
+                'description',
+                'amount',
+                'expense_date',
+                'notes',
+                'created_at',
+                'updated_at',
+            ],
+            array_keys($response->json('data'))
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name'],
+            array_keys($response->json('data.category'))
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name'],
+            array_keys($response->json('data.user'))
+        );
+        $this->assertArrayNotHasKey('user_id', $response->json('data'));
+        $this->assertArrayNotHasKey('slug', $response->json('data.category'));
     }
 
     public function test_owner_can_update_expense_and_audit_before_after(): void
@@ -509,4 +535,39 @@ class ExpenseSecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+
+    public function test_expense_reads_and_mutations_authorize_before_validation_or_lookup(): void
+    {
+        $staff = $this->createUser(
+            'expense-preflight-viewer@example.com',
+            'Staff',
+            'staff'
+        );
+
+        $middlewareFree = $this
+            ->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum');
+
+        $middlewareFree->getJson('/api/expenses?category_id=99999999')
+            ->assertForbidden();
+
+        $middlewareFree->getJson('/api/expenses/99999999')
+            ->assertForbidden();
+
+        $middlewareFree->postJson('/api/expenses', [
+            'expense_category_id' => 99999999,
+            'description' => '',
+            'amount' => 0,
+            'expense_date' => 'not-a-date',
+        ])->assertForbidden();
+
+        $middlewareFree->putJson('/api/expenses/99999999', [
+            'expense_category_id' => 99999999,
+            'amount' => 0,
+        ])->assertForbidden();
+
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
