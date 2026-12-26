@@ -14,6 +14,18 @@ use Laravel\Sanctum\PersonalAccessToken;
 class AuthController extends Controller
 {
     /**
+     * Create a stable, keyed identifier without persisting a raw email address.
+     */
+    private function emailFingerprint(string $email): string
+    {
+        return hash_hmac(
+            'sha256',
+            mb_strtolower(trim($email)),
+            (string) config('app.key')
+        );
+    }
+
+    /**
      * Menyimpan catatan aktivitas autentikasi.
      */
     private function writeAuditLog(
