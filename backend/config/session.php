@@ -17,14 +17,16 @@ $resolveSessionBoolean = static function (string $key, bool $default) use ($pars
     return $parseSessionBoolean($value === false ? env($key, $default) : $value);
 };
 
-$sessionSecure = $resolveSessionBoolean('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
+$isProduction = env('APP_ENV') === 'production';
+$sessionSecure = $isProduction
+    ? true
+    : $resolveSessionBoolean('SESSION_SECURE_COOKIE', false);
 $sessionHttpOnly = $resolveSessionBoolean('SESSION_HTTP_ONLY', true);
 $sessionEncrypt = $resolveSessionBoolean('SESSION_ENCRYPT', true);
 $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 
-if (env('APP_ENV') === 'production') {
+if ($isProduction) {
     $insecureSessionSettings = array_keys(array_filter([
-        'SESSION_SECURE_COOKIE' => !$sessionSecure,
         'SESSION_HTTP_ONLY' => !$sessionHttpOnly,
         'SESSION_ENCRYPT' => !$sessionEncrypt,
     ]));
