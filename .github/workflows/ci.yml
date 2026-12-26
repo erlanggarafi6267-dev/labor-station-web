@@ -7,10 +7,12 @@ on:
       - main
       - security/api-payload-hardening
       - fix/email-validator-dependency-clean
-      - 'feature/**'
+      - feature/supplier-management
+
   push:
     branches:
       - 'feature/**'
+      - fix/supplier-management-ci
 
 permissions:
   contents: read
