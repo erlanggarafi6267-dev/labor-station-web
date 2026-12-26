@@ -67,6 +67,15 @@ class User extends Authenticatable
             return false;
         }
 
+        // Managing a cashier shift necessarily includes reading its own
+        // shift and ledger; the inverse is deliberately not true.
+        if (
+            $permission === 'cashier_shift.view'
+            && $this->permissions()->where('slug', 'cashier_shift.manage')->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)

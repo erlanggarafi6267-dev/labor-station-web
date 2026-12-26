@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CashierShift;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Product;
@@ -27,6 +28,14 @@ class PosLifecycleFeatureTest extends TestCase
             'email' => 'pos-lifecycle@example.com',
             'password' => 'TestPassword2026!',
             'role_id' => $role->id,
+        ]);
+
+        CashierShift::create([
+            'user_id' => $cashier->id,
+            'opened_by' => $cashier->id,
+            'status' => 'OPEN',
+            'opening_cash' => 100000,
+            'opened_at' => now(),
         ]);
 
         foreach ([

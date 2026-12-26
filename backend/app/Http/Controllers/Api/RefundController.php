@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\CashierShift;
+use App\Models\CashDrawerMovement;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use App\Models\Transaction;
@@ -116,12 +118,48 @@ class RefundController extends Controller
                 ]);
             }
 
+            $cashierShift = CashierShift::query()
+                ->where('user_id', $actor->id)
+                ->where('status', 'OPEN')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$cashierShift) {
+                throw ValidationException::withMessages([
+                    'shift' => [
+                        'Buka shift kasir terlebih dahulu sebelum memproses refund tunai.',
+                    ],
+                ]);
+            }
+
+            $availableCash = \App\Support\CashDrawerBalance::calculate($cashierShift);
+            if ($amount > $availableCash) {
+                throw ValidationException::withMessages([
+                    'cash' => [
+                        'Saldo kas laci tidak mencukupi untuk membayar refund tunai.',
+                    ],
+                ]);
+            }
+
+            $refundedAt = now();
+
             $refund = $transaction->refund()->create([
                 'processed_by' => $actor->id,
+                'cashier_shift_id' => $cashierShift->id,
                 'amount' => $amount,
                 'method' => 'CASH',
                 'reason' => $reason,
-                'refunded_at' => now(),
+                'refunded_at' => $refundedAt,
+            ]);
+
+            CashDrawerMovement::create([
+                'cashier_shift_id' => $cashierShift->id,
+                'user_id' => $actor->id,
+                'refund_id' => $refund->id,
+                'type' => 'OUT',
+                'amount' => $amount,
+                'reason' => 'Refund tunai invoice ' . $transaction->invoice_number,
+                'movement_at' => $refundedAt,
             ]);
 
             $transaction->update([
@@ -233,6 +271,7 @@ class RefundController extends Controller
                 'entity_id' => $transaction->id,
                 'metadata' => [
                     'refund_id' => $refund->id,
+                    'cashier_shift_id' => $cashierShift->id,
                     'invoice_number' => $transaction->invoice_number,
                     'amount' => $amount,
                     'method' => 'CASH',

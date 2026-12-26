@@ -139,3 +139,21 @@ Pemilik memiliki akses khusus melalui middleware `role:owner`.
 - `{id}` merupakan parameter identitas data yang dituju.
 - Dokumentasi ini merangkum endpoint dan middleware berdasarkan definisi route backend.
 - Format request, response, validasi, dan contoh payload perlu disesuaikan dengan implementasi masing-masing controller sebelum dijadikan kontrak API final.
+## 12. Cashier Shift & Cash Drawer API
+
+Seluruh endpoint membutuhkan autentikasi Sanctum. Pengguna dengan permission `cashier_shift.manage` juga dapat membaca shift dan ledger miliknya sendiri.
+
+| Method | Endpoint | Middleware | Keterangan |
+|---|---|---|---|
+| GET | `/cashier-shifts/current` | `auth:sanctum`, `cashier_shift.view` | Melihat shift aktif milik pengguna |
+| GET | `/cashier-shifts` | `auth:sanctum`, `cashier_shift.view` | Melihat riwayat shift; Owner dapat melihat semua kasir |
+| GET | `/cashier-shifts/{id}` | `auth:sanctum`, `cashier_shift.view` | Melihat detail shift, pembayaran tunai, dan pergerakan kas |
+| POST | `/cashier-shifts/open` | `auth:sanctum`, `cashier_shift.manage` | Membuka shift dengan modal awal |
+| POST | `/cashier-shifts/{id}/close` | `auth:sanctum`, `cashier_shift.manage` | Menutup shift dan menyimpan rekonsiliasi |
+| POST | `/cashier-shifts/{id}/movements` | `auth:sanctum`, `cashier_shift.manage` | Mencatat kas masuk/keluar |
+
+Pembayaran dengan metode `CASH` wajib terhubung ke shift aktif. Refund offline dibayarkan tunai dan dicatat sebagai kas keluar pada shift aktif yang memprosesnya. Kas keluar ditolak apabila saldo laci tidak mencukupi.
+
+Pergerakan kas manual mewajibkan `idempotency_key` UUID. Retry dengan key dan payload yang sama mengembalikan entry yang sudah ada; key yang sama dengan payload berbeda menghasilkan HTTP 409.
+
+Rumus saldo: modal awal + pembayaran tunai + kas masuk - kas keluar. Selisih penutupan adalah uang fisik hasil hitung dikurangi saldo sistem. Detail alur dan aturan integritas tersedia di [Cashier Shift Workflow](CASHIER_SHIFT_WORKFLOW.md).
