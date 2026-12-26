@@ -259,8 +259,8 @@ class SupplierSecurityTest extends TestCase
     {
         $manager = $this->createUser('supplier-receipt-manager@example.com', [
             'supplier.manage',
-            'inventory.stock.manage',
             'inventory.view',
+            'inventory.stock.manage',
         ]);
 
         $supplier = Supplier::create([
