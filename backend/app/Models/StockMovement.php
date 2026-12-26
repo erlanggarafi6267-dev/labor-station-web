@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class StockMovement extends Model
 {
@@ -54,5 +55,15 @@ class StockMovement extends Model
     public function reversedMovement(): BelongsTo
     {
         return $this->belongsTo(self::class, 'reverses_movement_id');
+    }
+
+    public function transactionUsage(): HasOne
+    {
+        return $this->hasOne(TransactionIngredientUsage::class, 'stock_movement_id');
+    }
+
+    public function transactionRestoration(): HasOne
+    {
+        return $this->hasOne(TransactionIngredientRestoration::class, 'stock_movement_id');
     }
 }

@@ -68,4 +68,14 @@ class Transaction extends Model
     {
         return $this->hasOne(TransactionStockUsage::class);
     }
+
+    public function inventoryConsumption(): HasOne
+    {
+        return $this->hasOne(TransactionInventoryConsumption::class);
+    }
+
+    public function inventoryRestoration(): HasOne
+    {
+        return $this->hasOne(TransactionInventoryRestoration::class);
+    }
 }
