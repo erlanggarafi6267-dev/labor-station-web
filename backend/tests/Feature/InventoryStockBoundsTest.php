@@ -483,4 +483,47 @@ class InventoryStockBoundsTest extends TestCase
     }
 
 
+
+    public function test_failed_central_audit_write_rolls_back_stock_and_movement_atomically(): void
+    {
+        $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'Audit Failure Rollback Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '10.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        AuditLog::creating(function (): void {
+            throw new \\RuntimeException('Simulated audit persistence failure.');
+        });
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'OUT',
+                'quantity' => '3.000',
+                'reason' => 'Must roll back when audit persistence fails',
+            ]);
+
+            $this->fail('Expected the audit persistence failure to abort the request.');
+        } catch (\\RuntimeException $exception) {
+            $this->assertSame(
+                'Simulated audit persistence failure.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.000',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
 }
