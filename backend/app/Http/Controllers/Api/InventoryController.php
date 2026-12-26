@@ -104,20 +104,23 @@ class InventoryController extends Controller
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
                 'unit' => trim($validated['unit']),
-                'current_stock' => $validated['current_stock'] ?? 0,
+                'current_stock' => $validated['current_stock'] ?? '0.000',
                 'minimum_stock' => $validated['minimum_stock'],
                 'is_active' => true,
             ]);
 
-            $initialStock = (float) ($validated['current_stock'] ?? 0);
+            $initialStockMilli = $this->toMilliUnits(
+                (string) ($validated['current_stock'] ?? '0.000')
+            );
+            $initialStock = $this->fromMilliUnits($initialStockMilli);
 
-            if ($initialStock > 0) {
+            if ($initialStockMilli > 0) {
                 $movement = StockMovement::create([
                     'ingredient_id' => $ingredient->id,
                     'user_id' => $request->user()->id,
                     'type' => 'IN',
                     'quantity' => $initialStock,
-                    'stock_before' => 0,
+                    'stock_before' => '0.000',
                     'stock_after' => $initialStock,
                     'reason' => 'Stok awal bahan baku',
                     'movement_at' => now(),
@@ -132,7 +135,7 @@ class InventoryController extends Controller
                         'movement_id' => $movement->id,
                         'type' => 'IN',
                         'quantity' => $initialStock,
-                        'stock_before' => 0,
+                        'stock_before' => '0.000',
                         'stock_after' => $initialStock,
                         'reason' => 'Stok awal bahan baku',
                     ],
@@ -148,8 +151,8 @@ class InventoryController extends Controller
                 'metadata' => [
                     'name' => $ingredient->name,
                     'unit' => $ingredient->unit,
-                    'current_stock' => (float) $ingredient->current_stock,
-                    'minimum_stock' => (float) $ingredient->minimum_stock,
+                    'current_stock' => (string) $ingredient->current_stock,
+                    'minimum_stock' => (string) $ingredient->minimum_stock,
                 ],
                 'created_at' => now(),
             ]);
@@ -201,7 +204,7 @@ class InventoryController extends Controller
             $before = [
                 'name' => $ingredient->name,
                 'unit' => $ingredient->unit,
-                'minimum_stock' => (float) $ingredient->minimum_stock,
+                'minimum_stock' => (string) $ingredient->minimum_stock,
                 'is_active' => (bool) $ingredient->is_active,
             ];
 
@@ -222,7 +225,7 @@ class InventoryController extends Controller
                     'after' => [
                         'name' => $ingredient->name,
                         'unit' => $ingredient->unit,
-                        'minimum_stock' => (float) $ingredient->minimum_stock,
+                        'minimum_stock' => (string) $ingredient->minimum_stock,
                         'is_active' => (bool) $ingredient->is_active,
                     ],
                 ],
@@ -260,7 +263,7 @@ class InventoryController extends Controller
                 'entity_id' => $ingredient->id,
                 'metadata' => [
                     'name' => $ingredient->name,
-                    'current_stock' => (float) $ingredient->current_stock,
+                    'current_stock' => (string) $ingredient->current_stock,
                 ],
                 'created_at' => now(),
             ]);
@@ -306,27 +309,36 @@ class InventoryController extends Controller
                 abort(422, 'Bahan baku tidak aktif.');
             }
 
-            $before = (float) $ingredient->current_stock;
-            $quantity = (float) $validated['quantity'];
+            // Use integer milli-units instead of binary floats so DECIMAL(14,3)
+            // remains exact even close to its maximum supported value.
+            $beforeMilli = $this->toMilliUnits((string) $ingredient->current_stock);
+            $quantityMilli = $this->toMilliUnits((string) $validated['quantity']);
+            $maximumStockMilli = 99999999999999;
 
             if ($validated['type'] === 'IN') {
-                $after = round($before + $quantity, 3);
+                if ($quantityMilli > $maximumStockMilli - $beforeMilli) {
+                    abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
+                }
+
+                $afterMilli = $beforeMilli + $quantityMilli;
             } elseif ($validated['type'] === 'OUT') {
-                if ($quantity > $before) {
+                if ($quantityMilli > $beforeMilli) {
                     abort(422, 'Stok tidak mencukupi untuk pengeluaran ini.');
                 }
 
-                $after = round($before - $quantity, 3);
+                $afterMilli = $beforeMilli - $quantityMilli;
             } else {
                 // Untuk ADJUSTMENT, quantity adalah stok akhir hasil hitung fisik.
-                $after = $quantity;
+                $afterMilli = $quantityMilli;
             }
 
-            // DECIMAL(14,3) maximum is 99,999,999,999.999.
-            // Reject before persistence to avoid a database overflow becoming HTTP 500.
-            if ($after > 99999999999.999) {
+            if ($afterMilli > $maximumStockMilli) {
                 abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
             }
+
+            $before = $this->fromMilliUnits($beforeMilli);
+            $quantity = $this->fromMilliUnits($quantityMilli);
+            $after = $this->fromMilliUnits($afterMilli);
 
             $ingredient->update([
                 'current_stock' => $after,
@@ -369,6 +381,36 @@ class InventoryController extends Controller
                 'user:id,name',
             ]),
         ], 201);
+    }
+
+    /**
+     * Convert a validated non-negative DECIMAL(14,3) value to exact milli-units.
+     */
+    private function toMilliUnits(string $value): int
+    {
+        $value = trim($value);
+
+        if (!preg_match('/^(?:0|[1-9][0-9]{0,10})(?:\\.([0-9]{1,3}))?$/D', $value, $matches)) {
+            abort(422, 'Format jumlah stok tidak valid.');
+        }
+
+        [$whole] = explode('.', $value, 2) + [1 => ''];
+        $fraction = str_pad($matches[1] ?? '', 3, '0');
+
+        return ((int) $whole * 1000) + (int) $fraction;
+    }
+
+    /**
+     * Format integer milli-units as a DECIMAL(14,3) string.
+     */
+    private function fromMilliUnits(int $value): string
+    {
+        return intdiv($value, 1000) . '.' . str_pad(
+            (string) ($value % 1000),
+            3,
+            '0',
+            STR_PAD_LEFT
+        );
     }
 
     /**
