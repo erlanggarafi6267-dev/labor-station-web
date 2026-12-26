@@ -15,9 +15,16 @@ $sessionEncrypt = $parseSessionBoolean(env('SESSION_ENCRYPT', true));
 $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 
 if (env('APP_ENV') === 'production') {
-    if (!$sessionSecure || !$sessionHttpOnly || !$sessionEncrypt) {
+    $insecureSessionSettings = array_keys(array_filter([
+        'SESSION_SECURE_COOKIE' => !$sessionSecure,
+        'SESSION_HTTP_ONLY' => !$sessionHttpOnly,
+        'SESSION_ENCRYPT' => !$sessionEncrypt,
+    ]));
+
+    if ($insecureSessionSettings !== []) {
         throw new \RuntimeException(
-            'Production sessions require Secure, HttpOnly, and encrypted session cookies.'
+            'Production sessions require Secure, HttpOnly, and encrypted session cookies. '
+            .'Invalid settings: '.implode(', ', $insecureSessionSettings).'.'
         );
     }
 
