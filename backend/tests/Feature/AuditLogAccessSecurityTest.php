@@ -118,4 +118,34 @@ class AuditLogAccessSecurityTest extends TestCase
             ->assertJsonPath('data.user', null);
     }
 
+
+    public function test_owner_audit_responses_use_explicit_allowlists(): void
+    {
+        $listResponse = $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/owner/audit-logs')
+            ->assertOk();
+        $listItem = $listResponse->json('data.data.0');
+
+        $expectedKeys = [
+            'id', 'actor_name', 'action', 'entity_type', 'entity_id',
+            'metadata', 'created_at', 'user',
+        ];
+        $this->assertEqualsCanonicalizing($expectedKeys, array_keys($listItem));
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'role'],
+            array_keys($listItem['user'])
+        );
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name', 'slug'],
+            array_keys($listItem['user']['role'])
+        );
+
+        $detail = $this->getJson('/api/owner/audit-logs/' . $this->auditLog->id)
+            ->assertOk()
+            ->json('data');
+        $this->assertEqualsCanonicalizing($expectedKeys, array_keys($detail));
+        $this->assertArrayNotHasKey('user_id', $detail);
+        $this->assertArrayNotHasKey('actor_user_id', $detail);
+    }
+
 }

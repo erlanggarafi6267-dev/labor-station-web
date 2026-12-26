@@ -10,6 +10,37 @@ use Illuminate\Http\Request;
 class ProductCatalogController extends Controller
 {
     /**
+     * Keep the POS catalog response independent from internal model attributes.
+     * @return array<string, mixed>
+     */
+    private function catalogProductPayload(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'category_id' => $product->category_id,
+            'name' => $product->name,
+            'slug' => $product->slug,
+            'sku' => $product->sku,
+            'description' => $product->description,
+            'image_path' => $product->image_path,
+            'temperature_options' => $product->temperature_options,
+            'offline_status' => $product->offline_status,
+            'grabfood_status' => $product->grabfood_status,
+            'is_active' => $product->is_active,
+            'category' => $product->category ? [
+                'id' => $product->category->id,
+                'name' => $product->category->name,
+                'slug' => $product->category->slug,
+            ] : null,
+            'prices' => $product->prices->map(fn ($price) => [
+                'id' => $price->id,
+                'sales_channel' => $price->sales_channel,
+                'price' => $price->price,
+            ])->values(),
+        ];
+    }
+
+    /**
      * Menampilkan katalog produk berdasarkan channel penjualan.
      */
     public function index(Request $request): JsonResponse
@@ -89,7 +120,9 @@ class ProductCatalogController extends Controller
             'data' => [
                 'sales_channel' => $channel,
                 'total' => $products->count(),
-                'products' => $products,
+                'products' => $products->map(
+                    fn (Product $product) => $this->catalogProductPayload($product)
+                )->values(),
             ],
         ]);
     }
