@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - 'audit/**'
       - security/rbac-permission-management
       - fix/email-validator-dependency-clean
       - 'integration/**'
