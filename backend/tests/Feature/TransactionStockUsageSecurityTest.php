@@ -143,13 +143,45 @@ class TransactionStockUsageSecurityTest extends TestCase
     }
 
 
+    /**
+     * Simulate a legacy/corrupt payment row while keeping the PostgreSQL
+     * consistency trigger enabled for the actual endpoint request.
+     */
+    private function forcePaymentMethodForDefensiveValidation(
+        int $transactionId,
+        string $method
+    ): void {
+        $isPostgres = DB::connection()->getDriverName() === 'pgsql';
+
+        if ($isPostgres) {
+            DB::statement(
+                'ALTER TABLE payments DISABLE TRIGGER payments_channel_method_consistency'
+            );
+        }
+
+        try {
+            DB::table('payments')
+                ->where('transaction_id', $transactionId)
+                ->update(['method' => $method]);
+        } finally {
+            if ($isPostgres) {
+                DB::statement(
+                    'ALTER TABLE payments ENABLE TRIGGER payments_channel_method_consistency'
+                );
+            }
+        }
+    }
+
     public function test_stock_usage_rejects_payment_method_incompatible_with_offline_channel(): void
     {
         $owner = $this->createUser('usage-wrong-payment-method@example.com');
         $transaction = $this->createPaidCompletedTransaction($owner);
         $ingredient = $this->createIngredient('Method Check Ingredient');
 
-        $transaction->payment()->update(['method' => 'GRAB_PLATFORM']);
+        $this->forcePaymentMethodForDefensiveValidation(
+            $transaction->id,
+            'GRAB_PLATFORM'
+        );
 
         $response = $this->actingAs($owner, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/stock-usage", [
@@ -387,9 +419,14 @@ class TransactionStockUsageSecurityTest extends TestCase
             ->where('type', 'OUT')
             ->value('id');
 
+        // Preserve the database's OUT accounting invariant while making
+        // the operational movement disagree with the transaction usage item.
         DB::table('stock_movements')
             ->where('id', $movementId)
-            ->update(['quantity' => '9.000']);
+            ->update([
+                'quantity' => '9.000',
+                'stock_after' => '91.000',
+            ]);
 
         $this->actingAs($owner, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/refund", [
