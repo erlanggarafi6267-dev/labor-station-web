@@ -1,8 +1,17 @@
 <?php
 
-$sessionSecure = (bool) env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
-$sessionHttpOnly = (bool) env('SESSION_HTTP_ONLY', true);
-$sessionEncrypt = (bool) env('SESSION_ENCRYPT', true);
+// Parse environment booleans explicitly: PHP casts the non-empty string "false" to true.
+$parseSessionBoolean = static function (mixed $value): bool {
+    if (is_bool($value)) {
+        return $value;
+    }
+
+    return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
+};
+
+$sessionSecure = $parseSessionBoolean(env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production'));
+$sessionHttpOnly = $parseSessionBoolean(env('SESSION_HTTP_ONLY', true));
+$sessionEncrypt = $parseSessionBoolean(env('SESSION_ENCRYPT', true));
 $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 
 if (env('APP_ENV') === 'production') {
