@@ -397,9 +397,9 @@ class InventoryStockBoundsTest extends TestCase
             'entity_id' => $ingredient->id,
             'metadata->movement_id' => $movementId,
             'metadata->type' => 'OUT',
-            'metadata->quantity' => 2.5,
-            'metadata->stock_before' => 10,
-            'metadata->stock_after' => 7.5,
+            'metadata->quantity' => '2.500',
+            'metadata->stock_before' => '10.000',
+            'metadata->stock_after' => '7.500',
         ]);
     }
 
@@ -463,8 +463,8 @@ class InventoryStockBoundsTest extends TestCase
             'action' => 'INVENTORY_UPDATED',
             'entity_type' => 'INGREDIENT',
             'entity_id' => $ingredient->id,
-            'metadata->before->minimum_stock' => 1,
-            'metadata->after->minimum_stock' => 2,
+            'metadata->before->minimum_stock' => '1.000',
+            'metadata->after->minimum_stock' => '2.000',
         ]);
 
         $this->deleteJson("/api/inventory/{$ingredient->id}")
@@ -523,6 +523,39 @@ class InventoryStockBoundsTest extends TestCase
         ]);
         $this->assertDatabaseCount('stock_movements', 0);
         $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+
+
+    public function test_stock_movement_preserves_milli_unit_precision_near_decimal_capacity(): void
+    {
+        $this->authenticateInventoryManager();
+
+        $ingredient = Ingredient::create([
+            'name' => 'High Precision Stock Ingredient',
+            'unit' => 'gram',
+            'current_stock' => '99999999999.000',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+
+        $this->postJson("/api/inventory/{$ingredient->id}/movements", [
+            'type' => 'IN',
+            'quantity' => '0.001',
+            'reason' => 'Precision-preserving receipt at high stock value',
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '99999999999.001',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'type' => 'IN',
+            'quantity' => '0.001',
+            'stock_before' => '99999999999.000',
+            'stock_after' => '99999999999.001',
+        ]);
     }
 
 
