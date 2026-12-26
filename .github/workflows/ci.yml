@@ -7,27 +7,11 @@ on:
       - main
       - security/api-payload-hardening
       - fix/email-validator-dependency-clean
-      - 'feature/**'
       - feature/supplier-management
-      - feature/offline-refund-module
-      - fix/supplier-management-ci
 
   push:
     branches:
       - 'feature/**'
-      - feature/offline-refund-module
-      - feature/supplier-management
-      - fix/supplier-management-ci
-
-  pull_request:
-    branches:
-      - security/rbac-permission-management
-      - main
-      - feature/supplier-management
-  push:
-    branches:
-      - feature/offline-refund-module
-      - feature/supplier-management
       - fix/supplier-management-ci
 
 permissions:
