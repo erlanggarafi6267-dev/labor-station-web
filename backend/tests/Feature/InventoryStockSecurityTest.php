@@ -425,4 +425,33 @@ class InventoryStockSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 1);
     }
 
+
+    public function test_stock_movement_responses_expose_only_allowlisted_fields(): void
+    {
+        $viewPermission = Permission::firstOrCreate(
+            ['slug' => 'inventory.view'],
+            ['name' => 'View Inventory']
+        );
+        $this->staff->permissions()->syncWithoutDetaching([$viewPermission->id]);
+
+        $this->actingAs($this->staff, 'sanctum')
+            ->withHeader('Idempotency-Key', '123e4567-e89b-42d3-a456-426614174019')
+            ->postJson('/api/inventory/' . $this->ingredient->id . '/movements', [
+                'type' => 'IN',
+                'quantity' => '1.000',
+                'reason' => 'Response allowlist test',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.ingredient.id', $this->ingredient->id)
+            ->assertJsonPath('data.user.id', $this->staff->id)
+            ->assertJsonMissingPath('data.ingredient_id')
+            ->assertJsonMissingPath('data.user_id');
+
+        $this->getJson('/api/inventory/movements')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.ingredient.name', 'Coffee Beans')
+            ->assertJsonMissingPath('data.data.0.ingredient_id')
+            ->assertJsonMissingPath('data.data.0.user_id');
+    }
+
 }

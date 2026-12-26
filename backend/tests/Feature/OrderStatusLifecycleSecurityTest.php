@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
@@ -171,4 +172,32 @@ class OrderStatusLifecycleSecurityTest extends TestCase
             'entity_id' => $transaction->id,
         ]);
     }
+
+    public function test_order_status_response_exposes_only_allowlisted_fields(): void
+    {
+        $transaction = $this->makeTransaction([
+            'payment_status' => 'PAID',
+        ]);
+
+        Payment::create([
+            'transaction_id' => $transaction->id,
+            'verified_by' => $this->owner->id,
+            'method' => 'CASH',
+            'amount' => 25000,
+            'reference_number' => 'INTERNAL-REF-123',
+            'paid_at' => now(),
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->patchJson('/api/transactions/' . $transaction->id . '/status', [
+                'order_status' => 'PREPARING',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $this->owner->id)
+            ->assertJsonPath('data.payment.method', 'CASH')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.payment.verified_by')
+            ->assertJsonMissingPath('data.payment.transaction_id');
+    }
+
 }
