@@ -7,6 +7,7 @@ on:
       - main
       - security/api-payload-hardening
       - fix/email-validator-dependency-clean
+      - 'feature/**'
   push:
     branches:
       - 'feature/**'
