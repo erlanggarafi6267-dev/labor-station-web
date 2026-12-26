@@ -674,4 +674,32 @@ class RefundSecurityTest extends TestCase
         ]);
     }
 
+
+    public function test_refund_response_exposes_only_public_refund_and_processor_fields(): void
+    {
+        $cashier = $this->createCashier('refund-response-allowlist@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+
+        $response = $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Customer requested a full refund.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.method', 'CASH')
+            ->assertJsonPath('data.processor.id', $cashier->id)
+            ->assertJsonPath('data.processor.name', $cashier->name);
+
+        $refund = $response->json('data');
+        $this->assertEqualsCanonicalizing([
+            'id', 'amount', 'method', 'reason', 'refunded_at', 'created_at', 'processor',
+        ], array_keys($refund));
+        $this->assertEqualsCanonicalizing(
+            ['id', 'name'],
+            array_keys($refund['processor'])
+        );
+        $this->assertArrayNotHasKey('transaction_id', $refund);
+        $this->assertArrayNotHasKey('processed_by', $refund);
+        $this->assertArrayNotHasKey('email', $refund['processor']);
+    }
+
 }
