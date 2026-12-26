@@ -373,4 +373,48 @@ class TransactionInputSecurityTest extends TestCase
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
+
+    public function test_transaction_responses_expose_only_allowlisted_fields(): void
+    {
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-ALLOWLIST-01',
+            'user_id' => $this->owner->id,
+            'customer_name' => 'Pelanggan Uji',
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 15000,
+            'discount' => 0,
+            'total' => 15000,
+        ]);
+
+        $this->actingAs($this->owner, 'sanctum')
+            ->getJson('/api/transactions')
+            ->assertOk()
+            ->assertJsonStructure([
+                'data' => [
+                    'data' => [[
+                        'id',
+                        'invoice_number',
+                        'sales_channel',
+                        'order_status',
+                        'payment_status',
+                        'items',
+                        'payment',
+                        'user' => ['id', 'name'],
+                    ]],
+                ],
+            ])
+            ->assertJsonMissingPath('data.data.0.user_id')
+            ->assertJsonMissingPath('data.data.0.user.email')
+            ->assertJsonMissingPath('data.data.0.user.password');
+
+        $this->getJson('/api/transactions/' . $transaction->id)
+            ->assertOk()
+            ->assertJsonPath('data.id', $transaction->id)
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.user.password');
+    }
+
 }
