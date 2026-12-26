@@ -497,7 +497,7 @@ class InventoryStockBoundsTest extends TestCase
         ]);
 
         AuditLog::creating(function (): void {
-            throw new \\RuntimeException('Simulated audit persistence failure.');
+            throw new \RuntimeException('Simulated audit persistence failure.');
         });
 
         $this->withoutExceptionHandling();
@@ -510,7 +510,7 @@ class InventoryStockBoundsTest extends TestCase
             ]);
 
             $this->fail('Expected the audit persistence failure to abort the request.');
-        } catch (\\RuntimeException $exception) {
+        } catch (\RuntimeException $exception) {
             $this->assertSame(
                 'Simulated audit persistence failure.',
                 $exception->getMessage()
