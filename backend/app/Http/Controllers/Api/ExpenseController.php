@@ -9,6 +9,7 @@ use App\Models\ExpenseCategory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ExpenseController extends Controller
 {
@@ -17,8 +18,10 @@ class ExpenseController extends Controller
         $validated = $request->validate([
             'category_id' => ['nullable', 'integer', 'exists:expense_categories,id'],
             'date_from' => ['nullable', 'date'],
-            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+            'date_to' => ['nullable', 'date', Rule::when($request->filled('date_from'), ['after_or_equal:date_from'])],
             'search' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $expenses = Expense::query()
@@ -39,13 +42,15 @@ class ExpenseController extends Controller
                 $search = $validated['search'];
 
                 $query->where(function ($subQuery) use ($search) {
-                    $subQuery->where('description', 'ILIKE', "%{$search}%")
-                        ->orWhere('notes', 'ILIKE', "%{$search}%");
+                    $pattern = '%' . mb_strtolower($search) . '%';
+
+                    $subQuery->whereRaw('LOWER(description) LIKE ?', [$pattern])
+                        ->orWhereRaw('LOWER(notes) LIKE ?', [$pattern]);
                 });
             })
             ->orderByDesc('expense_date')
             ->orderByDesc('id')
-            ->paginate(15);
+            ->paginate($validated['per_page'] ?? 15);
 
         return response()->json([
             'message' => 'Daftar pengeluaran berhasil diambil.',
@@ -62,9 +67,9 @@ class ExpenseController extends Controller
                 'exists:expense_categories,id',
             ],
             'description' => ['required', 'string', 'max:255'],
-            'amount' => ['required', 'integer', 'min:1'],
+            'amount' => ['required', 'integer', 'min:1', 'max:'.PHP_INT_MAX],
             'expense_date' => ['required', 'date'],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $expense = DB::transaction(function () use ($validated, $request) {
@@ -123,9 +128,9 @@ class ExpenseController extends Controller
                 'exists:expense_categories,id',
             ],
             'description' => ['sometimes', 'required', 'string', 'max:255'],
-            'amount' => ['sometimes', 'required', 'integer', 'min:1'],
+            'amount' => ['sometimes', 'required', 'integer', 'min:1', 'max:'.PHP_INT_MAX],
             'expense_date' => ['sometimes', 'required', 'date'],
-            'notes' => ['sometimes', 'nullable', 'string'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
         $expense = DB::transaction(function () use ($validated, $id, $request) {

@@ -6,6 +6,40 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api"
 ).replace(/\/$/, "");
 
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal mengambil CSRF token.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
+
 type Ingredient = {
   id: number;
   name: string;
@@ -150,9 +184,11 @@ export default function InventoryPage() {
   const [movementPagination, setMovementPagination] =
     useState<Paginated<Movement> | null>(null);
 
-  const [userName, setUserName] = useState("Owner");
-
-  const token = () => localStorage.getItem("labor_station_token");
+  const [userName, setUserName] = useState("User");
+  const [accountRole, setAccountRole] = useState("user");
+  const [canManageIngredients, setCanManageIngredients] = useState(false);
+  const [canManageStock, setCanManageStock] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
 
   const [movementError, setMovementError] = useState("");
 
@@ -162,34 +198,28 @@ export default function InventoryPage() {
 
   const request = useCallback(
     async (path: string, options: RequestInit = {}) => {
-      const currentToken = localStorage.getItem(
-        "labor_station_token"
-      );
+      const method = (options.method || "GET").toUpperCase();
+      const headers = new Headers(options.headers);
+      headers.set("Accept", "application/json");
 
-      if (!currentToken) {
-        window.location.replace("/");
-        throw new Error("Sesi login tidak ditemukan.");
+      if (options.body && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        headers.set("X-XSRF-TOKEN", await getCsrfToken());
       }
 
       const response = await fetch(`${API_URL}${path}`, {
         ...options,
-        headers: {
-          Accept: "application/json",
-          ...(options.body
-            ? { "Content-Type": "application/json" }
-            : {}),
-          Authorization: `Bearer ${currentToken}`,
-          ...options.headers,
-        },
+        method,
+        credentials: "include",
+        headers,
         cache: "no-store",
       });
 
       if (response.status === 401) {
-        localStorage.removeItem("labor_station_token");
-        localStorage.removeItem("labor_station_user");
-
         window.location.replace("/");
-
         throw new Error("Sesi login telah berakhir.");
       }
 
@@ -213,7 +243,7 @@ export default function InventoryPage() {
   // FETCH DATA INVENTARIS
   // =====================================================
 
-  const fetchIngredients = useCallback(async () => {
+  const fetchIngredients = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({
       search,
       status: statusFilter,
@@ -223,8 +253,10 @@ export default function InventoryPage() {
     });
 
     const result = await request(
-      `/inventory?${params.toString()}`
+      `/inventory?${params.toString()}`,
+      { signal }
     );
+    if (signal?.aborted) return;
 
     setIngredients(result.data.data);
     setIngredientPagination(result.data);
@@ -237,37 +269,41 @@ export default function InventoryPage() {
     ingredientPage,
   ]);
 
-  const fetchMovements = useCallback(async () => {
+  const fetchMovements = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({
       per_page: "10",
       page: String(movementPage),
     });
 
     const result = await request(
-      `/inventory/movements?${params.toString()}`
+      `/inventory/movements?${params.toString()}`,
+      { signal }
     );
+    if (signal?.aborted) return;
 
     setMovements(result.data.data);
     setMovementPagination(result.data);
   }, [request, movementPage]);
 
-  const refreshData = useCallback(async () => {
+  const refreshData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
 
     try {
       await Promise.all([
-        fetchIngredients(),
-        fetchMovements(),
+        fetchIngredients(signal),
+        fetchMovements(signal),
       ]);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memuat data inventaris."
-      );
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Gagal memuat data inventaris."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [fetchIngredients, fetchMovements]);
 
@@ -276,43 +312,66 @@ export default function InventoryPage() {
   // =====================================================
 
   useEffect(() => {
-    const savedToken = token();
-    const savedUser = localStorage.getItem(
-      "labor_station_user"
-    );
-
-    if (!savedToken || !savedUser) {
-      window.location.replace("/");
-      return;
-    }
-
-    try {
-      const user = JSON.parse(savedUser);
-
-      if (user.role !== "owner") {
-        window.location.replace("/");
-        return;
-      }
-
-      queueMicrotask(() => setUserName(user.name || "Owner"));
-    } catch {
-      localStorage.removeItem("labor_station_user");
-      window.location.replace("/");
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!token()) return;
-
     let active = true;
-    queueMicrotask(() => {
-      if (active) void refreshData();
-    });
+
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json();
+        const user = result.user;
+
+        const permissions = Array.isArray(user?.permissions)
+          ? user.permissions.filter((permission: unknown): permission is string =>
+              typeof permission === "string"
+            )
+          : [];
+        const isOwner = user?.role === "owner";
+        const canViewInventory = isOwner || permissions.includes("inventory.view");
+
+        if (!user?.id || !canViewInventory) {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setUserName(user.name || "User");
+          setAccountRole(isOwner ? "owner" : user.role || "user");
+          setCanManageIngredients(isOwner || permissions.includes("inventory.manage"));
+          setCanManageStock(isOwner || permissions.includes("inventory.stock.manage"));
+          setSessionReady(true);
+        }
+      } catch {
+        if (active) window.location.replace("/");
+      }
+    }
+
+    void verifySession();
 
     return () => {
       active = false;
     };
-  }, [refreshData]);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void refreshData(controller.signal);
+    });
+
+    return () => controller.abort();
+  }, [sessionReady, refreshData]);
 
   // =====================================================
   // FORM BAHAN BAKU
@@ -533,22 +592,17 @@ export default function InventoryPage() {
   // =====================================================
 
   async function handleLogout() {
-    const currentToken = token();
-
     try {
-      if (currentToken) {
-        await fetch(`${API_URL}/logout`, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${currentToken}`,
-          },
-        });
-      }
+      const csrfToken = await getCsrfToken();
+      await fetch(`${API_URL}/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "application/json",
+          "X-XSRF-TOKEN": csrfToken,
+        },
+      });
     } finally {
-      localStorage.removeItem("labor_station_token");
-      localStorage.removeItem("labor_station_user");
-
       window.location.replace("/");
     }
   }
@@ -604,7 +658,7 @@ export default function InventoryPage() {
           </p>
 
           <p className="mt-1 text-xs text-[#d8bfa5]">
-            Owner Account
+            {accountRole === "owner" ? "Owner Account" : "Staff Account"}
           </p>
 
           <button
@@ -634,7 +688,7 @@ export default function InventoryPage() {
           </div>
 
           <button
-            onClick={refreshData}
+            onClick={() => void refreshData()}
             disabled={loading}
             className="rounded-xl bg-[#543923] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#69452d] disabled:opacity-50"
           >
@@ -661,12 +715,14 @@ export default function InventoryPage() {
               </p>
             </div>
 
-            <button
-              onClick={openCreateIngredient}
-              className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
-            >
-              + Tambah Bahan
-            </button>
+            {canManageIngredients && (
+              <button
+                onClick={openCreateIngredient}
+                className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
+              >
+                + Tambah Bahan
+              </button>
+            )}
           </section>
 
           {/* PESAN ERROR UMUM */}
@@ -929,32 +985,30 @@ export default function InventoryPage() {
                               <div className="flex justify-end gap-2">
                                 {ingredient.is_active && (
                                   <>
-                                    <button
-                                      onClick={() =>
-                                        openMovement(ingredient)
-                                      }
-                                      className="rounded-lg bg-[#efe1d2] px-3 py-2 text-xs font-bold text-[#543923] hover:bg-[#e6d2bd]"
-                                    >
-                                      Atur Stok
-                                    </button>
-
-                                    <button
-                                      onClick={() =>
-                                        openEditIngredient(ingredient)
-                                      }
-                                      className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-bold hover:bg-[#f5eee6]"
-                                    >
-                                      Edit
-                                    </button>
-
-                                    <button
-                                      onClick={() =>
-                                        deactivateIngredient(ingredient)
-                                      }
-                                      className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                                    >
-                                      Nonaktifkan
-                                    </button>
+                                    {canManageStock && (
+                                      <button
+                                        onClick={() => openMovement(ingredient)}
+                                        className="rounded-lg bg-[#efe1d2] px-3 py-2 text-xs font-bold text-[#543923] hover:bg-[#e6d2bd]"
+                                      >
+                                        Atur Stok
+                                      </button>
+                                    )}
+                                    {canManageIngredients && (
+                                      <>
+                                        <button
+                                          onClick={() => openEditIngredient(ingredient)}
+                                          className="rounded-lg border border-[#ddc9b5] px-3 py-2 text-xs font-bold hover:bg-[#f5eee6]"
+                                        >
+                                          Edit
+                                        </button>
+                                        <button
+                                          onClick={() => deactivateIngredient(ingredient)}
+                                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                                        >
+                                          Nonaktifkan
+                                        </button>
+                                      </>
+                                    )}
                                   </>
                                 )}
                               </div>

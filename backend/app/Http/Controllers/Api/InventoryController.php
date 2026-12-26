@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Ingredient;
 use App\Models\StockMovement;
 use Illuminate\Http\JsonResponse;
@@ -22,15 +23,15 @@ class InventoryController extends Controller
             'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])],
             'stock' => ['nullable', Rule::in(['low', 'normal', 'all'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $query = Ingredient::query()
             ->when(
                 !empty($validated['search']),
-                fn ($builder) => $builder->where(
-                    'name',
-                    'ILIKE',
-                    '%' . $validated['search'] . '%'
+                fn ($builder) => $builder->whereRaw(
+                    'LOWER(name) LIKE ?',
+                    ['%' . mb_strtolower($validated['search']) . '%']
                 )
             )
             ->when(
@@ -56,7 +57,8 @@ class InventoryController extends Controller
                     'minimum_stock'
                 )
             )
-            ->orderBy('name');
+            ->orderBy('name')
+            ->orderBy('id');
 
         $ingredients = $query
             ->paginate($validated['per_page'] ?? 15)
@@ -85,36 +87,75 @@ class InventoryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if (is_string($request->input('name'))) {
+            $request->merge([
+                'name' => trim($request->input('name')),
+            ]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150', 'unique:ingredients,name'],
             'unit' => ['required', 'string', 'max:30'],
-            'current_stock' => ['nullable', 'numeric', 'min:0', 'max:99999999999'],
-            'minimum_stock' => ['required', 'numeric', 'min:0', 'max:99999999999'],
+            'current_stock' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
+            'minimum_stock' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999.999'],
         ]);
 
         $ingredient = DB::transaction(function () use ($validated, $request) {
             $ingredient = Ingredient::create([
                 'name' => trim($validated['name']),
                 'unit' => trim($validated['unit']),
-                'current_stock' => $validated['current_stock'] ?? 0,
+                'current_stock' => $validated['current_stock'] ?? '0.000',
                 'minimum_stock' => $validated['minimum_stock'],
                 'is_active' => true,
             ]);
 
-            $initialStock = (float) ($validated['current_stock'] ?? 0);
+            $initialStockMilli = $this->toMilliUnits(
+                (string) ($validated['current_stock'] ?? '0.000')
+            );
+            $initialStock = $this->fromMilliUnits($initialStockMilli);
 
-            if ($initialStock > 0) {
-                StockMovement::create([
+            if ($initialStockMilli > 0) {
+                $movement = StockMovement::create([
                     'ingredient_id' => $ingredient->id,
                     'user_id' => $request->user()->id,
                     'type' => 'IN',
                     'quantity' => $initialStock,
-                    'stock_before' => 0,
+                    'stock_before' => '0.000',
                     'stock_after' => $initialStock,
                     'reason' => 'Stok awal bahan baku',
                     'movement_at' => now(),
                 ]);
+
+                AuditLog::create([
+                    'user_id' => $request->user()->id,
+                    'action' => 'INVENTORY_STOCK_MOVEMENT_RECORDED',
+                    'entity_type' => 'INGREDIENT',
+                    'entity_id' => $ingredient->id,
+                    'metadata' => [
+                        'movement_id' => $movement->id,
+                        'type' => 'IN',
+                        'quantity' => $initialStock,
+                        'stock_before' => '0.000',
+                        'stock_after' => $initialStock,
+                        'reason' => 'Stok awal bahan baku',
+                    ],
+                    'created_at' => now(),
+                ]);
             }
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_CREATED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'name' => $ingredient->name,
+                    'unit' => $ingredient->unit,
+                    'current_stock' => (string) $ingredient->current_stock,
+                    'minimum_stock' => (string) $ingredient->minimum_stock,
+                ],
+                'created_at' => now(),
+            ]);
 
             return $ingredient;
         });
@@ -131,26 +172,68 @@ class InventoryController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $ingredient = Ingredient::findOrFail($id);
+        if (is_string($request->input('name'))) {
+            $request->merge([
+                'name' => trim($request->input('name')),
+            ]);
+        }
 
-        $validated = $request->validate([
-            'name' => [
-                'required',
-                'string',
-                'max:150',
-                Rule::unique('ingredients', 'name')->ignore($ingredient->id),
-            ],
-            'unit' => ['required', 'string', 'max:30'],
-            'minimum_stock' => ['required', 'numeric', 'min:0', 'max:99999999999'],
-            'is_active' => ['required', 'boolean'],
-        ]);
+        $ingredient = DB::transaction(function () use ($request, $id) {
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $ingredient->update([
-            'name' => trim($validated['name']),
-            'unit' => trim($validated['unit']),
-            'minimum_stock' => $validated['minimum_stock'],
-            'is_active' => $validated['is_active'],
-        ]);
+            $validated = $request->validate([
+                'name' => [
+                    'required',
+                    'string',
+                    'max:150',
+                    Rule::unique('ingredients', 'name')->ignore($ingredient->id),
+                ],
+                'unit' => ['required', 'string', 'max:30'],
+                'minimum_stock' => [
+                    'required',
+                    'numeric',
+                    'decimal:0,3',
+                    'min:0',
+                    'max:99999999999.999',
+                ],
+                'is_active' => ['required', 'boolean'],
+            ]);
+
+            $before = [
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'minimum_stock' => (string) $ingredient->minimum_stock,
+                'is_active' => (bool) $ingredient->is_active,
+            ];
+
+            $ingredient->update([
+                'name' => trim($validated['name']),
+                'unit' => trim($validated['unit']),
+                'minimum_stock' => $validated['minimum_stock'],
+                'is_active' => $validated['is_active'],
+            ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_UPDATED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'before' => $before,
+                    'after' => [
+                        'name' => $ingredient->name,
+                        'unit' => $ingredient->unit,
+                        'minimum_stock' => (string) $ingredient->minimum_stock,
+                        'is_active' => (bool) $ingredient->is_active,
+                    ],
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $ingredient;
+        });
 
         return response()->json([
             'message' => 'Informasi bahan baku berhasil diperbarui.',
@@ -162,13 +245,29 @@ class InventoryController extends Controller
      * Menonaktifkan bahan baku.
      * Bahan tidak dihapus agar riwayat stok tetap aman.
      */
-    public function destroy(int $id): JsonResponse
+    public function destroy(Request $request, int $id): JsonResponse
     {
-        $ingredient = Ingredient::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $ingredient = Ingredient::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        $ingredient->update([
-            'is_active' => false,
-        ]);
+            $ingredient->update([
+                'is_active' => false,
+            ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_DEACTIVATED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'name' => $ingredient->name,
+                    'current_stock' => (string) $ingredient->current_stock,
+                ],
+                'created_at' => now(),
+            ]);
+        });
 
         return response()->json([
             'message' => 'Bahan baku berhasil dinonaktifkan.',
@@ -190,8 +289,9 @@ class InventoryController extends Controller
             'quantity' => [
                 'required',
                 'numeric',
-                'gt:0',
-                'max:99999999999',
+                $request->input('type') === 'ADJUSTMENT' ? 'min:0' : 'gt:0',
+                'decimal:0,3',
+                'max:99999999999.999',
             ],
             'reason' => ['required', 'string', 'max:2000'],
         ]);
@@ -209,27 +309,42 @@ class InventoryController extends Controller
                 abort(422, 'Bahan baku tidak aktif.');
             }
 
-            $before = (float) $ingredient->current_stock;
-            $quantity = (float) $validated['quantity'];
+            // Use integer milli-units instead of binary floats so DECIMAL(14,3)
+            // remains exact even close to its maximum supported value.
+            $beforeMilli = $this->toMilliUnits((string) $ingredient->current_stock);
+            $quantityMilli = $this->toMilliUnits((string) $validated['quantity']);
+            $maximumStockMilli = 99999999999999;
 
             if ($validated['type'] === 'IN') {
-                $after = $before + $quantity;
+                if ($quantityMilli > $maximumStockMilli - $beforeMilli) {
+                    abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
+                }
+
+                $afterMilli = $beforeMilli + $quantityMilli;
             } elseif ($validated['type'] === 'OUT') {
-                if ($quantity > $before) {
+                if ($quantityMilli > $beforeMilli) {
                     abort(422, 'Stok tidak mencukupi untuk pengeluaran ini.');
                 }
 
-                $after = $before - $quantity;
+                $afterMilli = $beforeMilli - $quantityMilli;
             } else {
                 // Untuk ADJUSTMENT, quantity adalah stok akhir hasil hitung fisik.
-                $after = $quantity;
+                $afterMilli = $quantityMilli;
             }
+
+            if ($afterMilli > $maximumStockMilli) {
+                abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
+            }
+
+            $before = $this->fromMilliUnits($beforeMilli);
+            $quantity = $this->fromMilliUnits($quantityMilli);
+            $after = $this->fromMilliUnits($afterMilli);
 
             $ingredient->update([
                 'current_stock' => $after,
             ]);
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'ingredient_id' => $ingredient->id,
                 'user_id' => $request->user()->id,
                 'type' => $validated['type'],
@@ -239,15 +354,72 @@ class InventoryController extends Controller
                 'reason' => trim($validated['reason']),
                 'movement_at' => now(),
             ]);
+
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'INVENTORY_STOCK_MOVEMENT_RECORDED',
+                'entity_type' => 'INGREDIENT',
+                'entity_id' => $ingredient->id,
+                'metadata' => [
+                    'movement_id' => $movement->id,
+                    'type' => $validated['type'],
+                    'quantity' => $quantity,
+                    'stock_before' => $before,
+                    'stock_after' => $after,
+                    'reason' => trim($validated['reason']),
+                ],
+                'created_at' => now(),
+            ]);
+
+            return $movement;
         });
 
         return response()->json([
             'message' => 'Pergerakan stok berhasil dicatat.',
             'data' => $movement->load([
-                'ingredient',
-                'user:id,name,email',
+                'ingredient:id,name,unit',
+                'user:id,name',
             ]),
         ], 201);
+    }
+
+    /**
+     * Convert a validated non-negative DECIMAL(14,3) value to exact milli-units.
+     */
+    private function toMilliUnits(string $value): int
+    {
+        $value = trim($value);
+
+        if (!preg_match('/^([0-9]+)(?:\\.([0-9]{1,3}))?$/D', $value, $matches)) {
+            abort(422, 'Format jumlah stok tidak valid.');
+        }
+
+        // Strip leading zeroes before checking the DECIMAL(14,3) integer width.
+        // This accepts equivalent numeric input such as "0001.500" without
+        // weakening the 11-digit whole-number limit.
+        $whole = ltrim($matches[1], '0');
+        $whole = $whole === '' ? '0' : $whole;
+
+        if (strlen($whole) > 11) {
+            abort(422, 'Jumlah stok melebihi kapasitas penyimpanan.');
+        }
+
+        $fraction = str_pad($matches[2] ?? '', 3, '0');
+
+        return ((int) $whole * 1000) + (int) $fraction;
+    }
+
+    /**
+     * Format integer milli-units as a DECIMAL(14,3) string.
+     */
+    private function fromMilliUnits(int $value): string
+    {
+        return intdiv($value, 1000) . '.' . str_pad(
+            (string) ($value % 1000),
+            3,
+            '0',
+            STR_PAD_LEFT
+        );
     }
 
     /**
@@ -260,14 +432,19 @@ class InventoryController extends Controller
             'type' => ['nullable', Rule::in(['IN', 'OUT', 'ADJUSTMENT'])],
             'search' => ['nullable', 'string', 'max:150'],
             'from' => ['nullable', 'date'],
-            'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'to' => [
+                'nullable',
+                'date',
+                Rule::when($request->filled('from'), ['after_or_equal:from']),
+            ],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $movements = StockMovement::query()
             ->with([
                 'ingredient:id,name,unit',
-                'user:id,name,email',
+                'user:id,name',
             ])
             ->when(
                 !empty($validated['ingredient_id']),
@@ -287,10 +464,9 @@ class InventoryController extends Controller
 
                     $query->whereHas(
                         'ingredient',
-                        fn ($ingredientQuery) => $ingredientQuery->where(
-                            'name',
-                            'ILIKE',
-                            '%' . $search . '%'
+                        fn ($ingredientQuery) => $ingredientQuery->whereRaw(
+                            'LOWER(name) LIKE ?',
+                            ['%' . mb_strtolower($search) . '%']
                         )
                     );
                 }
@@ -312,6 +488,7 @@ class InventoryController extends Controller
                 )
             )
             ->latest('movement_at')
+            ->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 

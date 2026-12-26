@@ -204,6 +204,7 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
                 <input
                   id="email"
                   type="email"
+                  maxLength={254}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   placeholder="owner@laborstation.local"
@@ -236,6 +237,7 @@ async function handleLogin(event: FormEvent<HTMLFormElement>) {
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
+                  maxLength={255}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder="Enter your password"

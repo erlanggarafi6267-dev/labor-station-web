@@ -60,7 +60,7 @@ class OwnerDashboardController extends Controller
 
         /*
          * 2. KONFIRMASI PEMBAYARAN PELANGGAN
-         * Berdasarkan tanggal transaksi dibuat.
+         * Berdasarkan waktu pembayaran dikonfirmasi (payments.paid_at).
          *
          * Pembayaran GrabFood berarti dikonfirmasi platform,
          * bukan berarti uang sudah masuk ke rekening Owner.
@@ -72,7 +72,7 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('payments.paid_at', [$start, $end])
             ->where('transactions.sales_channel', 'OFFLINE')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('payments.amount');
@@ -84,7 +84,7 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('payments.paid_at', [$start, $end])
             ->where('transactions.sales_channel', 'GRABFOOD')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('payments.amount');
@@ -112,17 +112,20 @@ class OwnerDashboardController extends Controller
          * Berdasarkan tanggal pengeluaran.
          */
         $totalExpenses = Expense::query()
-            ->whereBetween('expense_date', [
-                $startDate,
-                $endDate,
-            ])
+            ->whereDate('expense_date', '>=', $startDate)
+            ->whereDate('expense_date', '<=', $endDate)
             ->sum('amount');
 
         /*
         * 5. STATUS PESANAN
         * Menghitung status transaksi pada periode terpilih.
         */
-        $orderStatusCounts = (clone $transactions)
+        // Status distribution must include CANCELLED rows; sales metrics above
+        // intentionally exclude them, but operational status counts must not.
+        $statusTransactions = Transaction::query()
+            ->whereBetween('created_at', [$start, $end]);
+
+        $orderStatusCounts = (clone $statusTransactions)
             ->select(
                 'order_status',
                 DB::raw('COUNT(*) as total')

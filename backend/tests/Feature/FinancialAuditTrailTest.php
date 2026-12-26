@@ -154,6 +154,30 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+    public function test_transaction_rejects_line_subtotal_overflow_before_persistence(): void
+    {
+        $this->authenticateOwner();
+
+        $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'items' => [
+                [
+                    'item_type' => 'MANUAL',
+                    'name' => 'Overflow Probe',
+                    'unit_price' => 5000000000,
+                    'quantity' => 2000000000,
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+        ]);
+    }
+
     private function createExpenseCategory(): ExpenseCategory
     {
         return ExpenseCategory::create([
@@ -281,6 +305,227 @@ class FinancialAuditTrailTest extends TestCase
             ->assertJsonPath('data.user.name', $user->name)
             ->assertJsonMissingPath('data.user.email')
             ->assertJsonMissingPath('data.user.role_id');
+    }
+
+    public function test_payment_cannot_be_recorded_twice_for_the_same_transaction(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction();
+
+        $this->postJson("/api/transactions/{$transaction->id}/payment", [
+            'method' => 'CASH',
+        ])->assertCreated();
+
+        $this->postJson("/api/transactions/{$transaction->id}/payment", [
+            'method' => 'CASH',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'PAYMENT_RECORDED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_grabfood_payout_rejects_deduction_above_php_integer_limit(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'sales_channel' => 'GRABFOOD',
+            'payment_status' => 'PAID',
+            'payout_status' => 'PENDING',
+        ]);
+
+        $tooLarge = (string) PHP_INT_MAX . '0';
+
+        $this->postJson("/api/transactions/{$transaction->id}/payout", [
+            'platform_deduction' => $tooLarge,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('platform_deduction');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payout_status' => 'PENDING',
+            'platform_deduction' => null,
+            'net_payout' => null,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'GRABFOOD_PAYOUT_RECORDED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_transaction_rejects_oversized_item_array_before_processing_items(): void
+    {
+        $this->authenticateOwner();
+
+        $items = array_fill(0, 101, [
+            'item_type' => 'MANUAL',
+            'name' => 'Oversized Request Item',
+            'unit_price' => 1000,
+            'quantity' => 1,
+        ]);
+
+        $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'items' => $items,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('items');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+        ]);
+    }
+
+    public function test_transaction_rejects_order_notes_longer_than_the_api_limit(): void
+    {
+        $this->authenticateOwner();
+
+        $this->postJson('/api/transactions', [
+            'sales_channel' => 'OFFLINE',
+            'notes' => str_repeat('n', 2001),
+            'items' => [
+                [
+                    'item_type' => 'MANUAL',
+                    'name' => 'Notes Bound Item',
+                    'unit_price' => 1000,
+                    'quantity' => 1,
+                ],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('notes');
+
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('transaction_items', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'TRANSACTION_CREATED',
+        ]);
+    }
+
+    public function test_expense_rejects_notes_longer_than_the_api_limit(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+
+        $this->postJson('/api/expenses', [
+            'expense_category_id' => $category->id,
+            'description' => 'Notes bound expense',
+            'amount' => 25000,
+            'expense_date' => '2026-12-21',
+            'notes' => str_repeat('n', 2001),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('notes');
+
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'EXPENSE_CREATED',
+        ]);
+    }
+
+
+    public function test_completing_order_persists_completion_timestamp_and_audit_atomically(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'order_status' => 'READY',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'COMPLETED',
+        ])->assertOk()
+            ->assertJsonPath('data.order_status', 'COMPLETED');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'COMPLETED',
+        ]);
+        $this->assertNotNull($transaction->fresh()->completed_at);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+            'metadata->from' => 'READY',
+            'metadata->to' => 'COMPLETED',
+        ]);
+    }
+
+    public function test_paid_transaction_cannot_be_cancelled_and_does_not_create_status_audit(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'payment_status' => 'PAID',
+            'order_status' => 'NEW',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'CANCELLED',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+            'order_status' => 'NEW',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+    public function test_terminal_order_status_cannot_be_reopened(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'order_status' => 'COMPLETED',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'PREPARING',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('order_status');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'COMPLETED',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_id' => $transaction->id,
+        ]);
+    }
+
+
+    public function test_cancellation_persists_timestamp_and_audit_values(): void
+    {
+        $this->authenticateOwner();
+        $transaction = $this->createTransaction([
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+        ]);
+
+        $this->patchJson("/api/transactions/{$transaction->id}/status", [
+            'order_status' => 'CANCELLED',
+        ])->assertOk()
+            ->assertJsonPath('data.order_status', 'CANCELLED');
+
+        $this->assertNotNull($transaction->fresh()->cancelled_at);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ORDER_STATUS_CHANGED',
+            'entity_type' => 'TRANSACTION',
+            'entity_id' => $transaction->id,
+            'metadata->from' => 'NEW',
+            'metadata->to' => 'CANCELLED',
+        ]);
     }
 
 }

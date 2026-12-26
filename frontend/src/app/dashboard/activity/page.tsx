@@ -1,6 +1,6 @@
     "use client";
 
-    import { FormEvent, useCallback, useEffect, useState } from "react";
+    import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 const API_URL = (
     process.env.NEXT_PUBLIC_API_URL ||
@@ -172,6 +172,7 @@ async function getCsrfToken(): Promise<string> {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+    const auditRequestRef = useRef<AbortController | null>(null);
 
     useEffect(() => {
     let active = true;
@@ -218,6 +219,10 @@ async function getCsrfToken(): Promise<string> {
     }, []);
 
     const fetchLogs = useCallback(async () => {
+    auditRequestRef.current?.abort();
+    const controller = new AbortController();
+    auditRequestRef.current = controller;
+
     setLoading(true);
     setError("");
 
@@ -252,15 +257,20 @@ async function getCsrfToken(): Promise<string> {
             Accept: "application/json",
             },
             cache: "no-store",
+            signal: controller.signal,
         }
         );
 
-        if (response.status === 401) {
+        if (controller.signal.aborted) return;
+
+        if (response.status === 401 || response.status === 403) {
         window.location.replace("/");
         return;
         }
 
         const result = await response.json();
+
+        if (controller.signal.aborted) return;
 
         if (!response.ok) {
         throw new Error(
@@ -279,13 +289,18 @@ async function getCsrfToken(): Promise<string> {
         per_page: responseData.data.per_page,
         });
     } catch (err) {
+        if (controller.signal.aborted) return;
+
         setError(
         err instanceof Error
             ? err.message
             : "Tidak dapat terhubung ke server."
         );
     } finally {
-        setLoading(false);
+        if (auditRequestRef.current === controller) {
+            auditRequestRef.current = null;
+            setLoading(false);
+        }
     }
     }, [page, search, dateFrom, dateTo, action]);
 
@@ -299,6 +314,7 @@ async function getCsrfToken(): Promise<string> {
 
         return () => {
             active = false;
+            auditRequestRef.current?.abort();
         };
     }, [user, fetchLogs]);
 

@@ -14,6 +14,18 @@ use Laravel\Sanctum\PersonalAccessToken;
 class AuthController extends Controller
 {
     /**
+     * Create a stable, keyed identifier without persisting a raw email address.
+     */
+    private function emailFingerprint(string $email): string
+    {
+        return hash_hmac(
+            'sha256',
+            mb_strtolower(trim($email)),
+            (string) config('app.key')
+        );
+    }
+
+    /**
      * Menyimpan catatan aktivitas autentikasi.
      */
     private function writeAuditLog(
@@ -28,8 +40,13 @@ class AuthController extends Controller
             'entity_type' => 'AUTH',
             'entity_id' => null,
             'metadata' => array_merge($metadata, [
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
+                // Bound client-controlled headers before persisting audit metadata.
+                'ip_address' => $request->ip() === null
+                    ? null
+                    : mb_substr((string) $request->ip(), 0, 45),
+                'user_agent' => $request->userAgent() === null
+                    ? null
+                    : mb_substr((string) $request->userAgent(), 0, 512),
             ]),
             'created_at' => now(),
         ]);
@@ -41,8 +58,8 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
+            'email' => ['required', 'email', 'max:254'],
+            'password' => ['required', 'string', 'max:255'],
         ]);
 
         $user = User::with('role')
@@ -59,7 +76,7 @@ class AuthController extends Controller
                 $user?->id,
                 'LOGIN_FAILED',
                 [
-                    'email' => $credentials['email'],
+                    'email_fingerprint' => $this->emailFingerprint($credentials['email']),
                     'reason' => 'Invalid credentials',
                 ]
             );
@@ -76,7 +93,7 @@ class AuthController extends Controller
                 $user->id,
                 'LOGIN_BLOCKED',
                 [
-                    'email' => $user->email,
+                    'email_fingerprint' => $this->emailFingerprint($user->email),
                     'reason' => 'Account has no assigned role',
                 ]
             );
@@ -99,7 +116,6 @@ class AuthController extends Controller
             'LOGIN_SUCCESS',
             [
                 'name' => $user->name,
-                'email' => $user->email,
                 'role' => $user->role->slug,
             ]
         );
@@ -129,7 +145,6 @@ class AuthController extends Controller
             'LOGOUT',
             [
                 'name' => $user->name,
-                'email' => $user->email,
                 'role' => $user->role?->slug,
             ]
         );
@@ -166,6 +181,9 @@ class AuthController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role?->slug,
+                'permissions' => $user->role?->slug === 'owner'
+                    ? []
+                    : $user->permissions()->orderBy('slug')->pluck('slug')->values(),
             ],
         ]);
     }

@@ -29,6 +29,13 @@ class ProductCatalogController extends Controller
                 'integer',
                 'exists:categories,id',
             ],
+            'per_page' => [
+                'nullable',
+                'integer',
+                'min:1',
+                'max:100',
+            ],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $channel = $validated['sales_channel'];
@@ -38,10 +45,24 @@ class ProductCatalogController extends Controller
             : 'grabfood_status';
 
         $products = Product::query()
+            ->select([
+                'id',
+                'category_id',
+                'name',
+                'sku',
+                'temperature_options',
+            ])
             ->where('is_active', true)
             ->where($availabilityColumn, 'AVAILABLE')
             ->whereHas('category', function ($query) {
                 $query->where('is_active', true);
+            })
+            // Filter missing/inactive channel prices before pagination so
+            // page totals and visible product counts stay consistent.
+            ->whereHas('prices', function ($query) use ($channel) {
+                $query
+                    ->where('sales_channel', $channel)
+                    ->where('is_active', true);
             })
             ->with([
                 'category:id,name,slug',
@@ -63,9 +84,11 @@ class ProductCatalogController extends Controller
                     $search = $validated['search'];
 
                     $query->where(function ($subQuery) use ($search) {
+                        $pattern = '%' . mb_strtolower($search) . '%';
+
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('sku', 'ILIKE', "%{$search}%");
+                            ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                            ->orWhereRaw('LOWER(sku) LIKE ?', [$pattern]);
                     });
                 }
             )
@@ -77,19 +100,22 @@ class ProductCatalogController extends Controller
                 )
             )
             ->orderBy('name')
-            ->get();
-
-        // Produk tanpa harga aktif untuk channel ini tidak ditampilkan.
-        $products = $products
-            ->filter(fn ($product) => $product->prices->isNotEmpty())
-            ->values();
+            ->orderBy('id')
+            ->paginate($validated['per_page'] ?? 50)
+            ->withQueryString();
 
         return response()->json([
             'message' => 'Katalog produk berhasil diambil.',
             'data' => [
                 'sales_channel' => $channel,
-                'total' => $products->count(),
-                'products' => $products,
+                'total' => $products->total(),
+                'products' => $products->getCollection()->values(),
+                'pagination' => [
+                    'current_page' => $products->currentPage(),
+                    'per_page' => $products->perPage(),
+                    'last_page' => $products->lastPage(),
+                    'total' => $products->total(),
+                ],
             ],
         ]);
     }

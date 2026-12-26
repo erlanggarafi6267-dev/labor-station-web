@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,7 @@ class ProductManagementController extends Controller
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $products = Product::query()
@@ -38,9 +40,11 @@ class ProductManagementController extends Controller
                     $search = $validated['search'];
 
                     $query->where(function ($subQuery) use ($search) {
+                        $pattern = '%' . mb_strtolower($search) . '%';
+
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('sku', 'ILIKE', "%{$search}%");
+                            ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                            ->orWhereRaw('LOWER(sku) LIKE ?', [$pattern]);
                     });
                 }
             )
@@ -61,6 +65,7 @@ class ProductManagementController extends Controller
                 }
             )
             ->orderBy('name')
+            ->orderBy('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
@@ -107,10 +112,10 @@ class ProductManagementController extends Controller
                 'max:50',
                 'unique:products,sku',
             ],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:5000'],
             'image_path' => ['nullable', 'string', 'max:255'],
 
-            'temperature_options' => ['nullable', 'array'],
+            'temperature_options' => ['nullable', 'array', 'max:2'],
             'temperature_options.*' => [
                 'string',
                 'distinct',
@@ -136,16 +141,9 @@ class ProductManagementController extends Controller
                 'required',
                 'integer',
                 'min:1',
+                'max:'.PHP_INT_MAX,
             ],
         ]);
-
-        $category = Category::findOrFail($validated['category_id']);
-
-        if (!$category->is_active) {
-            return response()->json([
-                'message' => 'Kategori yang dipilih tidak aktif.',
-            ], 422);
-        }
 
         $prices = collect($validated['prices']);
 
@@ -178,6 +176,15 @@ class ProductManagementController extends Controller
             $prices,
             $request
         ) {
+            // Lock the category so it cannot be deactivated while this product is created.
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($validated['category_id']);
+
+            if (!$category->is_active) {
+                abort(422, 'Kategori yang dipilih tidak aktif.');
+            }
+
             $product = Product::create([
                 'category_id' => $validated['category_id'],
                 'name' => $validated['name'],
@@ -239,8 +246,6 @@ class ProductManagementController extends Controller
      */
     public function update(Request $request, int $id): JsonResponse
     {
-        $product = Product::with('prices')->findOrFail($id);
-
         // ==================================================
         // PERMISSION CHECK
         // ==================================================
@@ -273,16 +278,46 @@ class ProductManagementController extends Controller
             $permissionChecks[] = 'product.status.update';
         }
 
-        // Pastikan seluruh permission terpenuhi.
-        foreach (array_unique($permissionChecks) as $permission) {
-            if (!$request->user()->hasPermission($permission)) {
-                return response()->json([
-                    'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
-                    'required_permission' => $permission,
-                ], 403);
-            }
+        if ($permissionChecks === []) {
+            return response()->json([
+                'message' => 'Tidak ada perubahan produk yang valid.',
+            ], 422);
         }
 
+        // Hold the actor row lock across authorization and target lookup.
+        // This prevents a concurrent role/permission revocation from racing
+        // the resource-existence check for this granular update.
+        $actorId = (int) $request->user()->getAuthIdentifier();
+        $lookup = DB::transaction(function () use (
+            $actorId,
+            $permissionChecks,
+            $id
+        ) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            foreach (array_unique($permissionChecks) as $permission) {
+                if (!$actor->hasPermission($permission)) {
+                    return ['denied_permission' => $permission];
+                }
+            }
+
+            // Resolve the target only after persisted authorization succeeds.
+            return [
+                'product' => Product::with('prices')->findOrFail($id),
+            ];
+        });
+
+        if (isset($lookup['denied_permission'])) {
+            return response()->json([
+                'message' => 'Kamu tidak memiliki izin untuk melakukan perubahan ini.',
+                'required_permission' => $lookup['denied_permission'],
+            ], 403);
+        }
+
+        $product = $lookup['product'];
 
         $validated = $request->validate([
             'category_id' => [
@@ -299,10 +334,10 @@ class ProductManagementController extends Controller
                 'max:50',
                 Rule::unique('products', 'sku')->ignore($product->id),
             ],
-            'description' => ['sometimes', 'nullable', 'string'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
 
-            'temperature_options' => ['sometimes', 'nullable', 'array'],
+            'temperature_options' => ['sometimes', 'nullable', 'array', 'max:2'],
             'temperature_options.*' => [
                 'string',
                 'distinct',
@@ -330,6 +365,7 @@ class ProductManagementController extends Controller
                 'required',
                 'integer',
                 'min:1',
+                'max:'.PHP_INT_MAX,
             ],
 
             'is_active' => ['sometimes', 'boolean'],
@@ -378,11 +414,57 @@ class ProductManagementController extends Controller
             $submittedPrices,
             $offlineStatus,
             $grabfoodStatus,
-            $request
+            $request,
+            $actorId,
+            $permissionChecks
         ) {
-            $before = $product->fresh()
-                ->load('prices')
-                ->toArray();
+            // Lock the actor before checking permissions so concurrent
+            // permission revocation cannot race this protected mutation.
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            foreach (array_unique($permissionChecks) as $permission) {
+                if (!$actor->hasPermission($permission)) {
+                    abort(403, 'Kamu tidak memiliki izin untuk melakukan perubahan ini.');
+                }
+            }
+
+            // Serialize concurrent edits to the same product and its channel prices.
+            $product = Product::query()
+                ->with('prices')
+                ->lockForUpdate()
+                ->findOrFail($product->id);
+
+            $offlineStatus = $validated['offline_status']
+                ?? $product->offline_status;
+
+            $grabfoodStatus = $validated['grabfood_status']
+                ?? $product->grabfood_status;
+
+            if (isset($validated['category_id'])) {
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($validated['category_id']);
+
+                if (!$category->is_active) {
+                    abort(422, 'Kategori yang dipilih tidak aktif.');
+                }
+            }
+
+            $priceErrors = $this->validateAvailableChannelPrices(
+                $offlineStatus,
+                $grabfoodStatus,
+                $submittedPrices,
+                $product
+            );
+
+            if (!empty($priceErrors)) {
+                throw \Illuminate\Validation\ValidationException::withMessages($priceErrors);
+            }
+
+            $before = $product->load('prices')->toArray();
 
             $productData = collect($validated)
                 ->except('prices')
@@ -470,9 +552,11 @@ class ProductManagementController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $product = Product::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $product = Product::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        DB::transaction(function () use ($product, $request) {
             $product->update([
                 'is_active' => false,
             ]);
@@ -558,6 +642,11 @@ class ProductManagementController extends Controller
         ?int $ignoreId = null
     ): string {
         $baseSlug = Str::slug($name);
+
+        if ($baseSlug === '') {
+            $baseSlug = 'produk';
+        }
+
         $slug = $baseSlug;
         $counter = 1;
 
