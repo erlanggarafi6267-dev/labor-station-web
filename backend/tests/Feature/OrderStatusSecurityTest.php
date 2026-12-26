@@ -535,6 +535,20 @@ class OrderStatusSecurityTest extends TestCase
         ]);
     }
 
+    public function test_status_permission_is_checked_before_validation_and_transaction_lookup(): void
+    {
+        $user = $this->createCashier('status-preflight@example.com', false);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->patchJson('/api/transactions/99999999/status', [
+                'order_status' => 'INVALID',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
     public function test_guest_cannot_update_order_status(): void
     {
         $user = $this->createCashier('status-guest@example.com');

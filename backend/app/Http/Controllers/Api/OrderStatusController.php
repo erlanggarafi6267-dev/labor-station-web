@@ -19,6 +19,14 @@ class OrderStatusController extends Controller
      */
     public function update(Request $request, string $id): JsonResponse
     {
+        // Deny before validating status values or looking up the transaction.
+        $preflightActor = User::query()->with('role')->findOrFail($request->user()->id);
+        if (!$preflightActor->hasPermission('transaction.status.update')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk memperbarui status pesanan.'
+            );
+        }
+
         $validated = $request->validate([
             'order_status' => [
                 'required',

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -319,6 +320,22 @@ class PaymentSecurityTest extends TestCase
             ->assertJsonMissingPath('data.payment.cash_received')
             ->assertJsonMissingPath('data.payment.change_amount')
             ->assertJsonMissingPath('data.payment.verified_by');
+    }
+
+    public function test_payment_permission_is_checked_before_validation_and_transaction_lookup(): void
+    {
+        $cashier = $this->createCashier('payment-preflight@example.com', false);
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class)
+            ->actingAs($cashier, 'sanctum')
+            ->postJson('/api/transactions/99999999/payment', [
+                'method' => 'INVALID',
+                'cash_received' => -1,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
     }
 
     public function test_guest_cannot_record_payment(): void
