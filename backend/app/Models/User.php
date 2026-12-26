@@ -78,6 +78,16 @@ class User extends Authenticatable
             return true;
         }
 
+        // Inventory operators need read access to the stock records they manage.
+        if (
+            $permission === 'inventory.view'
+            && $this->permissions()
+                ->whereIn('slug', ['inventory.manage', 'inventory.stock.manage'])
+                ->exists()
+        ) {
+            return true;
+        }
+
         // Admin dan Staff wajib memiliki permission terkait.
         return $this->permissions()
             ->where('slug', $permission)
