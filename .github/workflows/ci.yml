@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - 'fix/**'
+      - 'security/**'
       - security/rbac-permission-management
       - fix/email-validator-dependency-clean
       - integration/supplier-stock-receiving
@@ -355,8 +357,8 @@ jobs:
           grep -q "payments_method_check" /tmp/payment-method-check.log
 
 
-      - name: Run authorization regression suite against PostgreSQL
-        run: vendor/bin/phpunit --filter 'UserPermissionPreflightTest' --display-warnings
+      - name: Run backend test suite against PostgreSQL
+        run: vendor/bin/phpunit --display-warnings
         env:
           APP_ENV: testing
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
