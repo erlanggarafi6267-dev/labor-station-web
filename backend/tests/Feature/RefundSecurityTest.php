@@ -14,6 +14,7 @@ use App\Models\TransactionInventoryConsumption;
 use App\Models\TransactionItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class RefundSecurityTest extends TestCase
@@ -227,12 +228,44 @@ class RefundSecurityTest extends TestCase
     }
 
 
+    /**
+     * Simulate a legacy/corrupt row so refund defenses remain tested even
+     * when PostgreSQL's consistency trigger normally blocks mismatched data.
+     */
+    private function forcePaymentMethodForDefensiveValidation(
+        int $transactionId,
+        string $method
+    ): void {
+        $isPostgres = DB::connection()->getDriverName() === 'pgsql';
+
+        if ($isPostgres) {
+            DB::statement(
+                'ALTER TABLE payments DISABLE TRIGGER payments_channel_method_consistency'
+            );
+        }
+
+        try {
+            DB::table('payments')
+                ->where('transaction_id', $transactionId)
+                ->update(['method' => $method]);
+        } finally {
+            if ($isPostgres) {
+                DB::statement(
+                    'ALTER TABLE payments ENABLE TRIGGER payments_channel_method_consistency'
+                );
+            }
+        }
+    }
+
     public function test_refund_rejects_payment_method_that_does_not_match_offline_channel(): void
     {
         $cashier = $this->createCashier('refund-wrong-payment-method@example.com');
         $transaction = $this->createPaidTransaction($cashier);
 
-        $transaction->payment()->update(['method' => 'GRAB_PLATFORM']);
+        $this->forcePaymentMethodForDefensiveValidation(
+            $transaction->id,
+            'GRAB_PLATFORM'
+        );
 
         $response = $this->actingAs($cashier, 'sanctum')
             ->postJson("/api/transactions/{$transaction->id}/refund", [
