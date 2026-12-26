@@ -51,11 +51,11 @@ class AuthSessionLifecycleTest extends TestCase
 
         $this->assertAuthenticatedAs($user, 'web');
         $this->assertDatabaseCount('personal_access_tokens', 0);
-        $this->assertDatabaseHas('audit_logs', [
-            'user_id' => $user->id,
-            'action' => 'LOGIN_SUCCESS',
-            'entity_type' => 'AUTH',
-        ]);
+        $loginAudit = \\App\\Models\\AuditLog::query()
+            ->where('user_id', $user->id)
+            ->where('action', 'LOGIN_SUCCESS')
+            ->firstOrFail();
+        $this->assertArrayNotHasKey('email', $loginAudit->metadata);
 
         $this->actAsSpa()
             ->getJson('/api/me')
@@ -89,11 +89,11 @@ class AuthSessionLifecycleTest extends TestCase
             ->getJson('/api/me')
             ->assertUnauthorized();
 
-        $this->assertDatabaseHas('audit_logs', [
-            'user_id' => $user->id,
-            'action' => 'LOGOUT',
-            'entity_type' => 'AUTH',
-        ]);
+        $logoutAudit = \\App\\Models\\AuditLog::query()
+            ->where('user_id', $user->id)
+            ->where('action', 'LOGOUT')
+            ->firstOrFail();
+        $this->assertArrayNotHasKey('email', $logoutAudit->metadata);
     }
 
     public function test_invalid_credentials_do_not_authenticate_and_are_audited_without_password(): void
@@ -141,11 +141,15 @@ class AuthSessionLifecycleTest extends TestCase
 
         $this->assertGuest('web');
         $this->assertDatabaseCount('personal_access_tokens', 0);
-        $this->assertDatabaseHas('audit_logs', [
-            'user_id' => $user->id,
-            'action' => 'LOGIN_BLOCKED',
-            'entity_type' => 'AUTH',
-        ]);
+        $blockedAudit = \\App\\Models\\AuditLog::query()
+            ->where('user_id', $user->id)
+            ->where('action', 'LOGIN_BLOCKED')
+            ->firstOrFail();
+        $this->assertSame(
+            hash_hmac('sha256', mb_strtolower(trim($user->email)), (string) config('app.key')),
+            $blockedAudit->metadata['email_fingerprint']
+        );
+        $this->assertArrayNotHasKey('email', $blockedAudit->metadata);
     }
     public function test_owner_access_is_revoked_when_database_role_changes_during_session(): void
     {
