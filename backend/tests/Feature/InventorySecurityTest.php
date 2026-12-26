@@ -151,7 +151,7 @@ class InventorySecurityTest extends TestCase
         $response = $this->actingAs($user, 'sanctum')
             ->putJson("/api/inventory/{$ingredient->id}", [
                 'name' => $ingredient->name,
-                'unit' => 'kilogram',
+                'unit' => 'gram',
                 'minimum_stock' => '3.500',
                 'is_active' => true,
             ]);
@@ -160,7 +160,7 @@ class InventorySecurityTest extends TestCase
 
         $this->assertDatabaseHas('ingredients', [
             'id' => $ingredient->id,
-            'unit' => 'kilogram',
+            'unit' => 'gram',
             'minimum_stock' => '3.500',
             'current_stock' => '10.000',
         ]);
@@ -179,7 +179,7 @@ class InventorySecurityTest extends TestCase
         );
 
         $this->assertSame(
-            'kilogram',
+            'gram',
             $audit->metadata['after']['unit']
         );
 
@@ -187,6 +187,34 @@ class InventorySecurityTest extends TestCase
             '10.000',
             $audit->metadata['after']['current_stock']
         );
+    }
+
+    public function test_unit_cannot_change_after_stock_or_threshold_is_configured(): void
+    {
+        $user = $this->createStaff(
+            'inventory-unit-lock@example.com',
+            ['inventory.manage']
+        );
+
+        $ingredient = $this->createIngredient('0.000');
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->putJson("/api/inventory/{$ingredient->id}", [
+                'name' => $ingredient->name,
+                'unit' => 'kilogram',
+                'minimum_stock' => '3.500',
+                'is_active' => true,
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['unit']);
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'unit' => 'gram',
+            'current_stock' => '0.000',
+            'minimum_stock' => '2.000',
+        ]);
     }
 
     public function test_staff_can_deactivate_ingredient_without_deleting_it(): void
@@ -421,4 +449,115 @@ class InventorySecurityTest extends TestCase
 
         $response->assertUnauthorized();
     }
+
+    public function test_inventory_controller_rechecks_stock_permission_without_middleware(): void
+    {
+        $staff = $this->createStaff(
+            'inventory-controller-bypass@example.com',
+            ['inventory.view']
+        );
+        $ingredient = $this->createIngredient('8.000');
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'OUT',
+                'quantity' => '1.000',
+                'reason' => 'Percobaan bypass controller.',
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '8.000',
+        ]);
+        $this->assertDatabaseMissing('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+        ]);
+    }
+
+    public function test_inventory_search_is_case_insensitive_on_supported_databases(): void
+    {
+        $user = $this->createStaff(
+            'inventory-search@example.com',
+            ['inventory.view']
+        );
+        $ingredient = Ingredient::create([
+            'name' => 'GULA AREN',
+            'unit' => 'gram',
+            'current_stock' => '5.000',
+            'minimum_stock' => '1.000',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory?search=gula%20aren')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $ingredient->id,
+                'name' => 'GULA AREN',
+            ]);
+    }
+
+    public function test_inventory_movement_search_is_case_insensitive(): void
+    {
+        $user = $this->createStaff(
+            'inventory-movement-search@example.com',
+            ['inventory.view']
+        );
+        $ingredient = $this->createIngredient();
+        \App\Models\StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $user->id,
+            'type' => 'IN',
+            'quantity' => '1.000',
+            'stock_before' => '9.000',
+            'stock_after' => '10.000',
+            'reason' => 'Test movement search',
+            'movement_at' => now(),
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory/movements?search=bahan%20test')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.ingredient.id', $ingredient->id);
+    }
+
+
+    public function test_inventory_and_movement_responses_exclude_internal_model_attributes(): void
+    {
+        $user = $this->createStaff(
+            'inventory-response@example.com',
+            ['inventory.view', 'inventory.stock.manage']
+        );
+        $ingredient = $this->createIngredient();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $ingredient->id)
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.updated_at');
+
+        $movementResponse = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/inventory/{$ingredient->id}/movements", [
+                'type' => 'IN',
+                'quantity' => '1.250',
+                'reason' => 'Penambahan stok uji',
+            ]);
+
+        $movementResponse->assertCreated()
+            ->assertJsonPath('data.ingredient.id', $ingredient->id)
+            ->assertJsonPath('data.user.id', $user->id)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/inventory/movements')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.ingredient.id', $ingredient->id)
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.user.email');
+    }
+
 }

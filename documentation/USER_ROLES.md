@@ -73,6 +73,9 @@ Berdasarkan `PermissionSeeder.php`, sistem menyediakan permission berikut.
 | 15 | Menghapus Pengeluaran | `expense.delete` | Menghapus pengeluaran |
 | 16 | Melihat Audit Log | `audit.view` | Permission untuk akses audit log |
 | 17 | Mengatur Permission Pengguna | `permission.manage` | Permission untuk pengaturan hak akses |
+| 18 | Melihat Inventaris | `inventory.view` | Melihat bahan baku, pergerakan stok, dan riwayat penerimaan |
+| 19 | Mengelola Bahan Baku | `inventory.manage` | Menambah, memperbarui, dan menonaktifkan bahan baku |
+| 20 | Mengelola Pergerakan Stok | `inventory.stock.manage` | Mencatat stok masuk/keluar, adjustment, dan penerimaan dari pemasok |
 
 ## 4. Permission Management
 
@@ -119,7 +122,8 @@ Struktur tersebut memungkinkan pengaturan hak akses secara lebih fleksibel tanpa
 - Pengelolaan permission pengguna dibatasi untuk Owner.
 - Pengguna tidak boleh memperoleh akses terhadap fitur yang tidak diizinkan.
 - Password pengguna disimpan menggunakan mekanisme hashing.
-- Konfigurasi akun awal Owner harus dijaga dan password awal sebaiknya diganti setelah instalasi.
+- Akun Owner awal hanya dibuat melalui `OwnerSeeder` dengan `OWNER_NAME`, `OWNER_EMAIL`, dan `OWNER_PASSWORD` yang disediakan secara eksplisit melalui environment; tidak ada kredensial default di source code.
+- `OwnerSeeder` menolak password kurang dari 16 karakter, menolak promosi akun non-Owner yang sudah ada, dan tidak mereset password akun Owner yang sudah dibuat.
 
 ## 8. Implementation Notes
 

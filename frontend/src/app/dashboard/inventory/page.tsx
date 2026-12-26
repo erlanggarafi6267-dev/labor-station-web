@@ -637,12 +637,20 @@ export default function InventoryPage() {
               </p>
             </div>
 
-            <button
-              onClick={openCreateIngredient}
-              className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
-            >
-              + Tambah Bahan
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="/dashboard/stock-receipts"
+                className="rounded-xl border border-[#cdb59f] bg-[#fffaf4] px-4 py-3 text-sm font-bold text-[#69452d] hover:bg-[#f4e9dc]"
+              >
+                Penerimaan Stok
+              </a>
+              <button
+                onClick={openCreateIngredient}
+                className="rounded-xl bg-[#543923] px-5 py-3 text-sm font-bold text-white hover:bg-[#69452d]"
+              >
+                + Tambah Bahan
+              </button>
+            </div>
           </section>
 
           {/* PESAN ERROR UMUM */}

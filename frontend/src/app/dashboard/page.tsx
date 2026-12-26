@@ -1,45 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-
-const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
-).replace(/\/$/, "");
-
-function getCookie(name: string): string | null {
-  const cookie = document.cookie
-    .split("; ")
-    .find((item) => item.startsWith(`${name}=`));
-
-  return cookie
-    ? decodeURIComponent(cookie.substring(name.length + 1))
-    : null;
-}
-
-async function getCsrfToken(): Promise<string> {
-  let token = getCookie("XSRF-TOKEN");
-
-  if (!token) {
-    const csrfUrl = API_URL.replace(/\/api$/, "");
-
-    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    });
-
-    if (!response.ok) {
-      throw new Error("Gagal mengambil CSRF token.");
-    }
-
-    token = getCookie("XSRF-TOKEN");
-  }
-
-  if (!token) {
-    throw new Error("CSRF token tidak ditemukan.");
-  }
-
-  return token;
-}
+import { API_URL, apiRequest } from "@/lib/api";
 
 type User = {
   id: number;
@@ -145,6 +107,8 @@ const navigation = [
   { label: "Riwayat Transaksi", icon: "◷", href: "/dashboard/history" },
   { label: "Produk", icon: "◈", href: "/dashboard/products" },
   { label: "Inventori", icon: "▣", href: "/dashboard/inventory" },
+  { label: "Penerimaan Stok", icon: "↥", href: "/dashboard/stock-receipts" },
+  { label: "Resep Produk", icon: "≋", href: "/dashboard/recipes" },
   { label: "Pengeluaran", icon: "◉", href: "/dashboard/expenses" },
   { label: "Laporan", icon: "▥", href: "/dashboard/reports" },
   { label: "Audit Log", icon: "◷", href: "/dashboard/activity" },
@@ -207,6 +171,7 @@ export default function OwnerDashboard() {
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   // DASHBOARD PREFERENCES
   const [preferences, setPreferences] =
@@ -384,18 +349,10 @@ export default function OwnerDashboard() {
     setPreferencesSuccess("");
 
     try {
-      const csrfToken = await getCsrfToken();
-
-      const response = await fetch(
-        `${API_URL}/owner/dashboard/preferences`,
+      const response = await apiRequest(
+        "/owner/dashboard/preferences",
         {
           method: "PUT",
-          credentials: "include",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            "X-XSRF-TOKEN": csrfToken,
-          },
           body: JSON.stringify({
             preferences: draftPreferences,
           }),
@@ -441,27 +398,36 @@ export default function OwnerDashboard() {
 
   // LOGOUT
   async function handleLogout() {
+    if (loggingOut) return;
+
     setLoggingOut(true);
+    setLogoutError("");
 
     try {
-      const csrfToken = await getCsrfToken();
-
-      const response = await fetch(`${API_URL}/logout`, {
+      const response = await apiRequest("/logout", {
         method: "POST",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-          "X-XSRF-TOKEN": csrfToken,
-        },
       });
 
-      if (!response.ok) {
-        console.error("Logout gagal:", response.status);
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
       }
-    } catch (error) {
-      console.error("Logout error:", error);
-    } finally {
+
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(
+          result.message || `Logout gagal (HTTP ${response.status}).`
+        );
+      }
+
       window.location.replace("/");
+    } catch (err) {
+      setLogoutError(
+        err instanceof Error
+          ? err.message
+          : "Logout gagal. Sesi masih aktif; coba lagi."
+      );
+      setLoggingOut(false);
     }
   }
 
@@ -580,6 +546,11 @@ export default function OwnerDashboard() {
             <span className="text-lg">↪</span>
             {loggingOut ? "Signing out..." : "Sign Out"}
           </button>
+          {logoutError && (
+            <p role="alert" aria-live="polite" className="mt-2 rounded-lg border border-red-400/30 bg-red-950/40 p-2 text-xs text-red-200">
+              {logoutError}
+            </p>
+          )}
 
           <p className="mt-5 text-center text-[10px] text-[#a58c75]">
             LABOR_STATION © 2026
@@ -791,13 +762,13 @@ export default function OwnerDashboard() {
                     <div className="rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 to-orange-100 p-5">
                       <p className="text-sm font-semibold text-orange-900">Refund Tunai</p>
                       <p className="mt-3 text-xl font-black text-orange-950">{formatRupiah(dashboard.refunds.total)}</p>
-                      <p className="mt-2 text-xs text-orange-800">Pengembalian dana transaksi OFFLINE</p>
+                      <p className="mt-2 text-xs text-orange-800">Refund OFFLINE yang diproses pada periode terpilih</p>
                     </div>
 
                     <div className="rounded-2xl border border-[#d5e5d8] bg-gradient-to-br from-[#f4fbf5] to-[#e5f1e7] p-5">
                       <p className="text-sm font-semibold text-[#315b3a]">Net Sales</p>
                       <p className="mt-3 text-xl font-black text-[#24482d]">{formatRupiah(dashboard.sales.net_total)}</p>
-                      <p className="mt-2 text-xs text-[#52775a]">Gross sales dikurangi refund</p>
+                      <p className="mt-2 text-xs text-[#52775a]">Gross sales dikurangi refund dari transaksi periode ini</p>
                     </div>
                   </div>
                 </section>

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +20,8 @@ class ExpenseController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $this->authorizeExpensePermission($request, 'expense.view');
+
         $validated = $request->validate([
             'category_id' => [
                 'nullable',
@@ -41,7 +45,7 @@ class ExpenseController extends Controller
         ]);
 
         $expenses = Expense::query()
-            ->with(['category', 'user'])
+            ->with(['category:id,name,slug', 'user:id,name'])
             ->when(
                 !empty($validated['category_id']),
                 fn ($query) => $query->where(
@@ -71,16 +75,16 @@ class ExpenseController extends Controller
                     $search = $validated['search'];
 
                     $query->where(function ($subQuery) use ($search) {
+                        $pattern = "%{$search}%";
+
                         $subQuery
-                            ->where(
-                                'description',
-                                'ILIKE',
-                                "%{$search}%"
+                            ->whereRaw(
+                                'LOWER(description) LIKE LOWER(?)',
+                                [$pattern]
                             )
-                            ->orWhere(
-                                'notes',
-                                'ILIKE',
-                                "%{$search}%"
+                            ->orWhereRaw(
+                                'LOWER(notes) LIKE LOWER(?)',
+                                [$pattern]
                             );
                     });
                 }
@@ -88,6 +92,12 @@ class ExpenseController extends Controller
             ->orderByDesc('expense_date')
             ->orderByDesc('id')
             ->paginate(15);
+
+        $expenses->setCollection(
+            $expenses->getCollection()->map(
+                fn (Expense $expense) => $this->expensePayload($expense)
+            )
+        );
 
         return response()->json([
             'message' => 'Daftar pengeluaran berhasil diambil.',
@@ -100,6 +110,8 @@ class ExpenseController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeExpensePermission($request, 'expense.create');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'required',
@@ -132,6 +144,8 @@ class ExpenseController extends Controller
             $validated,
             $request
         ) {
+            $this->assertExpensePermissionInTransaction($request, 'expense.create');
+
             $category = ExpenseCategory::query()
                 ->lockForUpdate()
                 ->findOrFail($validated['expense_category_id']);
@@ -163,23 +177,27 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load(['category', 'user']),
+            'data' => $this->expensePayload(
+                $expense->load(['category:id,name,slug', 'user:id,name'])
+            ),
         ], 201);
     }
 
     /**
      * Menampilkan detail pengeluaran.
      */
-    public function show(string $id): JsonResponse
+    public function show(Request $request, string $id): JsonResponse
     {
+        $this->authorizeExpensePermission($request, 'expense.view');
+
         $expense = Expense::with([
-            'category',
-            'user',
+            'category:id,name,slug',
+            'user:id,name',
         ])->findOrFail($id);
 
         return response()->json([
             'message' => 'Detail pengeluaran berhasil diambil.',
-            'data' => $expense,
+            'data' => $this->expensePayload($expense),
         ]);
     }
 
@@ -190,6 +208,8 @@ class ExpenseController extends Controller
         Request $request,
         string $id
     ): JsonResponse {
+        $this->authorizeExpensePermission($request, 'expense.update');
+
         $validated = $request->validate([
             'expense_category_id' => [
                 'sometimes',
@@ -234,6 +254,8 @@ class ExpenseController extends Controller
             $request,
             $id
         ) {
+            $this->assertExpensePermissionInTransaction($request, 'expense.update');
+
             $expense = Expense::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -277,7 +299,9 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil diperbarui.',
-            'data' => $expense->load(['category', 'user']),
+            'data' => $this->expensePayload(
+                $expense->load(['category:id,name,slug', 'user:id,name'])
+            ),
         ]);
     }
 
@@ -288,7 +312,11 @@ class ExpenseController extends Controller
         Request $request,
         string $id
     ): JsonResponse {
+        $this->authorizeExpensePermission($request, 'expense.delete');
+
         DB::transaction(function () use ($request, $id) {
+            $this->assertExpensePermissionInTransaction($request, 'expense.delete');
+
             $expense = Expense::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -310,6 +338,31 @@ class ExpenseController extends Controller
         return response()->json([
             'message' => 'Pengeluaran berhasil dihapus.',
         ]);
+    }
+
+    /**
+     * Membentuk kontrak API pengeluaran dari allowlist eksplisit.
+     */
+    private function expensePayload(Expense $expense): array
+    {
+        return [
+            'id' => $expense->id,
+            'expense_category_id' => $expense->expense_category_id,
+            'user_id' => $expense->user_id,
+            'description' => $expense->description,
+            'amount' => $expense->amount,
+            'expense_date' => $expense->expense_date?->toDateString(),
+            'notes' => $expense->notes,
+            'category' => $expense->category ? [
+                'id' => $expense->category->id,
+                'name' => $expense->category->name,
+                'slug' => $expense->category->slug,
+            ] : null,
+            'user' => $expense->user ? [
+                'id' => $expense->user->id,
+                'name' => $expense->user->name,
+            ] : null,
+        ];
     }
 
     /**
@@ -345,5 +398,53 @@ class ExpenseController extends Controller
             'metadata' => $metadata,
             'created_at' => now(),
         ]);
+    }
+
+    /**
+     * Memastikan permission tetap berlaku sampai operasi tulis selesai.
+     * Pemanggil wajib berada di dalam DB::transaction().
+     */
+    private function assertExpensePermissionInTransaction(
+        Request $request,
+        string $permission
+    ): void {
+        $actor = User::query()
+            ->with('role')
+            ->lockForUpdate()
+            ->findOrFail($request->user()->id);
+
+        if (!$actor->hasPermission($permission)) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses pengeluaran.'
+            );
+        }
+    }
+
+    /**
+     * Revalidasi permission pengeluaran dari identitas user di database.
+     */
+    private function authorizeExpensePermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use (
+            $actorId,
+            $permission
+        ): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses pengeluaran.'
+            );
+        }
     }
 }

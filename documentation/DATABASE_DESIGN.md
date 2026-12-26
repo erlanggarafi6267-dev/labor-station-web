@@ -72,6 +72,7 @@ Database terdiri dari tabel-tabel berikut.
 | categories | Kategori produk |
 | products | Informasi produk |
 | product_prices | Harga produk berdasarkan kanal penjualan |
+| product_recipes | Template komposisi bahan baku per produk dan varian temperatur |
 
 **categories**
 - id (PK)
@@ -118,6 +119,8 @@ Dengan demikian, satu produk dapat memiliki harga berbeda berdasarkan kanal penj
 |---|---|
 | ingredients | Data bahan baku |
 | stock_movements | Riwayat perubahan stok bahan baku |
+| stock_receipts | Dokumen penerimaan bahan baku dari pemasok |
+| stock_receipt_items | Detail pembelian, snapshot harga, dan referensi stock movement |
 
 **ingredients**
 - id (PK)
@@ -128,6 +131,8 @@ Dengan demikian, satu produk dapat memiliki harga berbeda berdasarkan kanal penj
 - is_active
 - created_at
 - updated_at
+
+Catatan integritas: unit bahan baku tidak boleh diubah setelah saldo stok, minimum stock, atau riwayat stock movement dikonfigurasi. Gunakan record bahan baku baru jika satuan ukur berubah.
 
 **stock_movements**
 - id (PK)
@@ -142,7 +147,114 @@ Dengan demikian, satu produk dapat memiliki harga berbeda berdasarkan kanal penj
 - created_at
 - updated_at
 
-### 3.4 Transaction Management
+**stock_receipts**
+- id (PK)
+- receipt_number (unique)
+- idempotency_key (unique UUID)
+- request_hash CHAR(64)
+- supplier_name
+- supplier_key (lowercase normalized supplier name)
+- supplier_invoice_number (nullable)
+- received_by (FK to users)
+- received_at
+- total_amount DECIMAL(16,2)
+- notes (nullable)
+- created_at
+- updated_at
+
+Constraint:
+- `idempotency_key` unique mencegah request ulang mencatat stok lebih dari sekali; `request_hash` mengikat key ke payload yang sama.
+- Kombinasi `supplier_key` dan `supplier_invoice_number` bersifat unique; faktur kosong tetap diperbolehkan.
+- Dokumen penerimaan tidak menyediakan endpoint update/delete agar bukti pembelian tetap immutable.
+
+**stock_receipt_items**
+- id (PK)
+- stock_receipt_id (FK)
+- ingredient_id (FK)
+- stock_movement_id (FK, unique)
+- ingredient_name_snapshot
+- unit_snapshot
+- quantity DECIMAL(14,3)
+- unit_cost DECIMAL(14,2)
+- line_total DECIMAL(16,2)
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi dokumen dan ingredient bersifat unique.
+- Satu item penerimaan terhubung ke tepat satu stock movement IN.
+
+**product_recipes**
+- id (PK)
+- product_id (FK)
+- ingredient_id (FK)
+- temperature_key (ALL, HOT, ICED)
+- quantity_per_unit DECIMAL(14,3)
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi `product_id`, `ingredient_id`, dan `temperature_key` bersifat unique.
+- Product dengan opsi temperatur menggunakan key HOT/ICED sesuai konfigurasi produk.
+- Product tanpa opsi temperatur hanya menggunakan key ALL.
+- Template resep dapat diganti atau dikosongkan oleh Owner; baris recipe tidak mengubah stock ledger dan tidak menulis consumption snapshot.
+
+
+
+**transaction_inventory_consumptions**
+- id (PK)
+- transaction_id (FK, unique)
+- recorded_by (FK to users)
+- recorded_at
+- created_at
+- updated_at
+
+**transaction_ingredient_usages**
+- id (PK)
+- consumption_id (FK)
+- transaction_item_id (FK)
+- transaction_item_name_snapshot
+- temperature_snapshot (nullable)
+- ingredient_id (FK)
+- stock_movement_id (FK, unique)
+- quantity DECIMAL(14,3)
+- unit_snapshot
+- created_at
+- updated_at
+
+Constraint:
+- Kombinasi `transaction_item_id` dan `ingredient_id` bersifat unique.
+- Setiap usage snapshot terhubung ke tepat satu stock movement OUT.
+
+**transaction_inventory_restorations**
+- id (PK)
+- transaction_id (FK, unique)
+- refund_id (FK, unique)
+- restored_by (FK to users)
+- restored_at
+- created_at
+- updated_at
+
+**transaction_ingredient_restorations**
+- id (PK)
+- restoration_id (FK)
+- usage_id (FK, unique)
+- stock_movement_id (FK, unique)
+- quantity DECIMAL(14,3)
+- unit_snapshot
+- created_at
+- updated_at
+
+Constraint:
+- Satu transaksi hanya memiliki satu keputusan pemakaian inventaris.
+- Satu transaksi/refund hanya memiliki satu keputusan restorasi.
+- Satu usage snapshot hanya dapat dipulihkan satu kali.
+
+### 3.4 Product Recipe Templates
+
+Template resep menghubungkan produk katalog ke bahan baku aktif dan jumlah per produk. Varian temperatur menggunakan baris terpisah; recipe adalah sumber saran, bukan sumber langsung stock movement. Quantity dikalikan dengan quantity item transaksi saat Owner membuka alur completion, lalu nilai aktual tetap dikonfirmasi secara eksplisit.
+
+### 3.5 Transaction Management
 
 | Table | Description |
 |---|---|
@@ -268,6 +380,23 @@ erDiagram
     PRODUCTS ||--o{ PRODUCT_PRICES : has
 
     INGREDIENTS ||--o{ STOCK_MOVEMENTS : records
+    USERS ||--o{ STOCK_RECEIPTS : records
+    STOCK_RECEIPTS ||--|{ STOCK_RECEIPT_ITEMS : contains
+    INGREDIENTS ||--o{ STOCK_RECEIPT_ITEMS : received
+    STOCK_MOVEMENTS ||--o| STOCK_RECEIPT_ITEMS : source_movement
+
+    TRANSACTIONS ||--o| TRANSACTION_INVENTORY_CONSUMPTIONS : records
+    USERS ||--o{ TRANSACTION_INVENTORY_CONSUMPTIONS : confirms
+    TRANSACTION_INVENTORY_CONSUMPTIONS ||--o{ TRANSACTION_INGREDIENT_USAGES : snapshots
+    TRANSACTION_ITEMS ||--o{ TRANSACTION_INGREDIENT_USAGES : consumed_for
+    INGREDIENTS ||--o{ TRANSACTION_INGREDIENT_USAGES : used
+    STOCK_MOVEMENTS ||--o| TRANSACTION_INGREDIENT_USAGES : source_movement
+
+    TRANSACTIONS ||--o| TRANSACTION_INVENTORY_RESTORATIONS : restores
+    TRANSACTION_INVENTORY_RESTORATIONS ||--o{ TRANSACTION_INGREDIENT_RESTORATIONS : contains
+    TRANSACTION_INGREDIENT_USAGES ||--o| TRANSACTION_INGREDIENT_RESTORATIONS : reversed_by
+    STOCK_MOVEMENTS ||--o| TRANSACTION_INGREDIENT_RESTORATIONS : restoration_movement
+    REFUNDS ||--o| TRANSACTION_INVENTORY_RESTORATIONS : triggers
 
     TRANSACTIONS ||--|{ TRANSACTION_ITEMS : contains
     PRODUCTS o|--o{ TRANSACTION_ITEMS : referenced_by
@@ -288,6 +417,12 @@ erDiagram
 | Categories - Products | 1:N | Satu kategori memiliki banyak produk |
 | Products - Product Prices | 1:N | Produk memiliki harga berdasarkan kanal |
 | Ingredients - Stock Movements | 1:N | Bahan baku memiliki riwayat perubahan stok |
+| Stock Receipts - Receipt Items | 1:N | Dokumen penerimaan memiliki rincian bahan baku dan harga |
+| Receipt Items - Stock Movements | 1:1 | Setiap rincian penerimaan terhubung ke satu pergerakan stok IN |
+| Transactions - Inventory Consumption | 1:0..1 | Satu transaksi memiliki satu keputusan pemakaian inventaris |
+| Inventory Consumption - Ingredient Usages | 1:N | Snapshot bahan baku yang digunakan pada item transaksi |
+| Transactions - Inventory Restoration | 1:0..1 | Satu transaksi memiliki maksimal satu keputusan restorasi refund |
+| Ingredient Usages - Ingredient Restorations | 1:0..1 | Setiap pemakaian dapat dipulihkan maksimal satu kali |
 | Users - Stock Movements | 1:N | Pengguna melakukan perubahan stok |
 | Users - Transactions | 1:N | Pengguna membuat transaksi |
 | Transactions - Transaction Items | 1:N | Transaksi memiliki detail item |

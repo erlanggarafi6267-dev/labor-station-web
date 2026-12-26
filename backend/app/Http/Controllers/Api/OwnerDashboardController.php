@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\Expense;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,11 @@ class OwnerDashboardController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $actor = User::query()->with('role')->findOrFail($request->user()->id);
+        if ($actor->role?->slug !== 'owner') {
+            abort(403, 'Akses hanya untuk Owner.');
+        }
+
         $validated = $request->validate([
             'period' => ['nullable', 'in:today,week,month'],
         ]);
@@ -60,7 +66,7 @@ class OwnerDashboardController extends Controller
 
         /*
          * 2. KONFIRMASI PEMBAYARAN PELANGGAN
-         * Berdasarkan tanggal transaksi dibuat.
+         * Berdasarkan timestamp pembayaran dikonfirmasi (payments.paid_at).
          *
          * Pembayaran GrabFood berarti dikonfirmasi platform,
          * bukan berarti uang sudah masuk ke rekening Owner.
@@ -72,7 +78,7 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('payments.paid_at', [$start, $end])
             ->where('transactions.sales_channel', 'OFFLINE')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('payments.amount');
@@ -84,7 +90,7 @@ class OwnerDashboardController extends Controller
                 '=',
                 'transactions.id'
             )
-            ->whereBetween('transactions.created_at', [$start, $end])
+            ->whereBetween('payments.paid_at', [$start, $end])
             ->where('transactions.sales_channel', 'GRABFOOD')
             ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('payments.amount');
@@ -108,13 +114,23 @@ class OwnerDashboardController extends Controller
         $totalPayoutTransactions = (clone $payouts)->count();
 
         /*
-         * 4. PENGELUARAN
-         * Berdasarkan tanggal pengeluaran.
+         * 4. REFUND DAN PENGELUARAN
+         * Refund berdasarkan tanggal diproses; pengeluaran berdasarkan expense_date.
          */
+        // Refund cash flow for the selected period, regardless of when the sale occurred.
         $totalRefunds = DB::table('refunds')
             ->join('transactions', 'refunds.transaction_id', '=', 'transactions.id')
             ->where('transactions.sales_channel', 'OFFLINE')
+            ->whereBetween('refunds.refunded_at', [$start, $end])
+            ->sum('refunds.amount');
+
+        // Net sales is a sale-cohort metric: only subtract refunds belonging to
+        // transactions created in this same period. Keep it separate from refund cash flow.
+        $refundsForSalesPeriod = DB::table('refunds')
+            ->join('transactions', 'refunds.transaction_id', '=', 'transactions.id')
+            ->where('transactions.sales_channel', 'OFFLINE')
             ->whereBetween('transactions.created_at', [$start, $end])
+            ->where('transactions.order_status', '!=', 'CANCELLED')
             ->sum('refunds.amount');
 
         $totalExpenses = Expense::query()
@@ -191,7 +207,7 @@ class OwnerDashboardController extends Controller
                     + (int) $grabFoodSales,
                 'net_total' => (int) $offlineSales
                     + (int) $grabFoodSales
-                    - (int) $totalRefunds,
+                    - (int) $refundsForSalesPeriod,
             ],
 
             'customer_payment_confirmations' => [

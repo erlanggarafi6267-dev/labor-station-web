@@ -13,6 +13,22 @@ use Illuminate\Support\Facades\DB;
 class UserPermissionController extends Controller
 {
     /**
+     * Recheck role owner from the persisted user record.
+     */
+    private function authorizeOwner(Request $request): User
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail($request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            abort(403, 'Hanya owner yang dapat mengelola permission pengguna.');
+        }
+
+        return $actor;
+    }
+
+    /**
      * Role yang boleh diatur permission-nya.
      */
     private const MANAGEABLE_ROLES = ['admin', 'staff'];
@@ -32,8 +48,10 @@ class UserPermissionController extends Controller
     /**
      * Daftar pengguna yang dapat diatur izinnya.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $this->authorizeOwner($request);
+
         $users = User::query()
             ->with([
                 'role:id,name,slug',
@@ -63,8 +81,10 @@ class UserPermissionController extends Controller
     /**
      * Detail permission seorang pengguna.
      */
-    public function show(int $userId): JsonResponse
+    public function show(Request $request, int $userId): JsonResponse
     {
+        $this->authorizeOwner($request);
+
         $user = User::with([
             'role:id,name,slug',
             'permissions:id,name,slug',
@@ -83,7 +103,7 @@ class UserPermissionController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role->slug,
-                'permissions' => $user->permissions,
+                'permissions' => $user->permissions->pluck('slug')->values(),
             ],
         ]);
     }
@@ -95,6 +115,8 @@ class UserPermissionController extends Controller
      */
     public function update(Request $request, int $userId): JsonResponse
     {
+        $actor = $this->authorizeOwner($request);
+
         $validated = $request->validate([
             'permissions' => ['present', 'array'],
             'permissions.*' => [
@@ -116,7 +138,7 @@ class UserPermissionController extends Controller
             ->pluck('slug')
             ->all();
 
-        $actorId = $request->user()->id;
+        $actorId = $actor->id;
 
         $user = DB::transaction(function () use (
             $userId,
@@ -124,6 +146,15 @@ class UserPermissionController extends Controller
             $requestedPermissions,
             $actorId
         ) {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            if ($actor->role?->slug !== 'owner') {
+                abort(403, 'Hanya owner yang dapat mengelola permission pengguna.');
+            }
+
             $user = User::query()
                 ->with('role')
                 ->lockForUpdate()
@@ -212,7 +243,7 @@ class UserPermissionController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'role' => $user->role->slug,
-                'permissions' => $user->permissions,
+                'permissions' => $user->permissions->pluck('slug')->values(),
             ],
         ]);
     }

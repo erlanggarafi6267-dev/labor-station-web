@@ -11,6 +11,11 @@ Dokumentasi teknis LABOR_STATION.
 | 3 | [API Documentation](API_DOCUMENTATION.md) | Endpoint dan komunikasi API |
 | 4 | [User Roles](USER_ROLES.md) | Role dan hak akses pengguna |
 | 5 | [Transaction Flow](TRANSACTION_FLOW.md) | Alur transaksi POS |
+| 6 | [Security Deployment Checklist](SECURITY_DEPLOYMENT_CHECKLIST.md) | Checklist keamanan dan release gate production |
+| 7 | [Inventory Consumption Design](INVENTORY_CONSUMPTION_DESIGN.md) | Desain snapshot pemakaian bahan baku dan restore refund; status implementasi dan release blocker |
+| 8 | [UAT and Release Checklist](UAT_RELEASE_CHECKLIST.md) | Skenario penerimaan end-to-end POS, resep produk, penerimaan stok, concurrency staging, bukti, dan sign-off release |
+
+| 9 | [Product Recipe and Inventory Receipt API](API_DOCUMENTATION.md) | Endpoint resep produk, saran pemakaian, penerimaan stok, idempotensi faktur, dan snapshot biaya |
 
 ## Project Components
 

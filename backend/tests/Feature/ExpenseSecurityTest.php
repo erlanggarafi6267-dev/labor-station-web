@@ -359,10 +359,192 @@ class ExpenseSecurityTest extends TestCase
         ]);
     }
 
+    public function test_owner_can_search_expenses_case_insensitively_by_description_and_notes(): void
+    {
+        $owner = $this->createUser(
+            'expense-search@example.com'
+        );
+
+        $category = $this->createCategory();
+
+        Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $owner->id,
+            'description' => 'Pembelian BAHAN BAKU',
+            'amount' => 42000,
+            'expense_date' => now()->toDateString(),
+            'notes' => 'Belanja dapur pagi.',
+        ]);
+
+        Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $owner->id,
+            'description' => 'Biaya transportasi',
+            'amount' => 15000,
+            'expense_date' => now()->toDateString(),
+            'notes' => 'ONGKOS KIRIM BAHAN',
+        ]);
+
+        $descriptionResponse = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?search=BAHAN%20BAKU');
+
+        $descriptionResponse->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.description', 'Pembelian BAHAN BAKU');
+
+        $notesResponse = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expenses?search=ONGKOS');
+
+        $notesResponse->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.description', 'Biaya transportasi');
+    }
+
     public function test_guest_cannot_access_expenses(): void
     {
         $response = $this->getJson('/api/expenses');
 
         $response->assertUnauthorized();
     }
+
+    public function test_expense_controller_rechecks_create_permission_without_middleware(): void
+    {
+        $staff = $this->createUser(
+            'expense-controller-bypass@example.com',
+            'Staff',
+            'staff'
+        );
+        $category = $this->createCategory();
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($staff, 'sanctum')
+            ->postJson('/api/expenses', [
+                'expense_category_id' => $category->id,
+                'description' => 'Percobaan bypass controller',
+                'amount' => 15000,
+                'expense_date' => now()->toDateString(),
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('expenses', 0);
+    }
+
+
+    public function test_expense_categories_endpoint_returns_only_active_categories(): void
+    {
+        $owner = $this->createUser(
+            'expense-category-list@example.com'
+        );
+
+        $activeCategory = $this->createCategory();
+        $inactiveCategory = ExpenseCategory::create([
+            'name' => 'Kategori Nonaktif',
+            'slug' => 'kategori-nonaktif-list-test',
+            'description' => 'Tidak boleh ditampilkan.',
+            'is_active' => false,
+        ]);
+
+        $response = $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/expense-categories');
+
+        $response->assertOk()
+            ->assertJsonFragment([
+                'id' => $activeCategory->id,
+                'name' => $activeCategory->name,
+                'slug' => $activeCategory->slug,
+            ])
+            ->assertJsonMissing([
+                'id' => $inactiveCategory->id,
+            ]);
+    }
+
+    public function test_staff_with_expense_create_permission_can_list_categories(): void
+    {
+        $staff = $this->createUser(
+            'expense-category-permitted@example.com',
+            'Staff',
+            'staff',
+            ['expense.create']
+        );
+
+        $category = $this->createCategory();
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/expense-categories')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $category->id,
+                'name' => $category->name,
+            ]);
+    }
+
+    public function test_staff_without_expense_permissions_cannot_list_categories(): void
+    {
+        $staff = $this->createUser(
+            'expense-category-denied@example.com',
+            'Staff',
+            'staff'
+        );
+
+        $this->actingAs($staff, 'sanctum')
+            ->getJson('/api/expense-categories')
+            ->assertForbidden();
+    }
+
+    public function test_guest_cannot_list_expense_categories(): void
+    {
+        $this->getJson('/api/expense-categories')
+            ->assertUnauthorized();
+    }
+
+
+    public function test_expense_endpoints_return_only_allowlisted_fields(): void
+    {
+        $owner = $this->createUser('expense-payload-allowlist@example.com');
+        $category = $this->createCategory();
+
+        $created = $this->actingAs($owner, 'sanctum')
+            ->postJson('/api/expenses', [
+                'expense_category_id' => $category->id,
+                'description' => 'Payload pengeluaran',
+                'amount' => 35000,
+                'expense_date' => now()->toDateString(),
+                'notes' => 'Catatan yang dipertahankan.',
+            ]);
+
+        $created->assertCreated()
+            ->assertJsonPath('data.user_id', $owner->id)
+            ->assertJsonPath('data.category.id', $category->id)
+            ->assertJsonPath('data.user.id', $owner->id)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at')
+            ->assertJsonMissingPath('data.user.email');
+
+        $expenseId = $created->json('data.id');
+
+        $listed = $this->getJson('/api/expenses');
+        $listed->assertOk()
+            ->assertJsonPath('data.data.0.id', $expenseId)
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.updated_at')
+            ->assertJsonMissingPath('data.data.0.user.email');
+
+        $detail = $this->getJson("/api/expenses/{$expenseId}");
+        $detail->assertOk()
+            ->assertJsonPath('data.id', $expenseId)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at')
+            ->assertJsonMissingPath('data.user.email');
+
+        $updated = $this->putJson("/api/expenses/{$expenseId}", [
+            'amount' => 40000,
+        ]);
+        $updated->assertOk()
+            ->assertJsonPath('data.amount', 40000)
+            ->assertJsonMissingPath('data.created_at')
+            ->assertJsonMissingPath('data.updated_at')
+            ->assertJsonMissingPath('data.user.email');
+    }
+
+
 }
