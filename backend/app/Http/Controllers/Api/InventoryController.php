@@ -242,9 +242,9 @@ class InventoryController extends Controller
      * Menonaktifkan bahan baku.
      * Bahan tidak dihapus agar riwayat stok tetap aman.
      */
-    public function destroy(int $id): JsonResponse
+    public function destroy(Request $request, int $id): JsonResponse
     {
-        DB::transaction(function () use ($id) {
+        DB::transaction(function () use ($id, $request) {
             $ingredient = Ingredient::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
@@ -254,7 +254,7 @@ class InventoryController extends Controller
             ]);
 
             AuditLog::create([
-                'user_id' => request()->user()->id,
+                'user_id' => $request->user()->id,
                 'action' => 'INVENTORY_DEACTIVATED',
                 'entity_type' => 'INGREDIENT',
                 'entity_id' => $ingredient->id,
