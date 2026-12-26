@@ -114,6 +114,9 @@ class UserPermissionController extends Controller
      */
     public function update(Request $request, int $userId): JsonResponse
     {
+        // Authorize before validating permission slugs or querying the target user.
+        $this->authorizeCurrentOwner($request);
+
         $validated = $request->validate([
             'permissions' => ['present', 'array', 'max:100'],
             'permissions.*' => [
