@@ -1,0 +1,545 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Ingredient;
+use App\Models\StockMovement;
+use App\Models\StockReceipt;
+use App\Models\StockReceiptItem;
+use App\Models\User;
+use App\Support\StockQuantity;
+use Carbon\Carbon;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class StockReceiptController extends Controller
+{
+    private const MAX_TOTAL_CENTS = 9999999999999999;
+
+    public function index(Request $request): JsonResponse
+    {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:150'],
+        ]);
+
+        $receipts = StockReceipt::query()
+            ->with('receivedBy:id,name')
+            ->withCount('items')
+            ->when(
+                !empty($validated['search']),
+                function ($query) use ($validated) {
+                    $search = mb_strtolower(trim($validated['search']));
+
+                    $query->where(function ($nested) use ($search) {
+                        $nested
+                            ->whereRaw('LOWER(receipt_number) LIKE ?', ['%' . $search . '%'])
+                            ->orWhereRaw('LOWER(supplier_name) LIKE ?', ['%' . $search . '%'])
+                            ->orWhereRaw(
+                                'LOWER(COALESCE(supplier_invoice_number, \'\')) LIKE ?',
+                                ['%' . $search . '%']
+                            );
+                    });
+                }
+            )
+            ->orderByDesc('received_at')
+            ->orderByDesc('id')
+            ->paginate($validated['per_page'] ?? 15)
+            ->withQueryString();
+
+        $receipts->setCollection(
+            $receipts->getCollection()->map(
+                fn (StockReceipt $receipt) => $this->receiptPayload($receipt)
+            )
+        );
+
+        return response()->json([
+            'message' => 'Riwayat penerimaan stok berhasil diambil.',
+            'data' => $receipts,
+        ]);
+    }
+
+    public function show(Request $request, int $id): JsonResponse
+    {
+        $this->authorizeInventoryPermission($request, 'inventory.view');
+
+        $receipt = StockReceipt::query()
+            ->with([
+                'receivedBy:id,name',
+                'items.ingredient:id,name,unit',
+                'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+            ])
+            ->findOrFail($id);
+
+        return response()->json([
+            'message' => 'Detail penerimaan stok berhasil diambil.',
+            'data' => $this->receiptPayload($receipt, true),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        // Reject before request validation can reveal ingredient IDs or state.
+        $this->authorizeInventoryPermission($request, 'inventory.stock.manage');
+
+        $validated = $request->validate([
+            'idempotency_key' => ['required', 'uuid'],
+            'supplier_name' => ['required', 'string', 'max:150'],
+            'supplier_invoice_number' => ['nullable', 'string', 'max:100'],
+            'received_at' => ['required', 'date'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.ingredient_id' => [
+                'required',
+                'integer',
+                'min:1',
+                'distinct',
+                'exists:ingredients,id',
+            ],
+            'items.*.quantity' => [
+                'required',
+                'string',
+                'max:15',
+                function ($attribute, $value, $fail) {
+                    $quantity = StockQuantity::parse($value);
+
+                    if ($quantity === null || $quantity <= 0) {
+                        $fail('Kuantitas harus lebih besar dari nol dan maksimal 3 angka desimal.');
+                    }
+                },
+            ],
+            'items.*.unit_cost' => [
+                'required',
+                'string',
+                'max:15',
+                function ($attribute, $value, $fail) {
+                    if ($this->parseMoneyCents($value) === null) {
+                        $fail('Harga per satuan harus berupa angka positif atau nol dengan maksimal 2 desimal.');
+                    }
+                },
+            ],
+        ]);
+
+        $preparedItems = [];
+        $totalCents = 0;
+
+        foreach ($validated['items'] as $index => $line) {
+            $quantityMilli = StockQuantity::parse($line['quantity']);
+            $unitCostCents = $this->parseMoneyCents($line['unit_cost']);
+
+            if ($quantityMilli === null || $quantityMilli <= 0 || $unitCostCents === null) {
+                throw ValidationException::withMessages([
+                    'items.' . $index => ['Detail penerimaan stok tidak valid.'],
+                ]);
+            }
+
+            $lineTotalCents = $this->calculateLineTotalCents(
+                $quantityMilli,
+                $unitCostCents
+            );
+
+            if (
+                $lineTotalCents === null
+                || $lineTotalCents > self::MAX_TOTAL_CENTS - $totalCents
+            ) {
+                throw ValidationException::withMessages([
+                    'items.' . $index . '.unit_cost' => [
+                        'Nilai total penerimaan melebihi kapasitas penyimpanan.',
+                    ],
+                ]);
+            }
+
+            $totalCents += $lineTotalCents;
+            $preparedItems[] = [
+                'ingredient_id' => (int) $line['ingredient_id'],
+                'quantity_milli' => $quantityMilli,
+                'unit_cost_cents' => $unitCostCents,
+                'line_total_cents' => $lineTotalCents,
+            ];
+        }
+
+        $supplierName = trim($validated['supplier_name']);
+        $supplierKey = mb_strtolower($supplierName);
+        $supplierInvoice = isset($validated['supplier_invoice_number'])
+            ? trim($validated['supplier_invoice_number'])
+            : null;
+
+        if ($supplierInvoice === '') {
+            $supplierInvoice = null;
+        }
+
+        $actorId = (int) $request->user()->id;
+        $receivedAt = Carbon::parse($validated['received_at']);
+        $idempotencyKey = $validated['idempotency_key'];
+
+        $fingerprintItems = array_map(
+            fn (array $line): array => [
+                'ingredient_id' => $line['ingredient_id'],
+                'quantity_milli' => $line['quantity_milli'],
+                'unit_cost_cents' => $line['unit_cost_cents'],
+            ],
+            $preparedItems
+        );
+        usort(
+            $fingerprintItems,
+            fn (array $left, array $right): int => $left['ingredient_id'] <=> $right['ingredient_id']
+        );
+
+        $requestHash = hash('sha256', json_encode([
+            'supplier_key' => $supplierKey,
+            'supplier_invoice_number' => $supplierInvoice,
+            'received_at' => $receivedAt->toIso8601String(),
+            'notes' => isset($validated['notes']) ? trim($validated['notes']) : null,
+            'items' => $fingerprintItems,
+        ], JSON_THROW_ON_ERROR));
+
+        try {
+            $receipt = DB::transaction(function () use (
+                $actorId,
+                $preparedItems,
+                $supplierName,
+                $supplierKey,
+                $supplierInvoice,
+                $receivedAt,
+                $totalCents,
+                $validated,
+                $idempotencyKey,
+                $requestHash
+            ): StockReceipt {
+                $actor = User::query()
+                    ->with('role')
+                    ->lockForUpdate()
+                    ->findOrFail($actorId);
+
+                if (!$actor->hasPermission('inventory.stock.manage')) {
+                    throw new AuthorizationException(
+                        'Kamu tidak memiliki izin untuk menerima stok.'
+                    );
+                }
+
+                $existingReceipt = StockReceipt::query()
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($existingReceipt) {
+                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                        abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
+                    }
+
+                    return $existingReceipt->load([
+                        'receivedBy:id,name',
+                        'items.ingredient:id,name,unit',
+                        'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+                    ]);
+                }
+
+                if (
+                    $supplierInvoice !== null
+                    && StockReceipt::query()
+                        ->where('supplier_key', $supplierKey)
+                        ->where('supplier_invoice_number', $supplierInvoice)
+                        ->exists()
+                ) {
+                    throw ValidationException::withMessages([
+                        'supplier_invoice_number' => [
+                            'Nomor faktur pemasok ini sudah pernah dicatat.',
+                        ],
+                    ]);
+                }
+
+                $ingredientIds = collect($preparedItems)
+                    ->pluck('ingredient_id')
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                $ingredients = Ingredient::query()
+                    ->whereIn('id', $ingredientIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                if ($ingredients->count() !== count($ingredientIds)) {
+                    throw ValidationException::withMessages([
+                        'items' => ['Satu atau lebih bahan baku tidak ditemukan.'],
+                    ]);
+                }
+
+                foreach ($ingredients as $ingredient) {
+                    if (!$ingredient->is_active) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Bahan baku nonaktif tidak dapat menerima stok.',
+                            ],
+                        ]);
+                    }
+                }
+
+                $receipt = StockReceipt::create([
+                    'receipt_number' => 'SR-' . Str::upper((string) Str::ulid()),
+                    'idempotency_key' => $idempotencyKey,
+                    'request_hash' => $requestHash,
+                    'supplier_name' => $supplierName,
+                    'supplier_key' => $supplierKey,
+                    'supplier_invoice_number' => $supplierInvoice,
+                    'received_by' => $actor->id,
+                    'received_at' => $receivedAt,
+                    'total_amount' => $this->formatMoneyCents($totalCents),
+                    'notes' => isset($validated['notes'])
+                        ? trim($validated['notes'])
+                        : null,
+                ]);
+
+                $auditItems = [];
+
+                foreach ($preparedItems as $line) {
+                    /** @var Ingredient $ingredient */
+                    $ingredient = $ingredients->get($line['ingredient_id']);
+                    $stockBefore = StockQuantity::parse((string) $ingredient->current_stock);
+                    $quantity = $line['quantity_milli'];
+
+                    if (
+                        $stockBefore === null
+                        || $quantity > StockQuantity::MAX_MILLI - $stockBefore
+                    ) {
+                        throw ValidationException::withMessages([
+                            'items' => [
+                                'Penerimaan stok melebihi kapasitas saldo bahan baku '
+                                . $ingredient->name . '.',
+                            ],
+                        ]);
+                    }
+
+                    $stockAfter = $stockBefore + $quantity;
+                    $quantityFormatted = StockQuantity::format($quantity);
+                    $beforeFormatted = StockQuantity::format($stockBefore);
+                    $afterFormatted = StockQuantity::format($stockAfter);
+                    $unitCostFormatted = $this->formatMoneyCents($line['unit_cost_cents']);
+                    $lineTotalFormatted = $this->formatMoneyCents($line['line_total_cents']);
+
+                    $movement = StockMovement::create([
+                        'ingredient_id' => $ingredient->id,
+                        'user_id' => $actor->id,
+                        'type' => 'IN',
+                        'quantity' => $quantityFormatted,
+                        'stock_before' => $beforeFormatted,
+                        'stock_after' => $afterFormatted,
+                        'reason' => 'Penerimaan stok ' . $receipt->receipt_number
+                            . ' dari ' . $supplierName,
+                        'movement_at' => $receivedAt,
+                    ]);
+
+                    $ingredient->update([
+                        'current_stock' => $afterFormatted,
+                    ]);
+
+                    StockReceiptItem::create([
+                        'stock_receipt_id' => $receipt->id,
+                        'ingredient_id' => $ingredient->id,
+                        'stock_movement_id' => $movement->id,
+                        'ingredient_name_snapshot' => $ingredient->name,
+                        'unit_snapshot' => $ingredient->unit,
+                        'quantity' => $quantityFormatted,
+                        'unit_cost' => $unitCostFormatted,
+                        'line_total' => $lineTotalFormatted,
+                    ]);
+
+                    $auditItems[] = [
+                        'ingredient_id' => $ingredient->id,
+                        'ingredient_name' => $ingredient->name,
+                        'unit' => $ingredient->unit,
+                        'quantity' => $quantityFormatted,
+                        'unit_cost' => $unitCostFormatted,
+                        'line_total' => $lineTotalFormatted,
+                        'stock_before' => $beforeFormatted,
+                        'stock_after' => $afterFormatted,
+                        'stock_movement_id' => $movement->id,
+                    ];
+                }
+
+                AuditLog::create([
+                    'user_id' => $actor->id,
+                    'action' => 'RECEIVE_STOCK',
+                    'entity_type' => 'STOCK_RECEIPT',
+                    'entity_id' => $receipt->id,
+                    'metadata' => [
+                        'receipt_number' => $receipt->receipt_number,
+                        'supplier_name' => $supplierName,
+                        'supplier_invoice_number' => $supplierInvoice,
+                        'total_amount' => $receipt->total_amount,
+                        'items' => $auditItems,
+                    ],
+                    'created_at' => now(),
+                ]);
+
+                return $receipt->load([
+                    'receivedBy:id,name',
+                    'items.ingredient:id,name,unit',
+                    'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+                ]);
+            }, 3);
+        } catch (QueryException $exception) {
+            $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
+
+            if (in_array($sqlState, ['23000', '23505'], true)) {
+                $existingReceipt = StockReceipt::query()
+                    ->with([
+                        'receivedBy:id,name',
+                        'items.ingredient:id,name,unit',
+                        'items.stockMovement:id,type,quantity,stock_before,stock_after,movement_at',
+                    ])
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->first();
+
+                if ($existingReceipt) {
+                    if (!hash_equals($existingReceipt->request_hash, $requestHash)) {
+                        abort(409, 'Idempotency key sudah digunakan untuk payload penerimaan yang berbeda.');
+                    }
+
+                    $receipt = $existingReceipt;
+                } else {
+                    throw ValidationException::withMessages([
+                        'supplier_invoice_number' => [
+                            'Penerimaan dengan faktur pemasok yang sama sudah tercatat.',
+                        ],
+                    ]);
+                }
+            } else {
+                throw $exception;
+            }
+        }
+
+        return response()->json([
+            'message' => 'Penerimaan stok berhasil dicatat dan saldo bahan baku diperbarui.',
+            'data' => $this->receiptPayload($receipt, true),
+        ], 201);
+    }
+
+    private function authorizeInventoryPermission(
+        Request $request,
+        string $permission
+    ): void {
+        $actorId = (int) $request->user()->id;
+
+        $authorized = DB::transaction(function () use ($actorId, $permission): bool {
+            $actor = User::query()
+                ->with('role')
+                ->lockForUpdate()
+                ->findOrFail($actorId);
+
+            return $actor->hasPermission($permission);
+        });
+
+        if (!$authorized) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk mengakses penerimaan stok.'
+            );
+        }
+    }
+
+    private function parseMoneyCents(mixed $value): ?int
+    {
+        if (!is_string($value) && !is_int($value)) {
+            return null;
+        }
+
+        $value = trim((string) $value);
+
+        if (!preg_match('/\A(\d{1,12})(?:\.(\d{1,2}))?\z/', $value, $matches)) {
+            return null;
+        }
+
+        $whole = (int) $matches[1];
+        $fraction = (int) str_pad($matches[2] ?? '', 2, '0');
+
+        return ($whole * 100) + $fraction;
+    }
+
+    private function calculateLineTotalCents(
+        int $quantityMilli,
+        int $unitCostCents
+    ): ?int {
+        if (
+            $unitCostCents > 0
+            && $quantityMilli > intdiv(PHP_INT_MAX - 500, $unitCostCents)
+        ) {
+            return null;
+        }
+
+        $product = $quantityMilli * $unitCostCents;
+        $lineTotal = intdiv($product + 500, 1000);
+
+        return $lineTotal <= self::MAX_TOTAL_CENTS ? $lineTotal : null;
+    }
+
+    private function formatMoneyCents(int $cents): string
+    {
+        return intdiv($cents, 100) . '.'
+            . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+    }
+
+    private function receiptPayload(
+        StockReceipt $receipt,
+        bool $includeItems = false
+    ): array {
+        $payload = [
+            'id' => $receipt->id,
+            'receipt_number' => $receipt->receipt_number,
+            'supplier_name' => $receipt->supplier_name,
+            'supplier_invoice_number' => $receipt->supplier_invoice_number,
+            'received_at' => $receipt->received_at?->toIso8601String(),
+            'total_amount' => $receipt->total_amount,
+            'notes' => $receipt->notes,
+            'received_by' => $receipt->relationLoaded('receivedBy') && $receipt->receivedBy
+                ? [
+                    'id' => $receipt->receivedBy->id,
+                    'name' => $receipt->receivedBy->name,
+                ]
+                : null,
+            'items_count' => $receipt->relationLoaded('items')
+                ? $receipt->items->count()
+                : ($receipt->items_count ?? 0),
+        ];
+
+        if ($includeItems && $receipt->relationLoaded('items')) {
+            $payload['items'] = $receipt->items->map(
+                function (StockReceiptItem $item): array {
+                    return [
+                        'id' => $item->id,
+                        'ingredient_id' => $item->ingredient_id,
+                        'ingredient_name' => $item->ingredient_name_snapshot,
+                        'unit' => $item->unit_snapshot,
+                        'quantity' => $item->quantity,
+                        'unit_cost' => $item->unit_cost,
+                        'line_total' => $item->line_total,
+                        'stock_movement' => $item->relationLoaded('stockMovement')
+                            && $item->stockMovement
+                                ? [
+                                    'id' => $item->stockMovement->id,
+                                    'type' => $item->stockMovement->type,
+                                    'quantity' => $item->stockMovement->quantity,
+                                    'stock_before' => $item->stockMovement->stock_before,
+                                    'stock_after' => $item->stockMovement->stock_after,
+                                    'movement_at' => $item->stockMovement->movement_at,
+                                ]
+                                : null,
+                    ];
+                }
+            )->values()->all();
+        }
+
+        return $payload;
+    }
+}

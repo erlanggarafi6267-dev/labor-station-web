@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Http\Middleware\EnsureUserHasPermission;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Product;
@@ -478,4 +479,154 @@ public function test_updating_channel_status_preserves_other_channel_price(): vo
         'is_active' => false,
     ]);
 }
+    public function test_product_controller_rechecks_view_permission_when_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'staff-bypass-view@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products')
+            ->assertForbidden();
+    }
+
+    public function test_product_controller_rechecks_create_permission_when_middleware_is_bypassed(): void
+    {
+        $user = $this->createUser('staff', 'staff-bypass-create@example.com');
+
+        $this->withoutMiddleware(EnsureUserHasPermission::class);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/owner/products', [])
+            ->assertForbidden();
+    }
+
+
+    public function test_product_management_search_is_case_insensitive(): void
+    {
+        $user = $this->createUser('staff', 'product-search@example.com');
+        $this->grantPermission($user, 'product.view');
+        $product = $this->createProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products?search=es%20teh')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $product->id,
+                'name' => 'Es Teh',
+            ]);
+    }
+
+    public function test_category_search_is_case_insensitive(): void
+    {
+        $user = $this->createUser('staff', 'category-search@example.com');
+        $this->grantPermission($user, 'category.manage');
+        $category = Category::create([
+            'name' => 'MINUMAN DINGIN',
+            'slug' => 'minuman-dingin',
+            'description' => 'Kategori test',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/categories?search=minuman%20dingin')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $category->id,
+                'name' => 'MINUMAN DINGIN',
+            ]);
+    }
+
+
+    public function test_reactivating_channel_reuses_its_saved_price(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-reactivate-channel@example.com'
+        );
+        $this->grantPermission($user, 'product.status.update');
+        $product = $this->createProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'offline_status' => 'UNAVAILABLE',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 5000,
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($user, 'sanctum')
+            ->putJson("/api/owner/products/{$product->id}", [
+                'offline_status' => 'AVAILABLE',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'offline_status' => 'AVAILABLE',
+        ]);
+        $this->assertDatabaseHas('product_prices', [
+            'product_id' => $product->id,
+            'sales_channel' => 'OFFLINE',
+            'price' => 5000,
+            'is_active' => true,
+        ]);
+    }
+
+
+    public function test_product_management_responses_exclude_internal_model_attributes(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-product-response@example.com'
+        );
+        $this->grantPermission($user, 'product.view');
+        $product = $this->createProduct();
+        $product->delete();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/products?status=all')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $product->id)
+            ->assertJsonMissingPath('data.data.0.deleted_at')
+            ->assertJsonMissingPath('data.data.0.created_at')
+            ->assertJsonMissingPath('data.data.0.category.created_at')
+            ->assertJsonMissingPath('data.data.0.prices.0.created_at');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson("/api/owner/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $product->id)
+            ->assertJsonMissingPath('data.deleted_at')
+            ->assertJsonMissingPath('data.updated_at');
+    }
+
+    public function test_category_management_responses_use_explicit_allowlist(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'staff-category-response@example.com'
+        );
+        $this->grantPermission($user, 'category.manage');
+        $product = $this->createProduct();
+        $categoryId = $product->category_id;
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/owner/categories')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.id', $categoryId)
+            ->assertJsonMissingPath('data.data.0.deleted_at');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson("/api/owner/categories/{$categoryId}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $categoryId)
+            ->assertJsonMissingPath('data.deleted_at');
+    }
+
 }

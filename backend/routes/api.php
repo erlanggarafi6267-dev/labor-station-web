@@ -9,14 +9,19 @@ use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\RefundController;
 use App\Http\Controllers\Api\OrderStatusController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\ExpenseCategoryController;
 use App\Http\Controllers\Api\GrabFoodPayoutController;
 use App\Http\Controllers\Api\OwnerDashboardController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\OwnerDashboardPreferenceController;
 use App\Http\Controllers\Api\ProductCatalogController;
 use App\Http\Controllers\Api\ProductManagementController;
+use App\Http\Controllers\Api\ProductRecipeController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserPermissionController;
 use App\Http\Controllers\Api\InventoryController;
+use App\Http\Controllers\Api\TransactionInventoryController;
+use App\Http\Controllers\Api\StockReceiptController;
 
 /*
 |--------------------------------------------------------------------------
@@ -25,7 +30,7 @@ use App\Http\Controllers\Api\InventoryController;
 */
 
 Route::post('/login', [AuthController::class, 'login'])
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:login');
 
 
 /*
@@ -34,7 +39,7 @@ Route::post('/login', [AuthController::class, 'login'])
 |--------------------------------------------------------------------------
 */
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
     /*
     |--------------------------------------------------------------------------
@@ -46,6 +51,15 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/', [InventoryController::class, 'index'])
             ->middleware('permission:inventory.view');
+
+        Route::get('/receipts', [StockReceiptController::class, 'index'])
+            ->middleware('permission:inventory.view');
+
+        Route::get('/receipts/{id}', [StockReceiptController::class, 'show'])
+            ->middleware('permission:inventory.view');
+
+        Route::post('/receipts', [StockReceiptController::class, 'store'])
+            ->middleware('permission:inventory.stock.manage');
 
         Route::post('/', [InventoryController::class, 'store'])
             ->middleware('permission:inventory.manage');
@@ -98,6 +112,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::post('/', [ProductManagementController::class, 'store'])
             ->middleware('permission:product.create');
+
+        Route::get('/{id}/recipe', [ProductRecipeController::class, 'show'])
+            ->middleware('role:owner');
+
+        Route::put('/{id}/recipe', [ProductRecipeController::class, 'update'])
+            ->middleware('role:owner');
 
         Route::get('/{id}', [ProductManagementController::class, 'show'])
             ->middleware('permission:product.view');
@@ -166,6 +186,17 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/transactions/{id}/status', [OrderStatusController::class, 'update'])
         ->middleware('permission:transaction.status.update');
 
+    // Owner-only atomic completion and ingredient usage snapshot.
+    Route::get(
+        '/transactions/{id}/inventory-suggestions',
+        [TransactionInventoryController::class, 'suggestions']
+    )->middleware('role:owner');
+
+    Route::post(
+        '/transactions/{id}/complete',
+        [TransactionInventoryController::class, 'complete']
+    )->middleware('role:owner');
+
     Route::post('/transactions/{id}/payout', [GrabFoodPayoutController::class, 'store'])
         ->middleware('role:owner');
 
@@ -175,6 +206,8 @@ Route::middleware('auth:sanctum')->group(function () {
     | EXPENSES
     |--------------------------------------------------------------------------
     */
+
+    Route::get('/expense-categories', [ExpenseCategoryController::class, 'index']);
 
     Route::get('/expenses', [ExpenseController::class, 'index'])
         ->middleware('permission:expense.view');
@@ -207,6 +240,8 @@ Route::middleware('auth:sanctum')->group(function () {
         */
 
         Route::get('/owner/dashboard', [OwnerDashboardController::class, 'index']);
+
+        Route::get('/owner/reports', [ReportController::class, 'index']);
 
         Route::get(
             '/owner/dashboard/preferences',

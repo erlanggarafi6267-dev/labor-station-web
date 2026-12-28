@@ -51,7 +51,7 @@ labor-station/
 
 | Technology | Version |
 |---|---|
-| PHP | 8.3+ |
+| PHP | 8.4.1+ |
 | Laravel | 13 |
 | Laravel Sanctum | 4 |
 | Composer | Dependency Manager |
@@ -77,8 +77,12 @@ labor-station/
 | Product Pricing | Manage channel-specific product prices |
 | Product Availability | Configure product availability by sales channel |
 | Preparation Options | Support Hot and Iced options for eligible drinks |
+| Product Recipes | Configure optional ingredient templates by product and temperature; Owner confirms actual usage before stock deduction |
 | User Management | Manage user roles and permissions |
 | Operational Management | Support business operational activities |
+| Stock Receiving | Record supplier invoices, ingredient purchase costs, stock IN movements, idempotent retries, and immutable receiving history |
+| Expense Management | Record, filter, update, and audit operational expenses |
+| Financial Reports | Review sales, payment confirmations, refunds, payouts, and expenses by event date |
 
 *Features and implementation details may evolve during development.*
 
@@ -108,7 +112,7 @@ labor-station/
 Make sure the following tools are installed:
 
 - Node.js and npm
-- PHP 8.3 or newer
+- PHP 8.4.1 or newer
 - Composer
 - PostgreSQL
 - Git
@@ -150,6 +154,13 @@ Create the PostgreSQL database and user before running migrations.
 
 ```bash
 php artisan migrate
+
+# Set OWNER_NAME, OWNER_EMAIL, and OWNER_PASSWORD in backend/.env first.
+# OWNER_PASSWORD must be at least 16 characters and must be unique.
+php artisan db:seed --class=RoleSeeder
+php artisan db:seed --class=PermissionSeeder
+php artisan db:seed --class=ExpenseCategorySeeder
+php artisan db:seed --class=OwnerSeeder
 
 php artisan serve
 ```

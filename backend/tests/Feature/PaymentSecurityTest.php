@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Transaction;
@@ -91,6 +92,17 @@ class PaymentSecurityTest extends TestCase
             'id' => $transaction->id,
             'payment_status' => 'PAID',
         ]);
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'TRANSACTION_PAYMENT_RECORDED')
+            ->where('entity_id', $transaction->id)
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->user_id);
+        $this->assertSame('CASH', $auditLog->metadata['method']);
+        $this->assertSame(15000, $auditLog->metadata['amount']);
+        $this->assertSame(20000, $auditLog->metadata['cash_received']);
+        $this->assertSame(5000, $auditLog->metadata['change_amount']);
     }
 
     public function test_cash_payment_rejects_insufficient_cash(): void
@@ -123,7 +135,6 @@ class PaymentSecurityTest extends TestCase
             ->postJson("/api/transactions/{$transaction->id}/payment", [
                 'method' => 'QRIS',
                 'amount' => 1,
-                'cash_received' => 1,
                 'change_amount' => 999999,
             ]);
 
@@ -137,6 +148,27 @@ class PaymentSecurityTest extends TestCase
             'change_amount' => null,
         ]);
     }
+
+    public function test_non_cash_payment_rejects_cash_tender_input(): void
+    {
+        $user = $this->createCashier('noncash-cash-tender@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'QRIS',
+                'cash_received' => 20000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('cash_received');
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'UNPAID',
+        ]);
+    }
+
 
     public function test_transaction_cannot_be_paid_twice(): void
     {
@@ -272,5 +304,22 @@ class PaymentSecurityTest extends TestCase
         $response->assertUnprocessable();
 
         $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_payment_response_excludes_internal_transaction_and_user_fields(): void
+    {
+        $user = $this->createCashier('payment-payload@example.com');
+        $transaction = $this->createTransaction($user);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/payment", [
+                'method' => 'QRIS',
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.payment.method', 'QRIS')
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.payment.verified_by');
     }
 }

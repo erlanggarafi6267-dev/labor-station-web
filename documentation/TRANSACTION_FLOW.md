@@ -219,23 +219,33 @@ Data pembayaran meliputi:
 
 Setiap transaksi memiliki maksimal satu record pembayaran berdasarkan constraint unique pada `transaction_id`.
 
-## 10. Order Status Update
+## 10. Order Status and Owner Completion
 
-Pembaruan status pesanan dilakukan melalui endpoint:
+Status pesanan NEW, PREPARING, dan READY diperbarui melalui endpoint:
 
 ```http
 PATCH /api/transactions/{id}/status
 ```
 
-Endpoint tersebut membutuhkan permission:
+Endpoint tersebut membutuhkan permission `transaction.status.update`. Endpoint status generik tidak boleh mengubah pesanan menjadi COMPLETED.
 
-```text
-transaction.status.update
+Penyelesaian pesanan dilakukan melalui endpoint Owner:
+
+```http
+POST /api/transactions/{id}/complete
 ```
 
-Transaksi memiliki kolom status pesanan dan waktu penyelesaian atau pembatalan.
+Syarat:
+- Pengguna terautentikasi dan role Owner diverifikasi ulang dari database di dalam transaksi tulis.
+- Pesanan harus READY dan payment status PAID.
+- Record pembayaran harus tersedia dan nominalnya sama dengan total transaksi.
+- Owner mengirim daftar pemakaian aktual melalui array `usages`; daftar kosong berarti Owner mengonfirmasi nol pemakaian inventaris.
+- Setiap baris pemakaian harus menunjuk item katalog milik transaksi yang sama dan bahan baku aktif.
+- Manual item tidak dapat dikaitkan dengan pemakaian inventaris.
 
-Aturan detail transisi status mengikuti implementasi `OrderStatusController`.
+Kuantitas yang dikirim merupakan jumlah total bahan baku untuk seluruh baris item pada transaksi tersebut, dengan presisi maksimal 3 angka desimal. Server mengunci ingredient dalam urutan ID, memeriksa stok, membuat stock movement OUT dan snapshot, memperbarui stok, menulis audit log, serta menandai transaksi COMPLETED dalam satu database transaction.
+
+Snapshot menyimpan nama item, temperatur HOT/ICED, ingredient, jumlah, dan unit pada saat penyelesaian. Perubahan produk atau unit ingredient setelahnya tidak mengubah histori pemakaian.
 
 ## 11. GrabFood Payout Flow
 
@@ -314,6 +324,8 @@ Tabel audit log membantu menyediakan informasi aktivitas sistem dan mendukung pr
 - Pilihan temperatur disimpan pada item transaksi.
 - Order status dan payment status merupakan dua status yang berbeda.
 - Pencatatan payout GrabFood dibatasi untuk Owner.
+- Pemakaian bahan baku dicatat Owner ketika pesanan READY + PAID diselesaikan.
+- Refund OFFLINE memulihkan jumlah bahan baku dari snapshot historis dan tidak mengubah order status COMPLETED.
 - Detail transisi status dan validasi transaksi mengikuti implementasi controller backend.
 
 ## 15. Related Backend Components

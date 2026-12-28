@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Permission;
 use App\Models\Product;
@@ -9,7 +10,9 @@ use App\Models\ProductPrice;
 use App\Models\Role;
 use App\Models\Transaction;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TransactionCreationSecurityTest extends TestCase
@@ -119,6 +122,18 @@ class TransactionCreationSecurityTest extends TestCase
             'quantity' => 2,
             'subtotal' => 12000,
         ]);
+
+        $auditLog = AuditLog::query()
+            ->where('action', 'TRANSACTION_CREATED')
+            ->where('entity_id', $transactionId)
+            ->firstOrFail();
+
+        $this->assertSame($user->id, $auditLog->user_id);
+        $this->assertSame('OFFLINE', $auditLog->metadata['sales_channel']);
+        $this->assertSame(1, $auditLog->metadata['item_count']);
+        $this->assertSame(12000, $auditLog->metadata['total']);
+        $this->assertArrayNotHasKey('customer_name', $auditLog->metadata);
+        $this->assertArrayNotHasKey('notes', $auditLog->metadata);
     }
 
     public function test_manual_item_price_is_calculated_by_backend(): void
@@ -367,6 +382,7 @@ class TransactionCreationSecurityTest extends TestCase
         $response = $this->actingAs($user, 'sanctum')
             ->postJson('/api/transactions', [
                 'sales_channel' => 'OFFLINE',
+                'user_id' => 999999, // Untrusted caller-supplied identity must be ignored.
                 'items' => [
                     [
                         'item_type' => 'MANUAL',
@@ -387,4 +403,208 @@ class TransactionCreationSecurityTest extends TestCase
             'total' => 12000,
         ]);
     }
+
+    public function test_create_response_excludes_internal_user_fields(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-payload@example.com',
+            ['transaction.create']
+        );
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Kopi Susu',
+                    'unit_price' => 12000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.total', 12000)
+            ->assertJsonMissingPath('data.user_id')
+            ->assertJsonMissingPath('data.user.email')
+            ->assertJsonMissingPath('data.items.0.transaction_id');
+    }
+
+    public function test_controller_rechecks_create_permission_without_permission_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-create-bypass@example.com'
+        );
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Cireng',
+                    'unit_price' => 5000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $response->assertForbidden();
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_transaction_search_is_case_insensitive_across_supported_databases(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-search@example.com',
+            ['transaction.create', 'transaction.view']
+        );
+
+        $created = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'customer_name' => 'Rafi Search Case',
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Kopi Susu',
+                    'unit_price' => 12000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $created->assertCreated();
+        $invoice = $created->json('data.invoice_number');
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/transactions?search=rafi%20search%20case')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.invoice_number', $invoice)
+            ->assertJsonPath('data.data.0.customer_name', 'Rafi Search Case');
+    }
+
+    public function test_controller_rechecks_view_permission_without_permission_middleware(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-view-bypass@example.com'
+        );
+
+        $response = $this->withoutMiddleware(\App\Http\Middleware\EnsureUserHasPermission::class)
+            ->actingAs($user, 'sanctum')
+            ->getJson('/api/transactions');
+
+        $response->assertForbidden();
+    }
+    public function test_store_rechecks_permission_after_preflight_before_writing_transaction(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'transaction-permission-race@example.com',
+            ['transaction.create']
+        );
+
+        $permissionId = $user->permissions()
+            ->where('slug', 'transaction.create')
+            ->value('permissions.id');
+
+        $actorReads = 0;
+
+        DB::listen(function (QueryExecuted $query) use (
+            &$actorReads,
+            $user,
+            $permissionId
+        ): void {
+            $sql = strtolower(ltrim($query->sql));
+
+            if (
+                str_starts_with($sql, 'select')
+                && str_contains($sql, 'from "users"')
+                && str_contains($sql, 'where "users"."id" = ?')
+            ) {
+                $actorReads++;
+
+                // Revoke after the preflight check but before the write-time
+                // authorization query evaluates the permission relation.
+                if ($actorReads === 2) {
+                    DB::table('user_permissions')
+                        ->where('user_id', $user->id)
+                        ->where('permission_id', $permissionId)
+                        ->delete();
+                }
+            }
+        });
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/transactions', [
+                'sales_channel' => 'OFFLINE',
+                'items' => [[
+                    'item_type' => 'MANUAL',
+                    'name' => 'Cireng',
+                    'unit_price' => 5000,
+                    'quantity' => 1,
+                ]],
+            ]);
+
+        $response->assertForbidden();
+
+        $this->assertGreaterThanOrEqual(2, $actorReads);
+        $this->assertDatabaseCount('transactions', 0);
+
+        // The simulated revocation is inside the failed write transaction,
+        // so rollback correctly restores the permission row. The 403 response
+        // and absent sale prove the write-time recheck blocked the operation.
+    }
+
+
+    public function test_product_catalog_search_is_case_insensitive(): void
+    {
+        $user = $this->createUser(
+            'staff',
+            'catalog-search@example.com',
+            ['product.view']
+        );
+        $product = $this->createCatalogProduct();
+
+        $this->actingAs($user, 'sanctum')
+            ->getJson('/api/products?sales_channel=OFFLINE&search=es%20teh')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $product->id,
+                'name' => 'Es Teh',
+            ])
+            ->assertJsonPath('data.products.0.category.id', $product->category_id)
+            ->assertJsonPath('data.products.0.prices.0.sales_channel', 'OFFLINE')
+            ->assertJsonMissingPath('data.products.0.deleted_at')
+            ->assertJsonMissingPath('data.products.0.created_at')
+            ->assertJsonMissingPath('data.products.0.updated_at');
+    }
+
+
+    public function test_user_without_view_permission_cannot_read_another_cashiers_transaction(): void
+    {
+        $cashier = $this->createUser('staff', 'bola-transaction-owner@example.com');
+        $reader = User::create([
+            'name' => 'Transaction Reader',
+            'email' => 'bola-transaction-reader@example.com',
+            'password' => 'TestPassword2026!',
+            'role_id' => $cashier->role_id,
+        ]);
+
+        $transaction = Transaction::create([
+            'invoice_number' => 'LS-BOLA-' . bin2hex(random_bytes(6)),
+            'user_id' => $cashier->id,
+            'sales_channel' => 'OFFLINE',
+            'order_status' => 'NEW',
+            'payment_status' => 'UNPAID',
+            'subtotal' => 12000,
+            'discount' => 0,
+            'total' => 12000,
+        ]);
+
+        $this->actingAs($reader, 'sanctum')
+            ->getJson("/api/transactions/{$transaction->id}")
+            ->assertForbidden();
+    }
+
 }

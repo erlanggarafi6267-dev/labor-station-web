@@ -126,6 +126,7 @@ export default function TransactionsPage() {
   const [notes, setNotes] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [saving, setSaving] = useState(false);
   const [paying, setPaying] = useState(false);
 
@@ -199,10 +200,39 @@ export default function TransactionsPage() {
   }, [channel]);
 
   useEffect(() => {
+    let active = true;
+
+    async function checkSession() {
+      try {
+        const response = await apiRequest("/me");
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json();
+        const user = result.user ?? result;
+        if (!user?.id) {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) setIsAuthenticated(true);
+      } catch {
+        if (active) window.location.replace("/");
+      }
+    }
+
+    void checkSession();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
     queueMicrotask(() => {
       void loadProducts();
     });
-  }, [loadProducts]);
+  }, [isAuthenticated, loadProducts]);
 
   const getPrice = (product: Product) => {
     const price = product.prices?.find(

@@ -3,9 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Category;
+use App\Models\Ingredient;
 use App\Models\Permission;
+use App\Models\Product;
 use App\Models\Role;
+use App\Models\StockMovement;
 use App\Models\Transaction;
+use App\Models\TransactionInventoryConsumption;
+use App\Models\TransactionIngredientUsage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -77,7 +83,9 @@ class RefundSecurityTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('data.amount', 15000)
-            ->assertJsonPath('data.method', 'CASH');
+            ->assertJsonPath('data.method', 'CASH')
+            ->assertJsonMissingPath('data.transaction_id')
+            ->assertJsonMissingPath('data.processed_by');
 
         $this->assertDatabaseHas('refunds', [
             'transaction_id' => $transaction->id,
@@ -107,6 +115,209 @@ class RefundSecurityTest extends TestCase
             'entity_type' => 'TRANSACTION',
             'entity_id' => $transaction->id,
         ]);
+    }
+
+    public function test_refund_restores_exact_usage_snapshot_and_keeps_completed_order_status(): void
+    {
+        $cashier = $this->createCashier('refund-restore-stock@example.com');
+        $transaction = $this->createPaidTransaction(
+            $cashier,
+            orderStatus: 'COMPLETED'
+        );
+
+        $category = Category::create([
+            'name' => 'Kategori Refund',
+            'slug' => 'kategori-refund',
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Produk Refund',
+            'slug' => 'produk-refund',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+        $item = $transaction->items()->create([
+            'product_id' => $product->id,
+            'item_type' => 'CATALOG',
+            'temperature' => 'ICED',
+            'product_name_snapshot' => 'Produk Snapshot',
+            'unit_price' => 15000,
+            'quantity' => 1,
+            'subtotal' => 15000,
+        ]);
+
+        $ingredient = Ingredient::create([
+            'name' => 'Gula Refund',
+            'unit' => 'gram',
+            'current_stock' => '8.750',
+            'minimum_stock' => '0.500',
+            'is_active' => false,
+        ]);
+
+        $consumption = TransactionInventoryConsumption::create([
+            'transaction_id' => $transaction->id,
+            'recorded_by' => $cashier->id,
+            'recorded_at' => now(),
+        ]);
+
+        $outMovement = StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $cashier->id,
+            'type' => 'OUT',
+            'quantity' => '1.250',
+            'stock_before' => '10.000',
+            'stock_after' => '8.750',
+            'reason' => 'Pemakaian transaksi test',
+            'movement_at' => now(),
+        ]);
+
+        $usage = TransactionIngredientUsage::create([
+            'consumption_id' => $consumption->id,
+            'transaction_item_id' => $item->id,
+            'transaction_item_name_snapshot' => 'Produk Snapshot',
+            'temperature_snapshot' => 'ICED',
+            'ingredient_id' => $ingredient->id,
+            'stock_movement_id' => $outMovement->id,
+            'quantity' => '1.250',
+            'unit_snapshot' => 'gram',
+        ]);
+
+        // Ingredient names may be edited after a sale; the usage snapshot
+        // must retain the original name and unit for historical reporting.
+        $ingredient->update(['name' => 'Gula Refund Renamed']);
+
+        $response = $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Pelanggan meminta pengembalian dana.',
+            ]);
+
+        $response->assertCreated();
+
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '10.000',
+            'unit' => 'gram',
+            'name' => 'Gula Refund Renamed',
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'ingredient_id' => $ingredient->id,
+            'type' => 'IN',
+            'quantity' => '1.250',
+            'stock_before' => '8.750',
+            'stock_after' => '10.000',
+        ]);
+        $this->assertDatabaseHas('transaction_ingredient_restorations', [
+            'usage_id' => $usage->id,
+            'quantity' => '1.250',
+            'unit_snapshot' => 'gram',
+        ]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'order_status' => 'COMPLETED',
+            'payment_status' => 'REFUNDED',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 1);
+        $this->assertDatabaseCount('stock_movements', 2);
+    }
+
+    public function test_refund_without_usage_records_zero_restoration_decision(): void
+    {
+        $cashier = $this->createCashier('refund-zero-restore@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Tidak ada bahan baku yang digunakan.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseCount('transaction_inventory_restorations', 1);
+        $this->assertDatabaseCount('transaction_ingredient_restorations', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+    }
+
+    public function test_refund_stock_overflow_rolls_back_refund_and_payment_state(): void
+    {
+        $cashier = $this->createCashier('refund-stock-overflow@example.com');
+        $transaction = $this->createPaidTransaction(
+            $cashier,
+            orderStatus: 'COMPLETED'
+        );
+
+        $category = Category::create([
+            'name' => 'Kategori Overflow',
+            'slug' => 'kategori-overflow',
+            'is_active' => true,
+        ]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Produk Overflow',
+            'slug' => 'produk-overflow',
+            'is_active' => true,
+            'offline_status' => 'AVAILABLE',
+            'grabfood_status' => 'UNAVAILABLE',
+        ]);
+        $item = $transaction->items()->create([
+            'product_id' => $product->id,
+            'item_type' => 'CATALOG',
+            'product_name_snapshot' => 'Produk Overflow',
+            'unit_price' => 15000,
+            'quantity' => 1,
+            'subtotal' => 15000,
+        ]);
+        $ingredient = Ingredient::create([
+            'name' => 'Stok Maksimum',
+            'unit' => 'gram',
+            'current_stock' => '99999999999.999',
+            'minimum_stock' => '0.000',
+            'is_active' => true,
+        ]);
+        $consumption = TransactionInventoryConsumption::create([
+            'transaction_id' => $transaction->id,
+            'recorded_by' => $cashier->id,
+            'recorded_at' => now(),
+        ]);
+        $outMovement = StockMovement::create([
+            'ingredient_id' => $ingredient->id,
+            'user_id' => $cashier->id,
+            'type' => 'OUT',
+            'quantity' => '0.001',
+            'stock_before' => '99999999999.999',
+            'stock_after' => '99999999999.998',
+            'reason' => 'Pemakaian test overflow',
+            'movement_at' => now(),
+        ]);
+        TransactionIngredientUsage::create([
+            'consumption_id' => $consumption->id,
+            'transaction_item_id' => $item->id,
+            'transaction_item_name_snapshot' => 'Produk Overflow',
+            'temperature_snapshot' => null,
+            'ingredient_id' => $ingredient->id,
+            'stock_movement_id' => $outMovement->id,
+            'quantity' => '0.001',
+            'unit_snapshot' => 'gram',
+        ]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Tes overflow stok refund.',
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+            'order_status' => 'COMPLETED',
+        ]);
+        $this->assertDatabaseHas('ingredients', [
+            'id' => $ingredient->id,
+            'current_stock' => '99999999999.999',
+        ]);
+        $this->assertDatabaseCount('stock_movements', 1);
     }
 
     public function test_refund_is_rejected_for_grabfood_transaction(): void
@@ -203,4 +414,47 @@ class RefundSecurityTest extends TestCase
 
         $this->assertDatabaseCount('refunds', 0);
     }
+
+    public function test_refund_requires_original_payment_record(): void
+    {
+        $cashier = $this->createCashier('refund-missing-payment@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $transaction->payment()->delete();
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Bukti pembayaran tidak tersedia.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 0);
+    }
+
+    public function test_refund_rejects_original_payment_amount_mismatch(): void
+    {
+        $cashier = $this->createCashier('refund-payment-mismatch@example.com');
+        $transaction = $this->createPaidTransaction($cashier);
+        $transaction->payment()->update(['amount' => 14999]);
+
+        $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/transactions/{$transaction->id}/refund", [
+                'reason' => 'Nominal bukti pembayaran tidak sesuai.',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('payment');
+
+        $this->assertDatabaseCount('refunds', 0);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'payment_status' => 'PAID',
+        ]);
+        $this->assertDatabaseCount('transaction_inventory_restorations', 0);
+    }
+
 }
