@@ -208,7 +208,7 @@ Release is blocked until all applicable items are evidenced:
 ## 5. Current implementation notes
 
 - CI currently validates migrations through the Laravel test suite using SQLite. This does not replace a PostgreSQL migration rehearsal.
-- The application supports PostgreSQL configuration and defaults production PostgreSQL TLS to `require`; prefer explicit `verify-full` with the provider CA for hostname and certificate verification.
+- The application defaults production PostgreSQL TLS to `verify-full` and rejects production configuration that downgrades this setting. Configure the provider CA in libpq's trust store before startup/config caching.
 - The backup and restore commands above are operational instructions, not evidence that backups or restore drills have been executed.
 - The repository history contains an earlier hardcoded Owner bootstrap password on the default branch. Treat it as compromised: rotate any matching credential, revoke affected sessions/tokens, and do not reuse it. The current engineering branch uses explicit one-time `OWNER_SEED_*` configuration, but that does not rewrite or remediate the default branch history by itself.
 - Branch protection is a repository-level control and must be enabled by a repository administrator; a green workflow alone does not prevent direct pushes or force-pushes.

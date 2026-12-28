@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,6 +16,14 @@ class ProductCatalogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        // Enforce the current persisted permission independently of route middleware.
+        $actor = User::query()->with('role')->findOrFail((int) $request->user()->id);
+        if (!$actor->hasPermission('product.view')) {
+            throw new AuthorizationException(
+                'Kamu tidak memiliki izin untuk melihat katalog produk.'
+            );
+        }
+
         $validated = $request->validate([
             'sales_channel' => [
                 'required',

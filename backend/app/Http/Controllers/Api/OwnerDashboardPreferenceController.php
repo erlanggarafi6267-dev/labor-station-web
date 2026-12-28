@@ -56,6 +56,9 @@ class OwnerDashboardPreferenceController extends Controller
 
     public function update(Request $request): JsonResponse
     {
+        // Check the persisted role before validation can disclose accepted preference keys.
+        $this->authorizeCurrentOwner($request);
+
         $validated = $request->validate([
             'preferences' => [
                 'required',
@@ -143,5 +146,22 @@ class OwnerDashboardPreferenceController extends Controller
             'message' => 'Pengaturan Dashboard berhasil disimpan.',
             'preferences' => $preferences,
         ]);
+    }
+    /**
+     * Re-read the authenticated actor's persisted role before processing owner-only input.
+     */
+    private function authorizeCurrentOwner(Request $request): User
+    {
+        $actor = User::query()
+            ->with('role')
+            ->findOrFail((int) $request->user()->id);
+
+        if ($actor->role?->slug !== 'owner') {
+            throw new AuthorizationException(
+                'Hanya Owner yang dapat mengubah pengaturan dashboard.'
+            );
+        }
+
+        return $actor;
     }
 }

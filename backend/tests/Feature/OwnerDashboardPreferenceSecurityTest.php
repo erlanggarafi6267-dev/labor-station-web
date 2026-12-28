@@ -112,4 +112,23 @@ class OwnerDashboardPreferenceSecurityTest extends TestCase
         $this->assertDatabaseCount('owner_dashboard_preferences', 0);
         $this->assertDatabaseCount('audit_logs', 0);
     }
+    public function test_non_owner_is_rejected_before_preference_validation(): void
+    {
+        $staff = $this->createUser(
+            'staff',
+            'staff-preferences-preflight@example.com'
+        );
+
+        $this->actingAs($staff, 'sanctum')
+            ->putJson('/api/owner/dashboard/preferences', [
+                'preferences' => [
+                    'unexpected_private_setting' => 'probe',
+                ],
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('owner_dashboard_preferences', 0);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
 }
