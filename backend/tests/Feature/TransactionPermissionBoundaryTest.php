@@ -106,7 +106,12 @@ class TransactionPermissionBoundaryTest extends TestCase
 
         $this->postJson("/api/transactions/{$transaction->id}/payment", [
             'method' => 'CASH',
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('data.id', $transaction->id)
+            ->assertJsonPath('data.payment_status', 'PAID')
+            ->assertJsonMissingPath('data.items')
+            ->assertJsonMissingPath('data.payment')
+            ->assertJsonMissingPath('data.user');
 
         $this->patchJson("/api/transactions/{$transaction->id}/status", [
             'order_status' => 'PREPARING',
