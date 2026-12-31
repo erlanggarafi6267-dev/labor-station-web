@@ -276,6 +276,52 @@ class FinancialAuditTrailTest extends TestCase
         ]);
     }
 
+    public function test_expense_update_permission_does_not_disclose_expense_read_fields(): void
+    {
+        $role = Role::create([
+            'name' => 'Staff',
+            'slug' => 'staff',
+        ]);
+        $user = User::create([
+            'name' => 'Expense Update Only',
+            'email' => 'expense-update-only@example.test',
+            'password' => 'Strong-Test-Password-2026!',
+            'role_id' => $role->id,
+        ]);
+        $permission = \App\Models\Permission::create([
+            'name' => 'Update expense',
+            'slug' => 'expense.update',
+        ]);
+        $user->permissions()->attach($permission->id, [
+            'granted_by' => $user->id,
+        ]);
+
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => $user->id,
+            'description' => 'Restricted expense detail',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+            'notes' => 'Confidential notes',
+        ]);
+
+        Sanctum::actingAs($user);
+
+        $this->putJson("/api/expenses/{$expense->id}", [
+            'amount' => 275000,
+        ])->assertOk()
+            ->assertJsonPath('data.id', $expense->id)
+            ->assertJsonMissingPath('data.amount')
+            ->assertJsonMissingPath('data.description')
+            ->assertJsonMissingPath('data.notes')
+            ->assertJsonMissingPath('data.category')
+            ->assertJsonMissingPath('data.user');
+
+        $this->getJson("/api/expenses/{$expense->id}")
+            ->assertForbidden();
+    }
+
     public function test_expense_deletion_keeps_audit_record_after_record_is_removed(): void
     {
         $this->authenticateOwner();
