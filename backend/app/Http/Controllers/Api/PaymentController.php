@@ -134,11 +134,11 @@ class PaymentController extends Controller
 
         return response()->json([
             'message' => 'Pembayaran berhasil dicatat.',
-            'data' => $transaction->load([
-                'items',
-                'payment:id,transaction_id,method,reference_number,paid_at',
-                'user:id,name',
-            ]),
+            // transaction.payment is a mutation capability, not a read grant.
+            'data' => [
+                'id' => $transaction->id,
+                'payment_status' => $transaction->payment_status,
+            ],
         ], 201);
     }
 }
