@@ -104,7 +104,10 @@ class ExpenseController extends Controller
 
         return response()->json([
             'message' => 'Pengeluaran berhasil ditambahkan.',
-            'data' => $expense->load(['category', 'user:id,name']),
+            // Update permission does not implicitly grant read access to financial details.
+            'data' => [
+                'id' => $expense->id,
+            ],
         ], 201);
     }
 
@@ -132,6 +135,12 @@ class ExpenseController extends Controller
             'expense_date' => ['sometimes', 'required', 'date'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
+
+        if ($validated === []) {
+            return response()->json([
+                'message' => 'Tidak ada perubahan pengeluaran yang dikirim.',
+            ], 422);
+        }
 
         $expense = DB::transaction(function () use ($validated, $id, $request) {
             $expense = Expense::query()
