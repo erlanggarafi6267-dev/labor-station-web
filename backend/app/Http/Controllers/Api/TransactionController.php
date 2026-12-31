@@ -5,111 +5,79 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\AuditLog;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPrice;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
 
     /**
- * Mengubah status pesanan.
- */
-public function updateStatus(Request $request, string $id): JsonResponse
-{
-    $validated = $request->validate([
-        'order_status' => [
-            'required',
-            'in:NEW,PROCESSING,READY,COMPLETED,CANCELLED',
-        ],
-    ]);
-
-    $transaction = Transaction::findOrFail($id);
-
-    $currentStatus = $transaction->order_status;
-    $newStatus = $validated['order_status'];
-
-    $allowedTransitions = [
-        'NEW' => ['PROCESSING', 'CANCELLED'],
-        'PROCESSING' => ['READY', 'CANCELLED'],
-        'READY' => ['COMPLETED'],
-        'COMPLETED' => [],
-        'CANCELLED' => [],
-    ];
-
-    if (!in_array(
-        $newStatus,
-        $allowedTransitions[$currentStatus] ?? [],
-        true
-    )) {
-        return response()->json([
-            'message' => "Status tidak dapat diubah dari {$currentStatus} menjadi {$newStatus}.",
-        ], 422);
-    }
-
-    if ($newStatus === 'CANCELLED' &&
-        $transaction->payment_status === 'PAID') {
-        return response()->json([
-            'message' => 'Transaksi yang sudah lunas tidak dapat dibatalkan melalui fitur ini.',
-        ], 422);
-    }
-
-    $transaction->update([
-        'order_status' => $newStatus,
-    ]);
-
-    return response()->json([
-        'message' => 'Status pesanan berhasil diperbarui.',
-        'data' => $transaction->fresh(),
-    ]);
-}
-
-    /**
      * Menampilkan daftar transaksi.
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'sales_channel' => ['nullable', Rule::in(['OFFLINE', 'GRABFOOD'])],
+            'order_status' => [
+                'nullable',
+                Rule::in(['NEW', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']),
+            ],
+            'payment_status' => ['nullable', Rule::in(['UNPAID', 'PAID'])],
+            'search' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
+        ]);
+
         $transactions = Transaction::query()
-            ->with(['items', 'payment:id,transaction_id,method,reference_number,paid_at', 'user:id,name'])
+            ->with([
+                'items',
+                'payment:id,transaction_id,method,reference_number,paid_at',
+                'user:id,name',
+            ])
             ->when(
-                $request->filled('sales_channel'),
+                !empty($validated['sales_channel']),
                 fn ($query) => $query->where(
                     'sales_channel',
-                    $request->input('sales_channel')
+                    $validated['sales_channel']
                 )
             )
             ->when(
-                $request->filled('order_status'),
+                !empty($validated['order_status']),
                 fn ($query) => $query->where(
                     'order_status',
-                    $request->input('order_status')
+                    $validated['order_status']
                 )
             )
             ->when(
-                $request->filled('payment_status'),
+                !empty($validated['payment_status']),
                 fn ($query) => $query->where(
                     'payment_status',
-                    $request->input('payment_status')
+                    $validated['payment_status']
                 )
             )
             ->when(
-                $request->filled('search'),
-                function ($query) use ($request) {
-                    $search = $request->input('search');
+                !empty($validated['search']),
+                function ($query) use ($validated) {
+                    $pattern = '%' . mb_strtolower($validated['search']) . '%';
 
-                    $query->where(function ($subQuery) use ($search) {
+                    $query->where(function ($subQuery) use ($pattern) {
                         $subQuery
-                            ->where('invoice_number', 'ILIKE', "%{$search}%")
-                            ->orWhere('customer_name', 'ILIKE', "%{$search}%");
+                            ->whereRaw('LOWER(invoice_number) LIKE ?', [$pattern])
+                            ->orWhereRaw('LOWER(customer_name) LIKE ?', [$pattern]);
                     });
                 }
             )
-            ->latest()
-            ->paginate(15);
+            ->latest('created_at')
+            ->orderByDesc('id')
+            ->paginate($validated['per_page'] ?? 15)
+            ->withQueryString();
 
         return response()->json([
             'message' => 'Daftar transaksi berhasil diambil.',
@@ -139,9 +107,15 @@ public function updateStatus(Request $request, string $id): JsonResponse
      */
     public function store(Request $request): JsonResponse
     {
+        // Enforce the request envelope before iterating caller-controlled items.
+        // This prevents oversized arrays from being normalized before validation.
+        $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+        ]);
+
         // Kompatibilitas dengan request lama.
         // Item dengan product_id otomatis dianggap CATALOG.
-        $items = $request->input('items', []);
+        $items = $request->input('items');
 
         if (is_array($items)) {
             foreach ($items as $index => $item) {
@@ -176,12 +150,14 @@ public function updateStatus(Request $request, string $id): JsonResponse
             'notes' => [
                 'nullable',
                 'string',
+                'max:2000',
             ],
 
             'items' => [
                 'required',
                 'array',
                 'min:1',
+                'max:100',
             ],
 
             'items.*.item_type' => [
@@ -208,12 +184,14 @@ public function updateStatus(Request $request, string $id): JsonResponse
                 'nullable',
                 'integer',
                 'min:1',
+                'max:'.PHP_INT_MAX,
             ],
 
             'items.*.quantity' => [
                 'required',
                 'integer',
                 'min:1',
+                'max:2147483647',
             ],
 
             'items.*.temperature' => [
@@ -236,14 +214,44 @@ public function updateStatus(Request $request, string $id): JsonResponse
                  * ITEM KATALOG
                  */
                 if ($item['item_type'] === 'CATALOG') {
+                    // Serialize checkout against concurrent product deactivation
+                    // or channel-availability edits.
                     $product = Product::query()
                         ->where('is_active', true)
+                        ->lockForUpdate()
                         ->find($item['product_id']);
 
                     if (!$product) {
                         throw ValidationException::withMessages([
                             "items.{$index}.product_id" => [
                                 'Produk tidak ditemukan atau sedang tidak aktif.',
+                            ],
+                        ]);
+                    }
+
+                    // Re-check category activation on the server. The catalog UI
+                    // is not an authorization boundary and a client can submit
+                    // product IDs directly even when a category is hidden.
+                    $category = Category::query()
+                        ->lockForUpdate()
+                        ->find($product->category_id);
+
+                    if (!$category || !$category->is_active) {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_id" => [
+                                'Kategori produk tidak aktif.',
+                            ],
+                        ]);
+                    }
+
+                    $availabilityColumn = $validated['sales_channel'] === 'OFFLINE'
+                        ? 'offline_status'
+                        : 'grabfood_status';
+
+                    if ($product->{$availabilityColumn} !== 'AVAILABLE') {
+                        throw ValidationException::withMessages([
+                            "items.{$index}.product_id" => [
+                                'Produk tidak tersedia untuk channel penjualan ini.',
                             ],
                         ]);
                     }
@@ -336,10 +344,12 @@ public function updateStatus(Request $request, string $id): JsonResponse
                  */
                 $quantity = (int) $item['quantity'];
 
-                $lineSubtotal = $unitPrice * $quantity;
-
+                // Check before multiplication: overflowing PHP integers
+                // become floats and must never reach persisted financial fields.
                 if (
-                    $lineSubtotal > PHP_INT_MAX - $subtotal
+                    $quantity < 1
+                    || $unitPrice < 1
+                    || $unitPrice > intdiv(PHP_INT_MAX - $subtotal, $quantity)
                 ) {
                     throw ValidationException::withMessages([
                         'items' => [
@@ -348,6 +358,7 @@ public function updateStatus(Request $request, string $id): JsonResponse
                     ]);
                 }
 
+                $lineSubtotal = $unitPrice * $quantity;
                 $subtotal += $lineSubtotal;
 
                 /*

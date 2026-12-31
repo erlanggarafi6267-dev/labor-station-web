@@ -22,6 +22,7 @@ class CategoryController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:active,inactive,all'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
         $categories = Category::query()
@@ -32,9 +33,11 @@ class CategoryController extends Controller
                     $search = $validated['search'];
 
                     $query->where(function ($subQuery) use ($search) {
+                        $pattern = '%' . mb_strtolower($search) . '%';
+
                         $subQuery
-                            ->where('name', 'ILIKE', "%{$search}%")
-                            ->orWhere('slug', 'ILIKE', "%{$search}%");
+                            ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                            ->orWhereRaw('LOWER(slug) LIKE ?', [$pattern]);
                     });
                 }
             )
@@ -48,6 +51,7 @@ class CategoryController extends Controller
                 }
             )
             ->orderBy('name')
+            ->orderBy('id')
             ->paginate($validated['per_page'] ?? 15)
             ->withQueryString();
 
@@ -86,6 +90,7 @@ class CategoryController extends Controller
             'description' => [
                 'nullable',
                 'string',
+                'max:2000',
             ],
             'is_active' => [
                 'sometimes',
@@ -142,6 +147,7 @@ class CategoryController extends Controller
                 'sometimes',
                 'nullable',
                 'string',
+                'max:2000',
             ],
             'is_active' => [
                 'sometimes',
@@ -151,6 +157,11 @@ class CategoryController extends Controller
 
         $updatedCategory = DB::transaction(
             function () use ($category, $validated, $request) {
+                // Serialize category edits and prevent stale before/after audit snapshots.
+                $category = Category::query()
+                    ->lockForUpdate()
+                    ->findOrFail($category->id);
+
                 $before = $category->toArray();
 
                 $categoryData = $validated;
@@ -191,21 +202,20 @@ class CategoryController extends Controller
      */
     public function destroy(Request $request, int $id): JsonResponse
     {
-        $category = Category::findOrFail($id);
+        DB::transaction(function () use ($id, $request) {
+            $category = Category::query()
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        // Produk yang sudah soft delete tetap memiliki relasi
-        // dengan kategori dan harus diperhitungkan.
-        $hasProducts = $category->products()
-            ->withTrashed()
-            ->exists();
+            // Include soft-deleted products: historical references must remain valid.
+            $hasProducts = $category->products()
+                ->withTrashed()
+                ->exists();
 
-        if ($hasProducts) {
-            return response()->json([
-                'message' => 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.',
-            ], 422);
-        }
+            if ($hasProducts) {
+                abort(422, 'Kategori tidak dapat dihapus karena masih memiliki produk. Nonaktifkan kategori jika sudah tidak digunakan.');
+            }
 
-        DB::transaction(function () use ($category, $request) {
             $categoryData = [
                 'id' => $category->id,
                 'name' => $category->name,

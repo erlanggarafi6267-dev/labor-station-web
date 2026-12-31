@@ -1,6 +1,6 @@
     "use client";
 
-    import { useCallback, useEffect, useState } from "react";
+    import { useCallback, useEffect, useRef, useState } from "react";
 
 const API_URL = (
     process.env.NEXT_PUBLIC_API_URL ||
@@ -157,6 +157,7 @@ const navigation = [
     const [error, setError] = useState("");
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
+    const dashboardRequestRef = useRef<AbortController | null>(null);
 
 useEffect(() => {
   let active = true;
@@ -203,6 +204,11 @@ useEffect(() => {
 }, []);
 
 const fetchDashboard = useCallback(async () => {
+  // A newer refresh or period selection supersedes the older request.
+  dashboardRequestRef.current?.abort();
+  const controller = new AbortController();
+  dashboardRequestRef.current = controller;
+
   setLoading(true);
   setError("");
 
@@ -216,8 +222,11 @@ const fetchDashboard = useCallback(async () => {
           Accept: "application/json",
         },
         cache: "no-store",
+        signal: controller.signal,
       }
     );
+
+    if (controller.signal.aborted) return;
 
     if (response.status === 401 || response.status === 403) {
       window.location.replace("/");
@@ -232,15 +241,22 @@ const fetchDashboard = useCallback(async () => {
       );
     }
 
-    setDashboard(result);
+    if (!controller.signal.aborted) {
+      setDashboard(result);
+    }
   } catch (err) {
+    if (controller.signal.aborted) return;
+
     setError(
       err instanceof Error
         ? err.message
         : "Tidak dapat terhubung ke server."
     );
   } finally {
-    setLoading(false);
+    if (dashboardRequestRef.current === controller) {
+      dashboardRequestRef.current = null;
+      setLoading(false);
+    }
   }
 }, [period]);
 
@@ -254,6 +270,7 @@ const fetchDashboard = useCallback(async () => {
 
         return () => {
           active = false;
+          dashboardRequestRef.current?.abort();
         };
     }, [user, fetchDashboard]);
 

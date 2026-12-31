@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\OrderStatusController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\ExpenseCategoryController;
 use App\Http\Controllers\Api\GrabFoodPayoutController;
 use App\Http\Controllers\Api\OwnerDashboardController;
 use App\Http\Controllers\Api\ProductCatalogController;
@@ -23,7 +24,7 @@ use App\Http\Controllers\Api\InventoryController;
 */
 
 Route::post('/login', [AuthController::class, 'login'])
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:login');
 
 
 /*
@@ -32,7 +33,7 @@ Route::post('/login', [AuthController::class, 'login'])
 |--------------------------------------------------------------------------
 */
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:authenticated-api'])->group(function () {
 
     /*
     |--------------------------------------------------------------------------
@@ -100,8 +101,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/{id}', [ProductManagementController::class, 'show'])
             ->middleware('permission:product.view');
 
-        Route::put('/{id}', [ProductManagementController::class, 'update'])
-            ->middleware('permission:product.update');
+        // ProductManagementController enforces the exact permission required
+        // for each changed field (product.update, product.price.update,
+        // or product.status.update) after authentication.
+        Route::put('/{id}', [ProductManagementController::class, 'update']);
 
         Route::delete('/{id}', [ProductManagementController::class, 'destroy'])
             ->middleware('permission:product.delete');
@@ -113,6 +116,9 @@ Route::middleware('auth:sanctum')->group(function () {
     | CATEGORY MANAGEMENT
     |--------------------------------------------------------------------------
     */
+
+    Route::get('/product-categories', [CategoryController::class, 'index'])
+        ->middleware('permission:product.view');
 
     Route::prefix('owner/categories')
         ->middleware('permission:category.manage')
@@ -162,6 +168,9 @@ Route::middleware('auth:sanctum')->group(function () {
     | EXPENSES
     |--------------------------------------------------------------------------
     */
+
+    Route::get('/expense-categories', [ExpenseCategoryController::class, 'index'])
+        ->middleware('permission:expense.view');
 
     Route::get('/expenses', [ExpenseController::class, 'index'])
         ->middleware('permission:expense.view');

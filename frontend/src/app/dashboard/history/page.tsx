@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const API_URL = (
     process.env.NEXT_PUBLIC_API_URL ||
@@ -202,6 +202,12 @@ export default function TransactionHistoryPage() {
     const [paymentLoading, setPaymentLoading] = useState(false);
     const [actionMessage, setActionMessage] = useState("");
     const [orderStatusLoading, setOrderStatusLoading] = useState(false);
+  const detailRequestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => detailRequestRef.current?.abort(), []);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [canConfirmPayment, setCanConfirmPayment] = useState(false);
+  const [canUpdateOrderStatus, setCanUpdateOrderStatus] = useState(false);
 
     const getHeaders = useCallback(() => {
     return {
@@ -210,7 +216,7 @@ export default function TransactionHistoryPage() {
     };
     }, []);
 
-  const fetchTransactions = useCallback(async () => {
+  const fetchTransactions = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
 
@@ -238,10 +244,12 @@ export default function TransactionHistoryPage() {
           credentials: "include",
           headers: getHeaders(),
           cache: "no-store",
+          signal,
         }
       );
 
       const result = await readResponse(response);
+      if (signal?.aborted) return;
       const payload = result.data;
 
       setTransactions(
@@ -255,14 +263,16 @@ export default function TransactionHistoryPage() {
         per_page: Number(payload?.per_page || 15),
       });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Gagal mengambil data transaksi."
-      );
-      setTransactions([]);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Gagal mengambil data transaksi."
+        );
+        setTransactions([]);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [
     channelFilter,
@@ -274,14 +284,54 @@ export default function TransactionHistoryPage() {
 
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => {
-      if (active) void fetchTransactions();
-    });
 
-    return () => {
-      active = false;
-    };
-  }, [fetchTransactions]);
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json();
+        const user = result.user;
+        const permissions = Array.isArray(user?.permissions)
+          ? user.permissions.filter((permission: unknown): permission is string => typeof permission === "string")
+          : [];
+        const isOwner = user?.role === "owner";
+
+        if (!user?.id || (!isOwner && !permissions.includes("transaction.view"))) {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setCanConfirmPayment(isOwner || permissions.includes("transaction.payment"));
+          setCanUpdateOrderStatus(isOwner || permissions.includes("transaction.status.update"));
+          setSessionReady(true);
+        }
+      } catch {
+        if (active) window.location.replace("/");
+      }
+    }
+
+    void verifySession();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void fetchTransactions(controller.signal);
+    });
+    return () => controller.abort();
+  }, [sessionReady, fetchTransactions]);
 
   const paidCount = useMemo(
     () =>
@@ -307,36 +357,45 @@ export default function TransactionHistoryPage() {
   );
 
   async function openDetail(transaction: Transaction) {
+    detailRequestRef.current?.abort();
+    const controller = new AbortController();
+    detailRequestRef.current = controller;
     setSelectedTransaction(transaction);
     setActionMessage("");
     setDetailLoading(true);
 
     try {
       const response = await fetch(
-        `${API_URL}/transactions/${transaction.id}`,
+        API_URL + "/transactions/" + transaction.id,
         {
           method: "GET",
           headers: getHeaders(),
           credentials: "include",
           cache: "no-store",
+          signal: controller.signal,
         }
       );
 
       const result = await readResponse(response);
-      setSelectedTransaction(result.data);
+      if (!controller.signal.aborted) setSelectedTransaction(result.data);
     } catch (err) {
-      setActionMessage(
-        err instanceof Error
-          ? err.message
-          : "Gagal mengambil detail transaksi."
-      );
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setActionMessage(
+          err instanceof Error
+            ? err.message
+            : "Gagal mengambil detail transaksi."
+        );
+      }
     } finally {
-      setDetailLoading(false);
+      if (detailRequestRef.current === controller) {
+        detailRequestRef.current = null;
+        setDetailLoading(false);
+      }
     }
   }
 
 async function submitPayment() {
-    if (!selectedTransaction) return;
+    if (!canConfirmPayment || !selectedTransaction) return;
 
     if (
         selectedTransaction.payment_status === "PAID" ||
@@ -420,7 +479,7 @@ async function submitPayment() {
 async function updateOrderStatus(
     newStatus: "PREPARING" | "READY" | "COMPLETED" | "CANCELLED"
 ) {
-    if (!selectedTransaction || orderStatusLoading) return;
+    if (!canUpdateOrderStatus || !selectedTransaction || orderStatusLoading) return;
 
     if (
         newStatus === "CANCELLED" &&
@@ -896,7 +955,7 @@ function closeDetail() {
                     </span>
                     </div>
 
-                    {selectedTransaction.order_status === "NEW" && (
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "NEW" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -907,7 +966,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "NEW" &&
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "NEW" &&
                     selectedTransaction.payment_status !== "PAID" && (
                         <button
                         type="button"
@@ -921,7 +980,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "PREPARING" && (
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "PREPARING" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -932,7 +991,7 @@ function closeDetail() {
                         </button>
                     )}
 
-                    {selectedTransaction.order_status === "READY" && (
+                    {canUpdateOrderStatus && selectedTransaction.order_status === "READY" && (
                         <button
                         type="button"
                         disabled={orderStatusLoading}
@@ -1116,7 +1175,7 @@ function closeDetail() {
                     </div>
                   )}
 
-                  {selectedTransaction.payment_status !== "PAID" &&
+                  {canConfirmPayment && selectedTransaction.payment_status !== "PAID" &&
                     selectedTransaction.order_status !== "CANCELLED" && (
                       <button
                         type="button"
@@ -1143,7 +1202,7 @@ function closeDetail() {
       )}
 
       {/* MODAL KONFIRMASI PEMBAYARAN */}
-      {paymentOpen && selectedTransaction && (
+      {canConfirmPayment && paymentOpen && selectedTransaction && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-3">
           <section className="w-full max-w-md rounded-2xl bg-[#fffaf4] p-5 shadow-2xl">
             <h2 className="text-xl font-bold">

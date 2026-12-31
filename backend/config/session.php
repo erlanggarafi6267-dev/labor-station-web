@@ -1,14 +1,40 @@
 <?php
 
-$sessionSecure = (bool) env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
-$sessionHttpOnly = (bool) env('SESSION_HTTP_ONLY', true);
-$sessionEncrypt = (bool) env('SESSION_ENCRYPT', true);
+// Parse environment booleans explicitly: PHP casts the non-empty string "false" to true.
+$parseSessionBoolean = static function (mixed $value): bool {
+    if (is_bool($value)) {
+        return $value;
+    }
+
+    return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
+};
+
+$resolveSessionBoolean = static function (string $key, bool $default) use ($parseSessionBoolean): bool {
+    // Prefer the process environment so CI/deployment values take precedence
+    // over values loaded from a local .env file.
+    $value = getenv($key);
+
+    return $parseSessionBoolean($value === false ? env($key, $default) : $value);
+};
+
+$isProduction = env('APP_ENV') === 'production';
+$sessionSecure = $isProduction
+    ? true
+    : $resolveSessionBoolean('SESSION_SECURE_COOKIE', false);
+$sessionHttpOnly = $resolveSessionBoolean('SESSION_HTTP_ONLY', true);
+$sessionEncrypt = $resolveSessionBoolean('SESSION_ENCRYPT', true);
 $sessionSameSite = env('SESSION_SAME_SITE', 'lax');
 
-if (env('APP_ENV') === 'production') {
-    if (!$sessionSecure || !$sessionHttpOnly || !$sessionEncrypt) {
+if ($isProduction) {
+    $insecureSessionSettings = array_keys(array_filter([
+        'SESSION_HTTP_ONLY' => !$sessionHttpOnly,
+        'SESSION_ENCRYPT' => !$sessionEncrypt,
+    ]));
+
+    if ($insecureSessionSettings !== []) {
         throw new \RuntimeException(
-            'Production sessions require Secure, HttpOnly, and encrypted session cookies.'
+            'Production sessions require Secure, HttpOnly, and encrypted session cookies. '
+            .'Invalid settings: '.implode(', ', $insecureSessionSettings).'.'
         );
     }
 

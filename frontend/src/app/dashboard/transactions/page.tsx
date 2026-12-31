@@ -1,12 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
+
+function getCookie(name: string): string | null {
+  const cookie = document.cookie
+    .split("; ")
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie
+    ? decodeURIComponent(cookie.substring(name.length + 1))
+    : null;
+}
+
+async function getCsrfToken(): Promise<string> {
+  let token = getCookie("XSRF-TOKEN");
+
+  if (!token) {
+    const csrfUrl = API_URL.replace(/\/api$/, "");
+    const response = await fetch(`${csrfUrl}/sanctum/csrf-cookie`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new Error("Gagal mengambil CSRF token.");
+    }
+
+    token = getCookie("XSRF-TOKEN");
+  }
+
+  if (!token) {
+    throw new Error("CSRF token tidak ditemukan.");
+  }
+
+  return token;
+}
 
 type SalesChannel = "OFFLINE" | "GRABFOOD";
 type Temperature = "HOT" | "ICED";
@@ -79,9 +113,13 @@ export default function TransactionsPage() {
   const [channel, setChannel] = useState<SalesChannel>("OFFLINE");
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState("");
   const [search, setSearch] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [catalogTotal, setCatalogTotal] = useState(0);
   const [customerName, setCustomerName] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(true);
@@ -91,45 +129,54 @@ export default function TransactionsPage() {
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [receipt, setReceipt] = useState<ReceiptTransaction | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
-
-  const getToken = () =>
-    typeof window !== "undefined"
-      ? localStorage.getItem("labor_station_token")
-      : null;
+  const [sessionReady, setSessionReady] = useState(false);
+  const [canCreateTransaction, setCanCreateTransaction] = useState(false);
+  const catalogRequestRef = useRef<AbortController | null>(null);
 
   const loadProducts = useCallback(async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
+    catalogRequestRef.current?.abort();
+    const controller = new AbortController();
+    catalogRequestRef.current = controller;
 
     setLoading(true);
     setError("");
     setMessage("");
-    setCart([]);
-    setPendingProduct(null);
-    setSelectedCategory("Semua");
 
     try {
+      const params = new URLSearchParams({
+        sales_channel: channel,
+        per_page: "50",
+        page: String(page),
+      });
+      if (searchTerm) params.set("search", searchTerm);
+      if (selectedCategory) params.set("category_id", selectedCategory);
+
       const response = await fetch(
-        `${API_URL}/products?sales_channel=${channel}`,
+        API_URL + "/products?" + params.toString(),
         {
+          credentials: "include",
           headers: {
             Accept: "application/json",
-            Authorization: `Bearer ${token}`,
           },
           cache: "no-store",
+          signal: controller.signal,
         }
       );
 
-      if (response.status === 401 || response.status === 403) {
-        setError("Sesi tidak valid atau akses tidak diizinkan.");
+      if (controller.signal.aborted) return;
+
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
+
+      if (response.status === 403) {
+        setError("Akun tidak memiliki izin melihat katalog produk.");
         return;
       }
 
       const result = await response.json();
+      if (controller.signal.aborted) return;
 
       if (!response.ok) {
         throw new Error(
@@ -138,33 +185,75 @@ export default function TransactionsPage() {
       }
 
       const productList: Product[] = result.data?.products || [];
+      const pagination = result.data?.pagination;
 
       setProducts(productList);
-
-      setCategories([
-        "Semua",
-        ...Array.from(
-          new Set(
-            productList
-              .map((product) => product.category?.name)
-              .filter((name): name is string => Boolean(name))
-          )
-        ),
-      ]);
+      setCatalogTotal(Number(result.data?.total ?? productList.length));
+      setLastPage(Math.max(1, Number(pagination?.last_page ?? 1)));
+      setPage(Math.max(1, Number(pagination?.current_page ?? page)));
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Terjadi kesalahan koneksi."
-      );
-
-      setProducts([]);
+      if (!controller.signal.aborted) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Terjadi kesalahan koneksi."
+        );
+        setProducts([]);
+        setCatalogTotal(0);
+        setLastPage(1);
+      }
     } finally {
-      setLoading(false);
+      if (catalogRequestRef.current === controller) {
+        catalogRequestRef.current = null;
+        setLoading(false);
+      }
     }
-  }, [channel]);
+  }, [channel, page, searchTerm, selectedCategory]);
 
   useEffect(() => {
+    let active = true;
+
+    async function verifySession() {
+      try {
+        const response = await fetch(`${API_URL}/me`, {
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          window.location.replace("/");
+          return;
+        }
+
+        const result = await response.json();
+        const user = result.user ?? result;
+        const permissions = Array.isArray(user?.permissions)
+          ? user.permissions.filter((permission: unknown): permission is string => typeof permission === "string")
+          : [];
+        const isOwner = user?.role === "owner";
+
+        if (!user?.id || (!isOwner && (!permissions.includes("product.view") || !permissions.includes("transaction.create")))) {
+          window.location.replace("/");
+          return;
+        }
+
+        if (active) {
+          setCanCreateTransaction(isOwner || permissions.includes("transaction.create"));
+          setSessionReady(true);
+        }
+      } catch {
+        if (active) window.location.replace("/");
+      }
+    }
+
+    void verifySession();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+
     let active = true;
     queueMicrotask(() => {
       if (active) void loadProducts();
@@ -172,8 +261,49 @@ export default function TransactionsPage() {
 
     return () => {
       active = false;
+      catalogRequestRef.current?.abort();
     };
-  }, [loadProducts]);
+  }, [sessionReady, loadProducts]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    const controller = new AbortController();
+
+    async function loadCategories() {
+      try {
+        const response = await fetch(
+          API_URL + "/product-categories?status=active&per_page=100",
+          {
+            credentials: "include",
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+
+        if (!response.ok) return;
+
+        const result = await response.json();
+        if (!controller.signal.aborted) {
+          setCategories(result.data?.data || []);
+        }
+      } catch {
+        if (!controller.signal.aborted) setCategories([]);
+      }
+    }
+
+    void loadCategories();
+    return () => controller.abort();
+  }, [sessionReady]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearchTerm(search.trim());
+      setPage(1);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const getPrice = (product: Product) => {
     const price = product.prices?.find(
@@ -183,19 +313,16 @@ export default function TransactionsPage() {
     return Number(price?.price || 0);
   };
 
-  const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
-      const matchSearch = product.name
-        .toLowerCase()
-        .includes(search.toLowerCase());
+  const changeChannel = (nextChannel: SalesChannel) => {
+    if (nextChannel === channel) return;
+    setChannel(nextChannel);
+    setCart([]);
+    setPendingProduct(null);
+    setPage(1);
+  };
 
-      const matchCategory =
-        selectedCategory === "Semua" ||
-        product.category?.name === selectedCategory;
-
-      return matchSearch && matchCategory;
-    });
-  }, [products, search, selectedCategory]);
+  // Search and category filters are applied by the API before pagination.
+  const filteredProducts = useMemo(() => products, [products]);
 
   const addToCart = (
     product: Product,
@@ -295,13 +422,7 @@ export default function TransactionsPage() {
   );
 
   const saveTransaction = async () => {
-    const token = getToken();
-
-    if (!token) {
-      window.location.href = "/";
-      return;
-    }
-
+    if (!canCreateTransaction || !sessionReady || saving) return;
     if (cart.length === 0) {
       setError("Keranjang masih kosong.");
       return;
@@ -312,12 +433,14 @@ export default function TransactionsPage() {
     setMessage("");
 
     try {
+      const csrfToken = await getCsrfToken();
       const response = await fetch(`${API_URL}/transactions`, {
         method: "POST",
+        credentials: "include",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          "X-XSRF-TOKEN": csrfToken,
         },
         body: JSON.stringify({
           customer_name: customerName.trim() || null,
@@ -823,8 +946,8 @@ export default function TransactionsPage() {
             </div>
 
             <button
-              onClick={loadProducts}
-              disabled={loading}
+              onClick={() => { if (sessionReady) void loadProducts(); }}
+              disabled={!sessionReady || loading}
               className="rounded-xl border border-[#dfc7b0] bg-white px-5 py-3 text-sm font-semibold hover:bg-[#f8eee4] disabled:opacity-50"
             >
               ↻ Refresh Katalog
@@ -838,7 +961,7 @@ export default function TransactionsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={() => setChannel("OFFLINE")}
+                onClick={() => changeChannel("OFFLINE")}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "OFFLINE"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
@@ -859,7 +982,7 @@ export default function TransactionsPage() {
               </button>
 
               <button
-                onClick={() => setChannel("GRABFOOD")}
+                onClick={() => changeChannel("GRABFOOD")}
                 className={`rounded-xl border p-4 text-left transition ${
                   channel === "GRABFOOD"
                     ? "border-[#694329] bg-[#4b2d1c] text-white shadow-md"
@@ -898,6 +1021,7 @@ export default function TransactionsPage() {
               <div className="mb-4 flex flex-col gap-3 sm:flex-row">
                 <input
                   value={search}
+                  maxLength={150}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Cari nama produk..."
                   className="min-w-0 flex-1 rounded-xl border border-[#e4d1bd] bg-white px-4 py-3 text-sm outline-none focus:border-[#8c6040]"
@@ -905,14 +1029,16 @@ export default function TransactionsPage() {
 
                 <select
                   value={selectedCategory}
-                  onChange={(event) =>
-                    setSelectedCategory(event.target.value)
-                  }
+                  onChange={(event) => {
+                    setSelectedCategory(event.target.value);
+                    setPage(1);
+                  }}
                   className="rounded-xl border border-[#e4d1bd] bg-white px-4 py-3 text-sm outline-none focus:border-[#8c6040]"
                 >
+                  <option value="">Semua kategori</option>
                   {categories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
+                    <option key={category.id} value={String(category.id)}>
+                      {category.name}
                     </option>
                   ))}
                 </select>
@@ -924,7 +1050,7 @@ export default function TransactionsPage() {
                 </h3>
 
                 <span className="text-xs text-[#9b795e]">
-                  {products.length} produk tersedia
+                  {catalogTotal} produk tersedia
                 </span>
               </div>
 
@@ -986,6 +1112,29 @@ export default function TransactionsPage() {
                   ))}
                 </div>
               )}
+              {lastPage > 1 && (
+                <div className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-[#ead9c8] bg-white px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                    disabled={loading || page <= 1}
+                    className="rounded-lg border border-[#dfc7b0] px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Sebelumnya
+                  </button>
+                  <span className="text-xs font-semibold text-[#92745d]">
+                    Halaman {page} dari {lastPage}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage((current) => Math.min(lastPage, current + 1))}
+                    disabled={loading || page >= lastPage}
+                    className="rounded-lg border border-[#dfc7b0] px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              )}
             </section>
 
             <aside className="flex flex-col rounded-2xl border border-[#ead9c8] bg-white p-4 shadow-sm xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)]">
@@ -1023,6 +1172,7 @@ export default function TransactionsPage() {
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Catatan tambahan (opsional)"
+                  maxLength={2000}
                   rows={2}
                   className="w-full resize-none rounded-xl border border-[#e4d1bd] px-3 py-3 text-sm outline-none focus:border-[#8c6040]"
                 />
@@ -1143,7 +1293,7 @@ export default function TransactionsPage() {
 
                 <button
                   onClick={saveTransaction}
-                  disabled={saving || loading || cart.length === 0}
+                  disabled={!canCreateTransaction || !sessionReady || saving || loading || cart.length === 0}
                   className="mt-5 w-full rounded-xl bg-[#4b2d1c] px-4 py-4 text-sm font-bold text-white shadow-md transition hover:bg-[#67432b] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {saving ? "Menyimpan Pesanan..." : "Simpan Pesanan"}
