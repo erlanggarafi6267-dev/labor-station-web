@@ -542,7 +542,10 @@ class ProductManagementController extends Controller
 
         return response()->json([
             'message' => 'Produk berhasil diperbarui.',
-            'data' => $updatedProduct,
+            // Granular update permissions do not grant product.view.
+            'data' => [
+                'id' => $updatedProduct->id,
+            ],
         ]);
     }
 
