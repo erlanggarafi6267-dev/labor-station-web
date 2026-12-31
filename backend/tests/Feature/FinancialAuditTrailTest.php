@@ -57,7 +57,12 @@ class FinancialAuditTrailTest extends TestCase
 
         $this->postJson("/api/transactions/{$transaction->id}/payment", [
             'method' => 'CASH',
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('data.id', $transaction->id)
+            ->assertJsonPath('data.payment_status', 'PAID')
+            ->assertJsonMissingPath('data.items')
+            ->assertJsonMissingPath('data.payment')
+            ->assertJsonMissingPath('data.user');
 
         $this->assertDatabaseHas('payments', [
             'transaction_id' => $transaction->id,
@@ -79,7 +84,12 @@ class FinancialAuditTrailTest extends TestCase
 
         $this->patchJson("/api/transactions/{$transaction->id}/status", [
             'order_status' => 'PREPARING',
-        ])->assertOk();
+        ])->assertOk()
+            ->assertJsonPath('data.id', $transaction->id)
+            ->assertJsonPath('data.order_status', 'PREPARING')
+            ->assertJsonMissingPath('data.items')
+            ->assertJsonMissingPath('data.payment')
+            ->assertJsonMissingPath('data.user');
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'ORDER_STATUS_CHANGED',
@@ -224,7 +234,12 @@ class FinancialAuditTrailTest extends TestCase
 
         $this->putJson("/api/expenses/{$expense->id}", [
             'amount' => 275000,
-        ])->assertOk();
+        ])->assertOk()
+            ->assertJsonPath('data.id', $expense->id)
+            ->assertJsonMissingPath('data.amount')
+            ->assertJsonMissingPath('data.description')
+            ->assertJsonMissingPath('data.category')
+            ->assertJsonMissingPath('data.user');
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'EXPENSE_UPDATED',
@@ -232,6 +247,32 @@ class FinancialAuditTrailTest extends TestCase
             'entity_id' => $expense->id,
             'metadata->before->amount' => 250000,
             'metadata->after->amount' => 275000,
+        ]);
+    }
+
+    public function test_empty_expense_update_is_rejected_without_audit_record(): void
+    {
+        $this->authenticateOwner();
+        $category = $this->createExpenseCategory();
+        $expense = Expense::create([
+            'expense_category_id' => $category->id,
+            'user_id' => User::query()->firstOrFail()->id,
+            'description' => 'Unchanged expense',
+            'amount' => 250000,
+            'expense_date' => '2026-12-16',
+        ]);
+
+        $this->putJson("/api/expenses/{$expense->id}", [])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseHas('expenses', [
+            'id' => $expense->id,
+            'amount' => 250000,
+            'description' => 'Unchanged expense',
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'EXPENSE_UPDATED',
+            'entity_id' => $expense->id,
         ]);
     }
 
