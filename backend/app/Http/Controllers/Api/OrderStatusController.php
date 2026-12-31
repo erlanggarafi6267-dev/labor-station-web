@@ -101,11 +101,11 @@ class OrderStatusController extends Controller
 
         return response()->json([
             'message' => 'Status pesanan berhasil diperbarui.',
-            'data' => $transaction->load([
-                'items',
-                'payment:id,transaction_id,method,reference_number,paid_at',
-                'user:id,name',
-            ]),
+            // Status mutation permission does not grant transaction.view.
+            'data' => [
+                'id' => $transaction->id,
+                'order_status' => $transaction->order_status,
+            ],
         ]);
     }
 }
