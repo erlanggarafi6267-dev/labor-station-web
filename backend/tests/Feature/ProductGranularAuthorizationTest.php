@@ -85,7 +85,11 @@ class ProductGranularAuthorizationTest extends TestCase
                     'price' => 20000,
                 ],
             ],
-        ])->assertOk();
+        ])->assertOk()
+            ->assertJsonPath('data.id', $product->id)
+            ->assertJsonMissingPath('data.name')
+            ->assertJsonMissingPath('data.category')
+            ->assertJsonMissingPath('data.prices');
 
         $this->assertDatabaseHas('product_prices', [
             'product_id' => $product->id,
